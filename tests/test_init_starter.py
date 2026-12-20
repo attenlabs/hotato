@@ -268,7 +268,8 @@ def test_contracts_readme_flags_are_real(tmp_path, stack):
     pin = _find_subcommand(manifest, "pin")
     verify = _find_subcommand(manifest, "contract verify")
     assert pin is not None and verify is not None
-    real_flags = _flag_names(pin) | _flag_names(verify)
+    check = _find_subcommand(manifest, "check")
+    real_flags = _flag_names(pin) | _flag_names(verify) | _flag_names(check)
     assert flags_used <= real_flags, flags_used - real_flags
 
 

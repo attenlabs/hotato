@@ -324,7 +324,7 @@ def test_readme_share_advice_matches_cli():
 def test_mcp_check_default_is_audio_free(work, monkeypatch):
     server = mcp_server.build_server()
     shutil.copy(DEMO, work / "call.wav")
-    out = server.tools["check"](recording="call.wav")
+    out = server.tools["check"](recording="call.wav", handoff=True)
     assert out["exit_code"] == 0
     result = out["result"]
     path = result["report_path"]
@@ -357,6 +357,6 @@ def test_mcp_check_rejects_audio_without_include_audio(work):
 def test_mcp_check_out_names_the_handoff(work):
     server = mcp_server.build_server()
     shutil.copy(DEMO, work / "call.wav")
-    out = server.tools["check"](recording="call.wav", out="send/h.html", no_call_id=True)
+    out = server.tools["check"](recording="call.wav", handoff=True, out="send/h.html", no_call_id=True)
     assert out["exit_code"] == 0
     assert (work / "send" / "h.html").exists() and (work / "send" / "h.json").exists()

@@ -54,7 +54,7 @@ def scan_bytes(data: bytes) -> List[str]:
 
 
 def scan_file(path: str) -> List[str]:
-    with open(path, "rb") as fh:
+    with open(path, "rb") as fh:  # open-ok: file hotato just wrote
         return scan_bytes(fh.read())
 
 
@@ -65,5 +65,5 @@ def labelled_as_audio(path: str) -> bool:
 
     if "contains-audio" not in os.path.basename(path):
         return False
-    with open(path, "rb") as fh:
+    with open(path, "rb") as fh:  # open-ok: file hotato just wrote
         return AUDIO_META in fh.read()

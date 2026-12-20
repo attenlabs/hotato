@@ -265,13 +265,9 @@ def to_argv(command: str, args: dict) -> List[str]:
     head: List[str] = [command]
     flags: List[str] = []
     handoff_dest = None
-    if command == "check" and not args.get("include_audio"):
-        # The default output is the audio-free handoff; `out` names where.
-        one_file = not (args.get("recording") and os.path.isdir(str(args["recording"])))
-        if one_file or args.get("handoff"):
-            args = dict(args)
-            args["handoff"] = True
-            handoff_dest, args["out"] = args.get("out"), None
+    if command == "check" and args.get("handoff"):
+        args = dict(args)
+        handoff_dest, args["out"] = args.get("out"), None
     for name, value in args.items():
         if name == "extra_args" or value is None or value is False:
             continue

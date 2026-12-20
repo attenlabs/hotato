@@ -93,7 +93,7 @@ def test_report(tmp_path):
 def test_gate(tmp_path, flags, expected):
     plain = run(tmp_path, 'check', str(BAD), *flags)
     assert plain.returncode == expected
-    c = run(tmp_path, 'check', str(BAD), *flags, '--out', 'r.html')
+    c = run(tmp_path, 'check', str(BAD), *flags, '--out', 'r.html', '--score-yield')
     assert c.returncode == 1, c.stderr  # --out keeps the default yield gate
     assert ('--fail-on' in c.stderr) == (not flags)
 
@@ -131,7 +131,7 @@ def test_pytest_gate_without_terminal(tmp_path, monkeypatch):
 @pytest.mark.parametrize('fmt', ['md', 'csv'])
 def test_unusable_export(tmp_path, fmt):
     make_call(tmp_path / 'call.wav', False)
-    c = run(tmp_path, 'check', 'call.wav', '--format', fmt, '--out', 'out')
+    c = run(tmp_path, 'check', 'call.wav', '--format', fmt, '--out', 'out', '--score-yield')
     assert c.returncode == 2, c.stderr
     if fmt == 'csv':
         env = json.loads((tmp_path / 'out/envelope.json').read_text(encoding='utf8'))
@@ -255,7 +255,7 @@ def test_echo_is_a_label_not_a_filename(tmp_path):
 
 @pytest.mark.parametrize('fmt,out', [('html', 'r.html'), ('md', 'r.md'), ('csv', 'csv')])
 def test_default_output_gate_explains_regression(tmp_path, fmt, out):
-    args = ['--format', fmt, '--out', out]
+    args = ['--format', fmt, '--out', out, '--score-yield']
     c = run(tmp_path, 'check', str(BAD), *args)
     assert c.returncode == 1, c.stderr
     note, = [line for line in c.stderr.splitlines() if '--fail-on' in line]

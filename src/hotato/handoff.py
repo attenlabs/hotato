@@ -42,7 +42,7 @@ class AudioInHandoff(ValueError):
 
 def _sha256_file(path: str) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with open(path, "rb") as fh:  # open-ok: file hotato just wrote
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()

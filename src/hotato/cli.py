@@ -2642,7 +2642,7 @@ def _cmd_demo(args) -> int:
     # The report plays the audio of the bundled demo calls: label it.
     from . import handoff as _handoff
 
-    with open(out, "r", encoding="utf-8") as fh:
+    with open(out, "r", encoding="utf-8") as fh:  # open-ok: file this command just wrote
         _page = fh.read()
     _atomic_write_text(out, _handoff.label_demo_view(_page))
 
@@ -2654,7 +2654,7 @@ def _cmd_demo(args) -> int:
         print(_DEMO_HEADER)
         _emit(env, "text")
         print(_DEMO_NOTE)
-        print(f"report (contains the audio of the bundled demo calls): {out}")
+        print(f"report: {out}  (contains the audio of the bundled demo calls)")
 
     if not args.no_open:
         # In json mode the headless fallback hint goes to stderr, so stdout

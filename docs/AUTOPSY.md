@@ -15,7 +15,7 @@ hotato check: call.wav  (12.0s, 2 channels, stereo)
   [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
   2 incidents: 1 critical, 1 warning
-  report: hotato-output/autopsy-apx-cc33f46fad58.html
+  report: hotato-output/local/listen-apx-cc33f46fad58.html
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 

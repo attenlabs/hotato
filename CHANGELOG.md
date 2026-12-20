@@ -13,7 +13,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - `hotato check call.wav --handoff [PATH]` writes `handoff-apx-<id>.html` and `.json` (schema `hotato.handoff.v1`): the file to send to engineering. It never holds audio, the file name, a local path or a transcript, and it scans its own output and deletes it (exit 2) on any sign of audio. It holds a recording fingerprint and the call id when known; `--no-call-id` drops the call id. The retest command appears only for barge-in and talk-over incidents. The exit code comes from `--fail-on` only.
 - `--include-audio` writes a report that contains audio: the file name says `contains-audio`, with a red banner and `<meta name="hotato-contains-audio">`. `--embed-audio` is a deprecated alias and prints a warning.
 - `--score-yield` keeps the older scored-moment report for `check WAV --out`.
-- MCP `check` takes `handoff` and `include_audio`; its default output is the audio-free handoff and it never returns `source_path`.
+- MCP `check` takes `handoff` and `include_audio`; `handoff: true` returns the audio-free handoff, and results never carry `source_path`.
 
 ### Changed
 

@@ -37,7 +37,7 @@ hotato check --demo
 ```
 
 ```text
-hotato-output/autopsy-apx-6b6440627a76.html
+hotato-output/local/listen-apx-6b6440627a76.html
 hotato-output/autopsy-apx-6b6440627a76.json
 ```
 
