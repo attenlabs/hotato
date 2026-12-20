@@ -117,6 +117,23 @@ def test_setup_bland_names_record_true_mono_and_ends_with_the_pull(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_cartesia_names_saved_recording_mono_and_ends_with_the_pull(capsys):
+    """Cartesia setup names the documented saved-recording endpoints, says the
+    recording is treated as mono because its channel layout is unconfirmed,
+    names CARTESIA_AGENT_ID for listing, and ends with the pull that fetches
+    it; `connect --setup cartesia` folds to the same text."""
+    text = cap.setup_text("cartesia")
+    assert "/agents/calls" in text and "/audio" in text
+    assert "MONO" in text and "unconfirmed" in text and "--allow-mono" in text
+    assert "CARTESIA_AGENT_ID" in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from cartesia --allow-mono")
+    assert "cartesia" in cap.SETUP_STACKS
+    assert "cartesia" not in cap.STACKS  # setup only; capture stays the five
+    assert cli._dispatch(["connect", "--setup", "cartesia"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")

@@ -108,10 +108,11 @@ STACKS = ("vapi", "twilio", "livekit", "pipecat", "retell")
 MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 
 # `hotato connect --setup STACK` prints a recording scaffold for these: the
-# capture stacks plus Telnyx, which records dual-channel WAV on request, and
-# Bland, which records mono on request; both are pulled with
-# `hotato scan --from STACK`, not `hotato capture`.
-SETUP_STACKS = STACKS + ("telnyx", "bland")
+# capture stacks plus Telnyx, which records dual-channel WAV on request, Bland,
+# which records mono on request, and Cartesia, whose saved call recordings are
+# pulled as mono (channel layout unconfirmed, see MONO_STACKS above); all three
+# are pulled with `hotato scan --from STACK`, not `hotato capture`.
+SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1545,6 +1546,29 @@ docs.bland.ai/api-v1/get/calls-id (recording_url).
          hotato scan --from bland --allow-mono
 '''
 
+_CARTESIA_SETUP_TEMPLATE = '''\
+Cartesia -- every connected agent call is saved with a recording (unless zero
+data retention is on), so there is no recording switch to turn on. Hotato
+treats the recording as MONO because its channel layout is unconfirmed: it
+cannot attribute talk-over to caller vs agent, so Hotato scores it only
+behind --allow-mono / HOTATO_ALLOW_MONO=1, and the results are indicative
+only.
+
+Under the hood: GET https://api.cartesia.ai/agents/calls?agent_id=<agent-id>
+(Bearer auth, Cartesia-Version header) lists an agent's calls, then
+GET https://api.cartesia.ai/agents/calls/<call-id>/audio downloads the WAV
+recording of an ended call; it is scored offline. The only network egress is
+the direct download from Cartesia to your machine.
+API basis: docs.cartesia.ai/agents/transcripts-and-recordings.
+
+    1. Make a call with your Cartesia agent and let it end; the recording is
+       saved with the call (Playground Calls page, or the Calls API above).
+    2. Listing calls needs your agent id as well as your API key.
+    3. Score it:
+         export CARTESIA_API_KEY=YOUR_API_KEY  CARTESIA_AGENT_ID=YOUR_AGENT_ID
+         hotato scan --from cartesia --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1553,6 +1577,7 @@ _SETUP = {
     "retell": _RETELL_SETUP_TEMPLATE,
     "telnyx": _TELNYX_SETUP_TEMPLATE,
     "bland": _BLAND_SETUP_TEMPLATE,
+    "cartesia": _CARTESIA_SETUP_TEMPLATE,
 }
 
 
