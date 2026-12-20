@@ -389,7 +389,7 @@ def build_server() -> Server:
     names = available_tools()
     server = Server(
         "hotato", __version__, title="hotato",
-        description="Test voice agents from your coding agent: find where they cut callers off, pin it, prove the fix in CI.",
+        description="Test voice agents from your coding agent: find where they cut callers off, pin it, replay the caller against your agent in CI.",
         website_url="https://hotato.dev", instructions=instructions(names),
         error_payload=lambda message: mcp_tools._refusal(message, "hotato"),
         link_keys=("report_path", "envelope_path", "out", "output_dir", "path", "paths"),

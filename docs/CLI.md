@@ -113,7 +113,7 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
 
 Exit codes:
 

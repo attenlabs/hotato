@@ -1,6 +1,6 @@
 # hotato docs
 
-Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to change, and proves the fix in CI.
+Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to check, and replays the caller against your agent in CI.
 
 ## Start here
 

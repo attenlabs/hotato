@@ -1,7 +1,7 @@
 """The removed commands, and what replaces them.
 
 hotato 2.0 keeps one job: find where a voice agent cuts callers off, pin the
-moment, prove the fix in CI. The public commands are ``check``, ``scan``,
+moment, replay the caller against the agent in CI. The public commands are ``check``, ``scan``,
 ``pin``, ``prove`` and ``init``. Every other command of 1.x is in
 :data:`REMOVED`: typing it prints one line to stderr (what to run instead, or
 where it went) and exits 2. hotato 1.x still has them, but gets no fixes.

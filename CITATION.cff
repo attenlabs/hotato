@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: If you use hotato, please cite it as below.
 title: "hotato: find where your voice agent talks over callers"
 abstract: >-
-  Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to change, and proves the fix in CI.
+  Your voice agent talks over people. hotato has the timestamps. It finds where on your real calls, names the setting to check, and replays the caller against your agent in CI.
   It measures talk-over, missed barge-in, dead air and slow replies from
   two-channel call audio, one channel per party, with no LLM judge in the loop,
   and pins each finding as a content-addressed contract that a CI gate re-checks.

@@ -7,7 +7,7 @@ POSITIONING COPY so they can never drift apart again.
 The invariant (voice and copy deck, 11 Dec 2026): every user-facing surface
 carries the statement "Your voice agent talks over people. hotato has the
 timestamps." and the line "It finds where on your real calls, names the setting
-to change, and proves the fix in CI.", and NONE of them still leads with a retired product definition (turn-taking eval, flight recorder,
+to change, and replays the caller against your agent in CI.", and NONE of them still leads with a retired product definition (turn-taking eval, flight recorder,
 conversation QA for voice agents, the vague "AI engineering platform", the
 2026-07-22 "local-first testing and observability" identity, the 2026-07-24
 promise, the 2026-11-30 platform-first tagline, the 2026-12-03 "Regression
@@ -98,8 +98,8 @@ def test_no_surface_leads_with_a_retired_product_definition():
 # site's lockstep gate reads the statement from the README's bold line right
 # under the `# hotato` heading, and the line from the paragraph after it.
 _STATEMENT = "Your voice agent talks over people. hotato has the timestamps."
-_LINE = ("It finds where on your real calls, names the setting to change, "
-         "and proves the fix in CI.")
+_LINE = ("It finds where on your real calls, names the setting to check, "
+         "and replays the caller against your agent in CI.")
 _TAGLINE = f"{_STATEMENT} {_LINE}"
 
 # The README (and its PyPI build) lead with the statement as the bold tagline;

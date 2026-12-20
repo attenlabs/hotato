@@ -2121,7 +2121,7 @@ def _cmd_autopsy(args) -> int:
     elif getattr(args, "brief", False):
         print(_autopsy.render_brief(result))
     else:
-        print(_autopsy.render_text(result))
+        print(_autopsy.render_text(result, verbose=getattr(args, "verbose", False)))
     if otel_export:
         _otel_export_result(result, args)
     return _fail_on_exit(args, result["summary"])
@@ -2894,18 +2894,18 @@ _CORE_LOOP_STEPS = (
     ("hotato check ./call.wav", "score your own two-channel recording"),
     ("hotato pin apx-<id>", "commit the caught moment as a regression"),
     ("hotato init ci", "add the CI gate to your repository"),
-    ("hotato prove --contracts contracts/", "the gate re-runs the stored evidence"),
+    ("hotato prove --contracts contracts/", "re-score the stored clips; add --replay-agent to test the agent"),
 )
 
 # The first run rendered atop `hotato --help`, in lockstep with the README
 # quickstart and docs/GETTING-STARTED.md: a finding on the bundled call, your
 # own call (or pull one), pin it, prove it in CI.
 _START_HERE_STEPS = (
-    ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to change"),
+    ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to check"),
     ("hotato check ./call.wav", "your own two-channel call recording"),
     ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
     ("hotato pin apx-<id>", "pin the finding as a contract in your repo"),
-    ("hotato prove --contracts contracts", "the CI check; the GitHub Action runs it on every pull request"),
+    ("hotato prove --contracts contracts", "re-score the stored clips; add --replay-agent to test the agent"),
 )
 
 #: The commands of the first run, in the order `hotato --help` lists them first;
@@ -2921,9 +2921,13 @@ def _get_started_block() -> str:
     return "\n".join(lines)
 
 
+# Set by ``hotato --help-all`` for one run: list every public command.
+_HELP_ALL = False
+
+
 class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
-    """Lists the first-run commands first, then every other public command
-    under "more:"."""
+    """Lists the five first-run commands; every other public command is behind
+    ``hotato --help-all`` (all of them keep working as typed)."""
 
     def _format_action(self, action):
         if not isinstance(action, argparse._SubParsersAction):
@@ -2937,6 +2941,10 @@ class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
             head = super()._format_action(action)
             if not rest:
                 return head
+            if not _HELP_ALL:
+                return (head + " " * self._current_indent
+                        + f"more: {len(rest)} other commands, all still working: "
+                          "hotato --help-all\n")
             action._choices_actions[:] = rest
             tail = super()._format_action(action).split("\n", 1)[1]
             return head + " " * self._current_indent + "more:\n" + tail
@@ -3003,8 +3011,8 @@ def build_parser(include_registered: bool = True,
         prog="hotato",
         description=(
             "Your voice agent talks over people. hotato has the timestamps.\n"
-            "It finds where on your real calls, names the setting to change, "
-            "and proves the fix in CI.\n\n"
+            "It finds where on your real calls, names the setting to check, "
+            "and replays the caller against your agent in CI.\n\n"
             + _get_started_block()
             + "\n\n"
             "Reads call recordings on your machine. Scoring runs offline; hotato connects\n"
@@ -3485,7 +3493,7 @@ def build_parser(include_registered: bool = True,
         help="write a README badge (shields.io endpoint JSON) from a contract "
              "verify, suite run, or test run result, and print its Markdown",
         description=(
-            "Write a shields.io endpoint JSON (label \"voice tested\", message "
+            "Write a shields.io endpoint JSON (label \"voice tested\" after a replay, \"stored clip\" after a stored-clip re-score, message "
             "\"hotato N/M pass\", green when every check passed, else red) "
             "into your repository from a result hotato already wrote, and "
             "print the README Markdown that shows it. shields.io reads the "
@@ -4387,6 +4395,9 @@ def build_parser(include_registered: bool = True,
                          "the --out file.")
     _add_brief_arg(au, "each incident, the setting to change, the report "
                        "and the pin id")
+    au.add_argument("--verbose", action="store_true",
+                    help="also print the channel mapping line (caller left, "
+                         "agent right) even when the default mapping looks right")
     au.set_defaults(func=_cmd_autopsy)
 
     # --- pin: one autopsy incident -> the portable contract -----------------
@@ -5734,6 +5745,13 @@ def main(argv=None) -> int:
                 os.environ.pop(_attribution.ENV_VAR, None)
             else:
                 os.environ[_attribution.ENV_VAR] = prior
+    if raw and raw[0] == "--help-all":
+        global _HELP_ALL
+        _HELP_ALL = True
+        try:
+            return main(["--help"] + raw[1:])
+        finally:
+            _HELP_ALL = False
     gone = _retire.removed_notice(raw)
     if gone is not None:
         # a command removed from the package: one line naming what to do instead
