@@ -74,7 +74,7 @@ def _resolve_np():
     return _np
 
 __all__ = ["ScanConfig", "scan_recording", "scan_tracks", "activity_tracks", "render_text",
-           "KINDS", "SCAN_NOTE", "DEFAULT_TOP", "DEFAULT_MIN_GAP_SEC",
+           "KINDS", "SCAN_NOTE", "note_for_kind", "DEFAULT_TOP", "DEFAULT_MIN_GAP_SEC",
            "candidate_detail", "candidate_plain_english"]
 
 # A caller run whose envelope is a lag-shifted copy of the agent's own audio: a
@@ -88,10 +88,26 @@ KINDS = ("overlap_while_agent_talking", "agent_start_during_caller",
          ECHO_CORRELATED_KIND)
 
 SCAN_NOTE = (
-    "Candidates are timing events. You decide the expected behavior; label "
+    "Candidates are timing events. You decide the expected behavior. A "
+    "barge-in or talk-over candidate (overlap_while_agent_talking, "
+    "agent_start_during_caller) can be pinned as a yield/hold test; label it "
     "with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect "
-    "hold when the agent was right to keep talking)"
+    "hold when the agent was right to keep talking). A dead-air, slow-reply "
+    "or echo candidate has no yield/hold test and is refused."
 )
+
+
+def note_for_kind(kind: str) -> str:
+    """The note for one candidate kind: the pin command for a barge-in or
+    talk-over, the one-line reason there is none for any other kind (the one
+    rule: :mod:`hotato.incident_actions`)."""
+    from . import incident_actions as _rule
+
+    inc = _rule.normalize({"kind": kind})
+    if _rule.eligible_actions(inc):
+        return SCAN_NOTE
+    return _rule.not_pinnable_line(inc)
+
 
 DEFAULT_TOP = 20
 DEFAULT_MIN_GAP_SEC = 2.0
@@ -1074,8 +1090,12 @@ def scan_tracks(
         if all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in kept_u):
             kept_u.append(u)
     unlisted = sorted(kept_u, key=lambda c: c["t_sec"])
+    from . import incident_actions as _rule
+
     for c in candidates + unlisted:
         del c["_salience"]
+        c["eligible_actions"] = _rule.eligible_actions_json(
+            _rule.normalize(c, two_channel=bool(overlap_derivable)))
 
     return {
         "tool": "hotato",
@@ -1238,6 +1258,11 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
     if len(shown) < total:
         lines.append(f"showing {len(shown)} of {total} by salience (longest "
                      "overlap or gap first); --top 0 shows all")
+    from . import incident_actions as _rule
+
     for i, c in enumerate(shown, 1):
         lines.append(_line(i, c))
+        inc = _rule.normalize(c)
+        if not _rule.eligible_actions(inc):
+            lines.append("        " + _rule.not_pinnable_line(inc))
     return "\n".join(lines)

@@ -2046,7 +2046,7 @@ def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
     # a call is offered as a CI test when it carries a critical barge-in or
     # talk-over: the moment `hotato pin` turns into a yield contract
     target = turns.pin_target((tl or {}).get("incidents") or [])
-    critical = any(i.get("type") in turns.PINNABLE and i.get("severity") == "critical"
+    critical = any(turns.is_pinnable(i) and i.get("severity") == "critical"
                    for i in c.incidents or [])
     pin_cmd = None
     if critical and audio and target and target.get("ref") \

@@ -764,6 +764,12 @@ def run_autopsy(
 
     cost_summary = _apply_costs(incidents, cost_config)
 
+    from . import incident_actions as _rule
+
+    for inc in incidents:
+        inc["eligible_actions"] = _rule.eligible_actions_json(_rule.normalize(
+            inc, two_channel=bool(mode == "stereo" and inc.get("scan_kind"))))
+
     n_crit = sum(1 for i in incidents if i["severity"] == "CRITICAL")
     n_warn = len(incidents) - n_crit
     report_path = os.path.join(OUT_DIR, f"autopsy-{apx}.html")
@@ -828,7 +834,8 @@ def envelope_dict(result: dict) -> dict:
     env = {k: v for k, v in result.items()
            if k not in ("cost", "fix_context")}
     env["incidents"] = [
-        {k: v for k, v in inc.items() if k not in ("est_cost", "fix")}
+        {k: v for k, v in inc.items()
+         if k not in ("est_cost", "fix", "eligible_actions")}
         for inc in result["incidents"]
     ]
     return env
@@ -896,8 +903,34 @@ def render_text(result: dict) -> str:
         lines.append(f"  fix: {note}")
     lines.append(f"  report: {result['report_path']}")
     if total:
-        lines.append(f"  pin: {result['id']}  (incidents {result['id']}#1..#{total})")
+        lines.append("  " + pin_line(result))
     return "\n".join(lines)
+
+
+def pin_line(result: dict) -> str:
+    """The ``pin:`` line: every row when all can be pinned, else only the
+    rows that can (the one rule, :mod:`hotato.incident_actions`) and why the
+    others cannot."""
+    from . import incident_actions as _rule
+
+    apx = result["id"]
+    incs = result["incidents"]
+    ok, no = [], []
+    for inc in incs:
+        i = _rule.normalize(
+            inc, two_channel=bool(result.get("mode") == "stereo"
+                                  and inc.get("scan_kind")))
+        ref = f"{apx}#{inc['rank']}"
+        if _rule.eligible_actions(i):
+            ok.append(f"{ref} ({inc['kind_key']})")
+        else:
+            no.append(f"#{inc['rank']} {_rule.kind_label(i.kind).lower()}: "
+                      "not pinnable")
+    if not no:
+        return f"pin: {apx}  (incidents {apx}#1..#{len(incs)})"
+    if not ok:
+        return f"pin: {apx}  (nothing to pin; {'; '.join(no)})"
+    return f"pin: {', '.join(ok)}; {'; '.join(no)}"
 
 
 def render_brief(result: dict) -> str:
@@ -920,7 +953,7 @@ def render_brief(result: dict) -> str:
         lines.append("0 incidents")
     lines.append(f"report: {result['report_path']}")
     if result["incidents"]:
-        lines.append(f"pin: {result['id']}")
+        lines.append(pin_line(result))
     return "\n".join(lines)
 
 

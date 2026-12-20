@@ -595,15 +595,12 @@ def run_investigate(
 
     top_n = len(candidates) if top <= 0 else min(top, len(candidates))
     shown = candidates[:top_n]
-    next_cmds = []
-    for i in range(1, top_n + 1):
-        ref = f"{state_path}#{i}"
-        next_cmds.append({
-            "rank": i,
-            "ref": ref,
-            "command": (f"hotato pin --promote {shlex.quote(ref)} "
-                        "--expect yield"),
-        })
+    next_cmds = [
+        _next_entry(i, f"{state_path}#{i}", shown[i - 1],
+                    two_channel=True,
+                    verdict_eligible=bool(verdict_status["eligible"]))
+        for i in range(1, top_n + 1)
+    ]
 
     exit_code = 0 if trust_rep.get("scorable") else 2
     result = {
@@ -780,15 +777,11 @@ def run_investigate_transcript(
 
     top_n = len(candidates) if top <= 0 else min(top, len(candidates))
     shown = candidates[:top_n]
-    next_cmds = []
-    for i in range(1, top_n + 1):
-        ref = f"{state_path}#{i}"
-        next_cmds.append({
-            "rank": i,
-            "ref": ref,
-            "command": (f"hotato pin --promote {shlex.quote(ref)} "
-                        "--expect yield"),
-        })
+    next_cmds = [
+        _next_entry(i, f"{state_path}#{i}", shown[i - 1],
+                    two_channel=False, verdict_eligible=False)
+        for i in range(1, top_n + 1)
+    ]
 
     exit_code = 0
     result = {
@@ -908,6 +901,25 @@ def _verdict_lines(vs: dict) -> list:
     ]
 
 
+def _next_entry(rank: int, ref: str, cand: dict, *, two_channel: bool,
+                verdict_eligible: bool) -> dict:
+    """One ``next`` row. The pin command exists only for a moment the one rule
+    (:mod:`hotato.incident_actions`) allows; any other row says why not."""
+    from . import incident_actions as _rule
+
+    inc = _rule.normalize(cand, two_channel=two_channel,
+                          verdict_eligible=verdict_eligible)
+    entry = {"rank": rank, "ref": ref,
+             "eligible_actions": _rule.eligible_actions_json(inc)}
+    if _rule.eligible_actions(inc):
+        entry["command"] = _rule.command_for(inc, "pin", ref=ref,
+                                             expect="yield")
+    else:
+        entry["command"] = None
+        entry["not_pinnable"] = _rule.not_pinnable_line(inc)
+    return entry
+
+
 def _story_lead_index(nexts: list, cands: list) -> int:
     """Index into ``nexts`` of the most story-worthy candidate to headline.
 
@@ -974,9 +986,16 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
     lines.append(_candidate_line(top_cand, top["rank"]))
     lines.append(f"    {_scan.candidate_plain_english(top_cand)}")
     lines.append(rule)
-    lines.append("  turn it into a CI contract (use --expect hold instead if "
-                 "the agent was right to keep talking):")
-    lines.append(f"    {top['command']}")
+    if top.get("command"):
+        lines.append("  turn it into a CI contract (use --expect hold instead "
+                     "if the agent was right to keep talking):")
+        lines.append(f"    {top['command']}")
+    else:
+        lines.append(f"  {top['not_pinnable']}")
+        pin_rows = [n for n in nexts if n.get("command")]
+        if pin_rows:
+            lines.append("  a barge-in or talk-over row can be pinned: "
+                         f"{pin_rows[0]['command']}")
 
     # The provenance/health caveats, now BELOW the hit.
     lines.append("")
@@ -987,7 +1006,9 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
         lines.append(f"  all {len(nexts)} candidate moment(s):")
         for n in rest:
             lines.append(_candidate_line(cands[n["rank"] - 1], n["rank"]))
-            lines.append(f"        label: {n['command']}")
+            lines.append("        " + (f"label: {n['command']}"
+                                       if n.get("command")
+                                       else n["not_pinnable"]))
     elif len(nexts) > 1:
         more = len(nexts) - 1
         lines.append(
@@ -1067,6 +1088,7 @@ def run_investigate_label(
     path, call, number = _fixture.parse_candidate_ref(ref)
     doc = _fixture._load_result(path)
     cand = _fixture._resolve_candidate(doc, path=path, call=call, number=number)
+    _fixture.gate_candidate(doc, cand, path=path, call=call, expect=expect)
 
     # Auto-pin the talk-over so a headlined talk-over catch becomes a RED gate.
     # A bare --expect yield policy passes on did_yield alone, so pinning a call

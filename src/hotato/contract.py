@@ -753,6 +753,7 @@ def _resolve_raw_input(*, from_candidate, stereo, caller, agent, folder,
         path, call, number = _fixture.parse_candidate_ref(from_candidate)
         doc = _fixture._load_result(path, allow_scan=True)
         cand = _fixture._resolve_candidate(doc, path=path, call=call, number=number)
+        _fixture.gate_candidate(doc, cand, path=path, call=call)
         audio = _fixture._resolve_source_audio(doc, cand, ref_path=path, folder=folder)
         inputs = {"stereo": audio}
         if doc["kind"] == "scan" and "channel_mapping" in doc:
@@ -784,6 +785,46 @@ def _resolve_raw_input(*, from_candidate, stereo, caller, agent, folder,
     return {"caller": caller, "agent": agent}, onset_sec, "caller+agent", None, None
 
 
+def _gate_moment(candidate_kind, fx_kwargs, onset, recording_type,
+                 caller_channel, agent_channel, expect) -> None:
+    """The one rule (:mod:`hotato.incident_actions`): only a barge-in or a
+    talk-over can become a yield/hold contract. A moment that arrives with its
+    kind is checked on it. A bare ``--onset`` re-derives the moment from the
+    recording: if the time lands on a dead-air, slow-reply or echo moment (and
+    not on a barge-in or talk-over within 0.02 s) it refuses, so a contract can
+    never measure a different moment than the one picked."""
+    from . import incident_actions as _rule
+
+    known = (_rule.normalize({"kind": candidate_kind}) if candidate_kind
+             else None)
+    if known is not None and known.kind != "unknown":
+        _rule.check_action(known, "pin", expect)
+        return
+    if recording_type != "stereo" or onset is None:
+        return
+    try:
+        from . import scan as _scan
+
+        res = _scan.scan_recording(
+            fx_kwargs["stereo"], caller_channel=caller_channel,
+            agent_channel=agent_channel)
+    except (ValueError, OSError):
+        return  # the create path below refuses an unreadable recording itself
+    tol = _rule.ONSET_TOLERANCE_SEC
+    cands = [(c, _rule.normalize(c)) for c in res.get("candidates", [])]
+    if any(abs(i.t_sec - onset) <= tol + 1e-9 and _rule.eligible_actions(i)
+           for _, i in cands):
+        return
+    for c, inc in cands:
+        if _rule.eligible_actions(inc):
+            continue
+        t, end = _rule.span_of(c)
+        end = t if end is None else end
+        if t is not None and t - tol - 1e-9 <= onset <= end + tol + 1e-9:
+            raise _rule.ActionRefused(
+                "not-pinnable", _rule.refusal_message(inc))
+
+
 def _create_from_fixture_path(
     tmp_dir, *, from_candidate, stereo, caller, agent, folder,
     contract_id, want_yield, expect, onset_sec, stack, max_talk_over_sec,
@@ -809,6 +850,8 @@ def _create_from_fixture_path(
         candidate_ref = candidate_ref_override
     if candidate_kind_override is not None:
         candidate_kind = candidate_kind_override
+    _gate_moment(candidate_kind, fx_kwargs, resolved_onset, recording_type,
+                 caller_channel, agent_channel, expect)
     # Channel separation only, checked on the source before anything is clipped.
     # A mono export duplicated into two channels makes every caller frame an
     # agent frame, so the clipped moment scores "fine" and the sealed contract

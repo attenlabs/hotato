@@ -537,6 +537,20 @@ def _resolve_candidate(doc: dict, *, path: str, call, number: int) -> dict:
     return pool[number - 1]
 
 
+def gate_candidate(doc: dict, cand: dict, *, path: str, call, expect=None) -> str:
+    """The one rule (:mod:`hotato.incident_actions`) for a ``FILE#N`` ref:
+    returns the expect decision or raises ``ActionRefused`` (a ValueError)
+    naming the barge-in and talk-over rows of the same file that can be pinned."""
+    from . import incident_actions as _rule
+
+    pool = [c for c in doc["candidates"]
+            if call is None or call in _call_names(str(c.get("source", "")))]
+    prefix = f"{path}#" + (f"{call}:" if call is not None else "")
+    alts = [f"{prefix}{i}" for i, c in enumerate(pool, 1)
+            if _rule.eligible_actions(_rule.normalize(c))]
+    return _rule.check_action(_rule.normalize(cand), "pin", expect, alts[:3])
+
+
 def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
                           folder: Optional[str] = None) -> str:
     """Find the candidate's source recording on disk. An explicit ``folder``
@@ -610,6 +624,7 @@ def promote_candidate(
     path, call, number = parse_candidate_ref(ref)
     doc = _load_result(path)
     cand = _resolve_candidate(doc, path=path, call=call, number=number)
+    gate_candidate(doc, cand, path=path, call=call, expect=expect)
     audio = _resolve_source_audio(doc, cand, ref_path=path, folder=folder)
     if cand.get("t_sec") is None:
         raise ValueError(

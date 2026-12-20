@@ -13,6 +13,7 @@ import os
 import shlex
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .. import incident_actions as _rule
 from ..theme import REPORT as _C
 
 # The scanner's own bars: a reportable silence starts at its 2.0 s gap minimum,
@@ -27,7 +28,13 @@ EXPECTS = {
     "should_reprompt": "the agent does not leave the caller in silence",
     "should_wait": "the agent does not start while the caller is mid-turn",
 }
-PINNABLE = ("barge-in", "talk-over")
+PINNABLE = _rule.PINNABLE_KINDS
+
+
+def is_pinnable(incident: Dict[str, Any]) -> bool:
+    """Whether the one rule (:mod:`hotato.incident_actions`) lets this
+    incident become a yield/hold test."""
+    return bool(_rule.eligible_actions(_rule.normalize(incident)))
 
 Span = Tuple[float, float]
 
@@ -254,7 +261,7 @@ def pin_target(incidents: Sequence[Dict[str, Any]], onset: Optional[float] = Non
                ) -> Optional[Dict[str, Any]]:
     """The incident to pin: the barge-in or talk-over at ``onset`` when given,
     else the first critical one, else the first one."""
-    pin = [i for i in incidents or [] if i.get("type") in PINNABLE]
+    pin = [i for i in incidents or [] if is_pinnable(i)]
     if onset is not None:
         for i in pin:
             if abs(float(i.get("at_s") or 0) - onset) < 0.02:

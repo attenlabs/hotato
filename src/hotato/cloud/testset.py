@@ -30,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.orm import Session as DbSession
 
+from .. import incident_actions as _rule
 from . import db as m
 from . import simrun, storage, turns
 from .deps import ProjectCtx, csrf_guard, get_db, project_ctx, redirect, render, require_user
@@ -288,8 +289,10 @@ def add(settings, db: DbSession, project: m.Project, user: m.User, *, source_kin
         raise TestSetError("This call has no barge-in or talk-over to pin; a contract pins "
                            "the moment a caller took the floor.")
     kind = str(incident.get("type") or "").replace("_", "-")
-    if kind not in turns.PINNABLE:
-        raise TestSetError("A contract pins a barge-in or a talk-over.")
+    try:
+        _rule.check_action(_rule.normalize(incident), "pin", expect)
+    except _rule.ActionRefused as exc:
+        raise TestSetError(exc.message) from exc
     audio = simrun.audio_file(settings, audio_rel)
     if audio is None:
         raise TestSetError("The recording of this call is not kept on the server, so the "

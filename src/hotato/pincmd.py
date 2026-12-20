@@ -49,6 +49,7 @@ import shlex
 from typing import Optional
 
 from . import autopsy as _autopsy
+from . import incident_actions as _rule
 from . import trust as _trust
 from ._engine.score import ScoreConfig as _ScoreConfig
 from .errors import open_regular as _open_regular
@@ -56,7 +57,6 @@ from .errors import open_regular as _open_regular
 __all__ = [
     "DEFAULT_FROM_DIR",
     "DEFAULT_OUT_DIR",
-    "EXPECT_BY_SCAN_KIND",
     "parse_pin_ref",
     "run_pin",
     "render_text",
@@ -77,40 +77,7 @@ DEFAULT_MAX_TALK_OVER_SEC = DEFAULT_MAX_TIME_TO_YIELD_SEC
 # (hotato.demo_agent) so the first command it prints actually runs.
 REPLAY_AGENT_PLACEHOLDER = "cmd:<command speaking hotato.replay.v1>"
 
-# scan candidate kind -> the default expect decision. The two overlap kinds
-# are the floor-holding events the yield/hold contract vocabulary expresses;
-# the caller held the floor, so the default label is yield -- the same
-# default the console pin form leads with -- and --expect hold stays the
-# human's override for a moment where the agent was right to keep talking.
-EXPECT_BY_SCAN_KIND = {
-    "overlap_while_agent_talking": "yield",
-    "agent_start_during_caller": "yield",
-}
-
 _REF_RE = re.compile(r"^(apx-[0-9a-f]{12})(?:#([0-9]+))?$")
-
-# Refusal reasons for the incident kinds that carry no yield/hold decision.
-_UNPINNABLE_REASON = {
-    "dead-air": (
-        "a DEAD AIR incident is a silence-timing measurement with no caller "
-        "onset where the agent held or ceded the floor, so it carries no "
-        "yield/hold decision for a contract to pin. The pinnable incidents "
-        "are BARGE-IN and TALK-OVER."
-    ),
-    "latency-spike": (
-        "a LATENCY SPIKE incident is a silence-timing measurement with no "
-        "caller onset where the agent held or ceded the floor, so it "
-        "carries no yield/hold decision for a contract to pin. The "
-        "pinnable incidents are BARGE-IN and TALK-OVER."
-    ),
-    "echo-suspected": (
-        "an ECHO SUSPECTED incident is a caveat (the caller channel may be "
-        "carrying the agent's own leaked audio), not a turn-taking event, "
-        "so it carries no yield/hold decision for a contract to pin. The "
-        "pinnable incidents are BARGE-IN and TALK-OVER."
-    ),
-}
-
 
 def parse_pin_ref(ref: str):
     """Split an autopsy ref into ``(autopsy_id, rank_or_None)``. ``rank`` is
@@ -159,6 +126,23 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     return doc
 
 
+def _incident_of(doc: dict, inc: dict) -> "_rule.Incident":
+    """The shared rule's view of one stored incident."""
+    mapping = doc.get("channel_mapping") or {}
+    return _rule.normalize(
+        inc,
+        caller_channel=mapping.get("caller_channel"),
+        agent_channel=mapping.get("agent_channel"),
+        source_digest=str(doc.get("id") or ""),
+        two_channel=bool(doc.get("mode") == "stereo" and inc.get("scan_kind")),
+    )
+
+
+def _eligible_refs(doc: dict, apx: str) -> list:
+    return [f"{apx}#{int(i['rank'])}" for i in doc["incidents"]
+            if _rule.eligible_actions(_incident_of(doc, i))]
+
+
 def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
     incidents = doc["incidents"]
     if not incidents:
@@ -166,9 +150,21 @@ def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
             f"{apx} recorded 0 incidents; there is nothing to pin"
         )
     if rank is None:
-        for inc in incidents:
+        pinnable = [i for i in incidents
+                    if _rule.eligible_actions(_incident_of(doc, i))]
+        for inc in pinnable:
             if inc.get("severity") == "CRITICAL":
                 return inc
+        crit = [i for i in incidents if i.get("severity") == "CRITICAL"]
+        refs = _eligible_refs(doc, apx)
+        if refs:
+            raise ValueError(
+                f"{apx} has no critical barge-in or talk-over to pin; the "
+                f"rows that can be pinned are: {', '.join(refs)}")
+        if crit:
+            # nothing pinnable at all: say why for the top critical row
+            raise ValueError(f"{apx}: " + _rule.refusal_message(
+                _incident_of(doc, crit[0])))
         raise ValueError(
             f"{apx} has no critical incidents; name one explicitly: "
             f"{apx}#1..#{len(incidents)}"
@@ -207,7 +203,8 @@ def run_pin(
     inc = _resolve_incident(doc, apx, rank)
     rank = int(inc["rank"])
 
-    if doc.get("mode") != "stereo" or not inc.get("scan_kind"):
+    sel = _incident_of(doc, inc)
+    if not sel.two_channel:
         raise ValueError(
             f"{apx}#{rank} was measured best-effort on a mono (one-channel) "
             "recording; a contract requires the two-channel deterministic "
@@ -215,6 +212,10 @@ def run_pin(
             "two-channel recording, re-run hotato check, and pin from "
             "that output."
         )
+    # the one rule: a barge-in or talk-over only (a refusal names the rows
+    # that can be pinned)
+    chosen = _rule.check_action(sel, "pin", expect,
+                                _eligible_refs(doc, apx))
 
     source_path = doc.get("source_path")
     if not source_path:
@@ -255,12 +256,6 @@ def run_pin(
         raise ValueError(_trust.not_scorable_message(source_path, trust_rep))
 
     scan_kind = inc["scan_kind"]
-    default_expect = EXPECT_BY_SCAN_KIND.get(scan_kind)
-    if default_expect is None:
-        raise ValueError(f"{apx}#{rank}: " + _UNPINNABLE_REASON[inc["kind_key"]])
-    chosen = (str(expect).strip().lower() if expect else default_expect)
-    if chosen not in ("yield", "hold"):
-        raise ValueError(f"--expect must be 'yield' or 'hold', got {expect!r}")
 
     if chosen == "yield":
         if max_time_to_yield_sec is None:

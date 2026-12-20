@@ -66,6 +66,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import capture as _capture
 from . import errors as _errors
+from . import incident_actions as _rule
 from . import notify as _notify
 from .monitor_sessions import SESSION_STACKS
 
@@ -1920,7 +1921,7 @@ PROMOTE_SCHEMA = "hotato.monitorpromote.v1"
 
 # The incident kinds that carry a yield/hold decision a contract can pin
 # (hotato pin refuses the silence-timing kinds and the echo caveat).
-PINNABLE_TYPES = ("barge-in", "talk-over")
+PINNABLE_TYPES = _rule.PINNABLE_KINDS
 
 
 def _cluster_key(agent_id: Optional[str], incident_type: str) -> str:
@@ -1968,7 +1969,7 @@ def promote_candidates(store: str, *, call_ids: Optional[List[str]] = None,
             continue
         top = next(((n, i) for n, i in enumerate(incidents, 1)
                     if i.get("severity") == "critical"
-                    and i.get("type") in PINNABLE_TYPES), None)
+                    and _rule.eligible_actions(_rule.normalize(i))), None)
         if top is None:
             kinds = sorted({str(i.get("type")) for i in crit})
             skipped.append({"call_id": cid, "reason": (
