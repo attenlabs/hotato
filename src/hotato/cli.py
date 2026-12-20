@@ -2016,6 +2016,12 @@ def _cmd_compare(args) -> int:
 def _cmd_autopsy(args) -> int:
     from . import autopsy as _autopsy
 
+    handoff_arg = getattr(args, "handoff", None)
+    if handoff_arg and not args.recording and not getattr(args, "demo", False) \
+            and os.path.isfile(handoff_arg):
+        # `check --handoff call.wav`: argparse gave the recording to --handoff.
+        args.recording, handoff_arg = handoff_arg, ""
+        args.handoff = ""
     if getattr(args, "demo", False) and not args.recording:
         # The stereo call shipped inside the wheel. Resolved through the
         # existing helper rather than a second path of our own: one resolver
@@ -2075,33 +2081,65 @@ def _cmd_autopsy(args) -> int:
     if getattr(args, "fail_on", None) and any(hasattr(args, opt) for opt in
             ("onset", "expect", "max_talk_over", "max_time_to_yield", "no_fail")):
         raise ValueError("--fail-on checks the whole recording; do not combine it with moment limits or --no-fail")
+    # --no-audio outranks the deprecated --embed-audio alias (as it always
+    # did); against the explicit --include-audio it is a contradiction.
+    include_audio = bool(getattr(args, "include_audio", False)
+                         or (getattr(args, "embed_audio", False) and not args.no_audio))
+    if getattr(args, "embed_audio", False) and not getattr(args, "include_audio", False):
+        print("warning: --embed-audio is deprecated; use --include-audio "
+              "(it writes a file named ...contains-audio... that is not for "
+              "sharing).", file=sys.stderr)
+    if handoff_arg is not None and (include_audio or out_copy):
+        raise ValueError(
+            "--handoff never carries audio and writes its own files: do not "
+            "combine it with " + ("--include-audio" if include_audio else "--out")
+            + (" (give the path to --handoff instead)" if not include_audio else ""))
+    if getattr(args, "no_call_id", False) and handoff_arg is None:
+        raise ValueError("--no-call-id belongs to --handoff")
+    if include_audio and (args.no_audio or markdown):
+        raise ValueError("--include-audio writes an HTML report with audio; "
+                         "it cannot combine with --no-audio or Markdown output")
+    # Audio is embedded for the local listening view and for --include-audio
+    # only. An --out copy and the handoff never carry it.
+    embed = include_audio or (handoff_arg is None and not out_copy
+                              and not args.no_audio)
     result, html_str = _autopsy.run_autopsy(
         args.recording, cost_config=cost_config, trace=trace_vt,
-        embed_audio=not args.no_audio and (not out_copy or
-                                           (not markdown and getattr(args, "embed_audio", False))),
+        embed_audio=embed,
         stack=getattr(args, "stack", None),
         caller_channel=args.caller_channel, agent_channel=args.agent_channel,
         channel_explicit=getattr(args, "channel_explicit", False),
         platforms=platforms, live=live, fix_notes=fix_notes,
         require_verdict=bool(args.fail_on))
-    report_dir = os.path.dirname(result["report_path"])
-    if report_dir:
-        os.makedirs(report_dir, exist_ok=True)
-    _atomic_write_text(result["report_path"], html_str)
-    # The persisted envelope next to the HTML: content-addressed and
-    # deterministic (the measured facts, minus the cost-rendering layer), the
-    # offline store `hotato pin apx-...#N` resolves.
+    from . import handoff as _handoff
+
+    out_base = os.path.dirname(result["report_path"])
+    if out_base:
+        os.makedirs(out_base, exist_ok=True)
+    # The persisted envelope (local only: it names the source recording so
+    # `hotato pin apx-...#N` can resolve it): content-addressed and
+    # deterministic, the offline store `hotato pin` reads.
     _atomic_write_json(result["envelope_path"], _autopsy.envelope_dict(result))
-    if out_copy and args.format == "csv":
+    handoff_doc = None
+    if handoff_arg is not None:
+        html_path, json_path, handoff_doc = _handoff.write_handoff(
+            result, args.recording, dest=handoff_arg or None,
+            out_dir=out_base or _autopsy.OUT_DIR,
+            call_id=(getattr(args, "call_id", None) if from_platform else None),
+            no_call_id=getattr(args, "no_call_id", False),
+            write_text=_atomic_write_text)
+        result["report_path"] = html_path
+        result["handoff_json_path"] = json_path
+    elif out_copy and args.format == "csv":
         from . import export as _export
         exported = _export.run_export(out_dir=out_copy, stereo=args.recording, stack=args.stack,
                                       caller_channel=args.caller_channel, agent_channel=args.agent_channel)
         if _score_exit(exported["env"], getattr(args, "no_fail", False)) == 2:
             return 2
     elif out_copy:
-        # `check --demo --out PATH` (the only --out that reaches here: a WAV
-        # with --out is folded to the report path first). The canonical copy
-        # under hotato-output/ stays, since `hotato pin` resolves from there.
+        # `check WAV --out PATH` and `check --demo --out PATH`: the same
+        # whole-call report, written to PATH, without audio unless
+        # --include-audio (then the name says contains-audio).
         if os.path.isdir(out_copy) or out_copy.endswith(("/", os.sep)):
             name = os.path.basename(result["report_path"])
             out_copy = os.path.join(out_copy, os.path.splitext(name)[0] + ".md" if markdown else name)
@@ -2114,14 +2152,52 @@ def _cmd_autopsy(args) -> int:
         if markdown:
             content = "# hotato check\n\n" + "".join(
                 "    " + line + "\n" for line in _autopsy.render_text(result).splitlines())
+        elif include_audio:
+            named = _handoff.contains_audio_name(out_copy)
+            if named != out_copy:
+                print(f"check: the file name now says contains-audio: {named}",
+                      file=sys.stderr)
+            out_copy = named
+            content = _handoff.label_audio_view(html_str)
         _atomic_write_text(out_copy, content)
-        print(f"check: report also written to {out_copy}", file=sys.stderr)
+        result["report_path"] = out_copy
+        print(f"check: report written to {out_copy}", file=sys.stderr)
+    elif include_audio:
+        path = os.path.join(out_base, f"listen-contains-audio-{result['id']}.html")
+        _atomic_write_text(path, _handoff.label_audio_view(html_str))
+        result["report_path"] = path
+    else:
+        # The local listening view: its own folder and name, so a file with
+        # audio can never be mistaken for (or overwritten by) a handoff.
+        path = os.path.join(out_base, "local", f"listen-{result['id']}.html")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _atomic_write_text(path, _handoff.label_local_view(html_str))
+        result["report_path"] = path
     if args.format == "json":
-        print(_errors.safe_json_dumps(result, indent=2))
+        if handoff_doc is not None:
+            shown = dict(handoff_doc)
+            shown["report_path"] = result["report_path"]
+            shown["json_path"] = result["handoff_json_path"]
+            print(_errors.safe_json_dumps(shown, indent=2))
+        else:
+            print(_errors.safe_json_dumps(result, indent=2))
     elif getattr(args, "brief", False):
         print(_autopsy.render_brief(result))
     else:
         print(_autopsy.render_text(result))
+        if handoff_doc is not None:
+            print(f"  handoff json: {result['handoff_json_path']}")
+            print("  contains no audio, file name, local path or transcript; "
+                  "it still holds a recording fingerprint"
+                  + ("" if getattr(args, "no_call_id", False) or not handoff_doc["source_call_id"]
+                     else " and the call id (--no-call-id drops it)"))
+        elif not out_copy and not include_audio:
+            print("  local view: contains audio, not for sharing"
+                  if embed and result["problems"] else
+                  "  local view: not a handoff file")
+            print("  to send this call to engineering: hotato check call.wav --handoff")
+        elif include_audio:
+            print("  contains audio: do not forward")
     if otel_export:
         _otel_export_result(result, args)
     return _fail_on_exit(args, result["summary"])
@@ -2563,6 +2639,12 @@ def _cmd_demo(args) -> int:
         audio_dir=audio_dir,
         embed_audio=True,
     )
+    # The report plays the audio of the bundled demo calls: label it.
+    from . import handoff as _handoff
+
+    with open(out, "r", encoding="utf-8") as fh:
+        _page = fh.read()
+    _atomic_write_text(out, _handoff.label_demo_view(_page))
 
     if args.format == "json":
         # stdout stays the pure machine envelope; the report path goes to stderr.
@@ -2572,7 +2654,7 @@ def _cmd_demo(args) -> int:
         print(_DEMO_HEADER)
         _emit(env, "text")
         print(_DEMO_NOTE)
-        print(f"report: {out}")
+        print(f"report (contains the audio of the bundled demo calls): {out}")
 
     if not args.no_open:
         # In json mode the headless fallback hint goes to stderr, so stdout
@@ -4267,8 +4349,13 @@ def build_parser(include_registered: bool = True,
             "FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it "
             "is on PATH. "
             "Writes one self-contained HTML report (waveform + incident "
-            "markers + per-incident cards) under hotato-output/, named by "
-            "the content-derived autopsy id. est. cost lines render only "
+            "markers + per-incident cards, with a clip of the call audio "
+            "for listening) to hotato-output/local/listen-<id>.html, marked "
+            "as containing audio and not for sharing. To send a call to "
+            "engineering use --handoff: handoff-<id>.html and .json under "
+            "hotato-output/, always without audio, file name, local path or "
+            "transcript. --include-audio writes a labelled "
+            "contains-audio report on purpose. est. cost lines render only "
             "with --cost-config; hotato ships no default dollar figure. "
             "With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) "
             "the report draws the trace as an "
@@ -4289,6 +4376,7 @@ def build_parser(include_registered: bool = True,
             "Examples (--demo needs no recording; it reads the call "
             "bundled in this install):\n"
             "  hotato check call.wav\n"
+            "  hotato check call.wav --handoff\n"
             "  hotato check calls/\n"
             "  hotato check call.wav --fail-on critical\n"
             "  hotato check call.mp3\n"
@@ -4312,7 +4400,8 @@ def build_parser(include_registered: bool = True,
                     help="exit 1 when any incident is at or above LEVEL "
                          "(critical, or warning meaning warning and "
                          "critical). Plain check WAV analyzes without gating; "
-                         "check WAV --out defaults to scoring a yield.")
+                         "the exit code with --out or --handoff comes "
+                         "from this flag only.")
     au.add_argument("--demo", action="store_true",
                     help="analyze the stereo call bundled in this "
                          "install, so the command works before you have "
@@ -4350,9 +4439,26 @@ def build_parser(include_registered: bool = True,
                     metavar="left|right",
                     help="the agent's channel (default: the one the caller "
                          "is not on)")
+    au.add_argument("--handoff", nargs="?", const="", default=None,
+                    metavar="PATH",
+                    help="write the file you send to engineering: "
+                         "handoff-apx-<id>.html and .json, always without "
+                         "audio, file name, local path or transcript (to "
+                         "hotato-output/, or PATH: a folder, or a .html file "
+                         "name). Exit code comes from --fail-on only.")
+    au.add_argument("--no-call-id", action="store_true",
+                    help="with --handoff: leave the call id out of the file "
+                         "(it still holds a recording fingerprint)")
+    au.add_argument("--include-audio", action="store_true",
+                    help="write a report that contains the call audio, named "
+                         "...contains-audio... with a red banner. Not for "
+                         "sharing.")
+    au.add_argument("--embed-audio", action="store_true",
+                    help="deprecated alias of --include-audio")
     au.add_argument("--no-audio", action="store_true",
-                    help="leave the audio clips out of the HTML report; "
-                         "--out already omits them unless --embed-audio is set.")
+                    help="leave the audio clips out of the local listening "
+                         "view and out of any --out copy (an --out copy has "
+                         "none unless --include-audio is set)")
     au.add_argument("--stack", default=None,
                     choices=["generic", "vapi", "twilio", "livekit",
                              "pipecat", "retell"],

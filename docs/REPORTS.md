@@ -20,8 +20,9 @@ usage/IO error or a not-scorable recording -- meaning it lacks a moment to
 measure (the caller channel is silent, or the agent wasn't talking when
 the caller started), reported plainly instead of a verdict.
 
-**The report carries clips of your call's audio by default.** Each problem
-in the `hotato check` report carries a short clip of the scored audio (2 MB
+**To send a call to engineering: `hotato check call.wav --handoff` (no audio).
+To listen yourself: `hotato check call.wav`.** The local view
+(`hotato-output/local/listen-<id>.html`) carries a short clip of the scored audio (2 MB
 in all at most) as a base64 data URI, so hearing the moment next to its
 timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
 or posting the report shares parts of the raw recording -- treat it with the
@@ -38,8 +39,9 @@ uvx hotato check call.wav --format md --out report.md
 ```
 
 A report written with `--out` carries the timelines and numbers, not the
-audio, unless you request `--embed-audio` for HTML. Unlike plain `check`,
-these commands score a moment (default `yield`): a failed score exits 1.
+audio, unless you request `--include-audio` (the file name then says
+`contains-audio`). The exit code comes from `--fail-on` only. The older
+scored-moment report is `--score-yield` (default `yield`; a failed score exits 1).
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured

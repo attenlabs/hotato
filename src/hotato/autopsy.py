@@ -605,7 +605,7 @@ def run_autopsy(
     cost_config: Optional[dict] = None,
     min_gap_sec: float = 2.0,
     trace: Optional[dict] = None,
-    embed_audio: bool = True,
+    embed_audio: bool = False,
     stack: Optional[str] = None,
     caller_channel: int = 0,
     agent_channel: Optional[int] = None,
@@ -629,8 +629,9 @@ def run_autopsy(
     incident, and a trace row in the report. Without it the output is
     unchanged.
 
-    ``embed_audio`` puts one short clip per problem into the report (capped
-    at 2 MB in all); ``stack`` names the voice platform so the suggested
+    ``embed_audio`` (default False) puts one short clip per problem into the
+    report (capped at 2 MB in all), which makes the file contain audio: only
+    the local listening view and ``--include-audio`` turn it on; ``stack`` names the voice platform so the suggested
     setting is that platform's own.
 
     ``platforms`` (vapi, retell, livekit, pipecat) adds a ``fix`` list to

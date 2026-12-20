@@ -81,8 +81,11 @@ A portable `.hotato` archive or standalone HTML file isn't cleared for distribut
 - `hotato pin` hides the candidate reference and source basename in `contract.json`,
   `source/call_metadata.json` and `evidence/card.svg`. It does **not** bleep or
   redact speech in `audio/event.wav`. Packing the bundle doesn't remove it.
-- `hotato check` embeds short audio clips by default. Use `--no-audio` to omit
-  them and review remaining metadata before sharing. [Report contents](docs/REPORTS.md)
+- `hotato check call.wav` writes a local listening view with audio clips to
+  `hotato-output/local/`; it is not for sharing. To send a call to engineering:
+  `hotato check call.wav --handoff` (no audio; it still holds a recording
+  fingerprint and any call id, `--no-call-id` drops the call id).
+  `--include-audio` writes a file named `contains-audio`. [Report contents](docs/REPORTS.md)
 - Keep production bundles and reports in a private repo or access-controlled
   artifact store. Use synthetic or consent-cleared, sanitized fixtures in public.
 

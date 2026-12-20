@@ -43,7 +43,11 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "recording (or every recording in a folder). Returns the incidents "
         "(barge-in, talk-over, dead air, slow reply) with timestamps and measured "
         "seconds, the autopsy id `id` that `pin` takes, and `report_path`, a "
-        "self-contained HTML report. Start with demo=true to see a finding on a "
+        "self-contained HTML report. By default the output is the audio-free "
+        "handoff file (no audio, file name, local path or transcript; it still "
+        "holds a recording fingerprint and any call id); include_audio=true "
+        "writes a report that contains the call audio, labelled and not for "
+        "sharing. Start with demo=true to see a finding on a "
         "bundled call. Needs a two-channel recording (caller on one channel, "
         "agent on the other) for talk-over; mono gets dead air and gaps only. "
         "With platform set, each incident carries the setting to change. " + _EXITS,
@@ -64,7 +68,15 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
             "agent_id": ("--agent-id", "string", "with from: the Vapi assistant or "
                          "Retell agent id"),
             "call_id": ("--call-id", "string", "with from: the call id"),
-            "out": ("--out", "string", "where to write the HTML report"),
+            "out": ("--out", "string", "where to write the report (the handoff "
+                    "files by default)"),
+            "handoff": ("--handoff", "boolean", "write the audio-free handoff file "
+                        "(the default)"),
+            "include_audio": ("--include-audio", "boolean", "write a report that "
+                              "contains the call audio instead of the handoff; "
+                              "labelled contains-audio, not for sharing"),
+            "no_call_id": ("--no-call-id", "boolean", "leave the call id out of "
+                           "the handoff file"),
         },
     ),
     "scan": (
@@ -252,10 +264,23 @@ def to_argv(command: str, args: dict) -> List[str]:
     spec = _SPECS[command][1]
     head: List[str] = [command]
     flags: List[str] = []
+    handoff_dest = None
+    if command == "check" and not args.get("include_audio"):
+        # The default output is the audio-free handoff; `out` names where.
+        one_file = not (args.get("recording") and os.path.isdir(str(args["recording"])))
+        if one_file or args.get("handoff"):
+            args = dict(args)
+            args["handoff"] = True
+            handoff_dest, args["out"] = args.get("out"), None
     for name, value in args.items():
         if name == "extra_args" or value is None or value is False:
             continue
         flag, kind, _ = spec[name]
+        if name == "handoff":
+            flags.append(flag)
+            if handoff_dest:
+                flags.append(str(handoff_dest))
+            continue
         if not flag:
             head.append(str(value))
         elif kind == "boolean":
@@ -296,6 +321,15 @@ class _Capture(io.StringIO):
         return super().write(text)
 
 
+def _drop_local_paths(obj: Any) -> Any:
+    """Never return the machine-local source path of a recording."""
+    if isinstance(obj, dict):
+        return {k: _drop_local_paths(v) for k, v in obj.items() if k != "source_path"}
+    if isinstance(obj, list):
+        return [_drop_local_paths(v) for v in obj]
+    return obj
+
+
 def run_argv(argv: List[str]) -> dict:
     """Run one ``hotato`` argv in this process and return the envelope."""
     from .cli import main as cli_main
@@ -310,6 +344,8 @@ def run_argv(argv: List[str]) -> dict:
             code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 2)
     printed = out.getvalue()
     result = _parse(printed)
+    if result is not None:
+        result = _drop_local_paths(result)
     payload: Dict[str, Any] = {"ok": code != 2, "exit_code": int(code or 0),
                                "command": "hotato " + " ".join(argv)}
     if result is not None:
