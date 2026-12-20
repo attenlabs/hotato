@@ -627,21 +627,25 @@ def _near_duplicate_corr(caller, agent, sample_rate: int) -> float:
         return 0.0
     from ._engine.audio import _np
 
-    if _np is not None:
-        c = _np.asarray(caller[:n], dtype=float)
-        a = _np.asarray(agent[:n], dtype=float)
-        nc = float(_np.sqrt(_np.dot(c, c)))
-        na = float(_np.sqrt(_np.dot(a, a)))
-        if nc <= 0.0 or na <= 0.0:
-            return 0.0
-        return abs(float(_np.dot(c, a))) / (nc * na)
-    c = list(caller[:n])
-    a = list(agent[:n])
-    nc = math.sqrt(math.fsum(x * x for x in c))
-    na = math.sqrt(math.fsum(x * x for x in a))
-    if nc <= 0.0 or na <= 0.0:
+    step = max(1, int(sample_rate))  # one second at a time: bounded memory
+    dot = nc2 = na2 = 0.0
+    for start in range(0, n, step):
+        stop = min(n, start + step)
+        c = list(caller[start:stop])
+        a = list(agent[start:stop])
+        if _np is not None:
+            cv = _np.asarray(c, dtype=float)
+            av = _np.asarray(a, dtype=float)
+            dot += float(_np.dot(cv, av))
+            nc2 += float(_np.dot(cv, cv))
+            na2 += float(_np.dot(av, av))
+        else:
+            dot += math.fsum(x * y for x, y in zip(c, a))
+            nc2 += math.fsum(x * x for x in c)
+            na2 += math.fsum(y * y for y in a)
+    if nc2 <= 0.0 or na2 <= 0.0:
         return 0.0
-    return abs(math.fsum(x * y for x, y in zip(c, a))) / (nc * na)
+    return abs(dot) / (math.sqrt(nc2) * math.sqrt(na2))
 
 
 def _peak_dbfs(peak: float) -> float:

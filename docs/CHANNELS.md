@@ -26,7 +26,7 @@ Every `hotato check` report, folder `hotato scan` report and `hotato scan
     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
 
 a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
-`caller_side`, `agent_side`, `source` = `default`, `flag` or `browser-toggle`, `why`,
+`caller_side`, `agent_side`, `source` = `default` or `flag`, `why`,
 `swap_check`), and a row in the HTML report. A one-channel recording reports
 `caller_channel: null`: the caller and the agent are not separated.
 
@@ -111,7 +111,7 @@ A recording whose two channels are exactly equal is refused as not scorable. One
 that is nearly equal (a mono call copied to both channels, then re-encoded or
 given a different gain per channel) is scored with a warning when the
 waveform correlation at zero lag is at least 0.98 (two real parties measure
-under 0.05). The warning appears in `hotato check` and `hotato trust`; it never
+under 0.05). The warning appears in `hotato check` and `hotato check --trust-only`; it never
 refuses.
 
 ## Vapi
