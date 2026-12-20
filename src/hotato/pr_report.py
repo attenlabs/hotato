@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import _markdown as _md
 from . import attribution as _attribution
+from . import evidence_mode as _evidence_mode
 from .errors import open_regular
 
 __all__ = [
@@ -731,6 +732,9 @@ def render_pr_report(
     md.append(f"{_subject(doc)}. {_count_line(kind, units)}."
               f" Exit code {code if isinstance(code, int) else '?'}.")
     md.append("")
+    evidence = _evidence_mode.sentence(_evidence_mode.of(doc))
+    if evidence:
+        md.extend([evidence + ".", ""])
 
     if failing:
         md.append(f"### Not passing ({len(failing)})")

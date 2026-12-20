@@ -207,11 +207,15 @@ hotato prove --badge contract-verify.json        # writes .github/badges/hotato.
 ```
 
 ```markdown
-[![voice tested with hotato](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F.github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)
+[![hotato contracts](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F.github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)
 ```
 
-The badge reads `voice tested | hotato 12/12 pass`: green when every check
-passed, red otherwise. The raw URL comes from the `origin` remote (GitHub;
+The badge says whether the agent was run. After a replay (`--replay-agent`) it
+reads `voice tested | hotato 12/12 pass`: green when every check passed, red
+otherwise. After a stored clip was only re-scored it reads `stored clip |
+hotato 12/12 re-scored`: grey when it passes (never green, because the agent
+was not run), red when it fails. With no contracts it reads `hotato | no
+contracts`. The raw URL comes from the `origin` remote (GitHub;
 the default branch from `origin/HEAD`, else the current branch); any other
 host takes `--url`. Nothing is hosted by hotato and the command makes no
 network call: shields.io reads the committed file, so the repository must be

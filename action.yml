@@ -153,7 +153,9 @@ inputs:
   badge:
     description: >-
       Workspace-relative path to write a README badge to (a shields.io
-      endpoint JSON: "voice tested | hotato 12/12 pass", green or red), e.g.
+      endpoint JSON: after a replay "voice tested | hotato 12/12 pass", green or
+      red; after a stored-clip re-score "stored clip | hotato 12/12 re-scored",
+      grey or red), e.g.
       .github/badges/hotato.json. Empty (default) writes nothing. Fail-open
       and offline; the README Markdown is printed and added to the job
       summary. Committing the file is the workflow's choice.

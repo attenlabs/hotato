@@ -62,6 +62,7 @@ from . import attest as _attest
 from . import card as _card
 from . import fixture as _fixture
 from . import labelrecord as _labelrecord
+from . import evidence_mode as _evidence_mode
 from . import replay as _replay
 from . import report as _report
 from . import trust as _trust
@@ -1236,11 +1237,10 @@ def render_create_text(result: dict) -> str:
                 f"to this exact audio; reviewer={reviewer})"
             )
         elif label_authority == "asserted":
-            lines.append(
-                f"  label:    asserted (reviewer={reviewer}; no signing key "
-                "configured, so this is an operator-asserted expectation, "
-                "not a cryptographically signed human label)"
-            )
+            # No signing is configured: the default. The expectation is
+            # yours; the line adds nothing on a first screen. The label
+            # authority stays in the contract JSON and in `contract verify`.
+            pass
         else:
             lines.append(
                 f"  label:    {label_authority} (a label-record was minted "
@@ -1796,6 +1796,10 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         }} if replay is not None else {}),
         "dir": path,
         "count": len(results),
+        # One field every renderer reads (hotato.evidence_mode): replay,
+        # frozen (stored clip re-scored) or none (no contracts).
+        "evidence_mode": ("none" if not results
+                          else "replay" if replay is not None else "frozen"),
         "results": results,
         "summary": {"passed": len(results) - len(failed), "failed": len(failed)},
         "tampered": len(tampered),
@@ -2225,7 +2229,7 @@ def _jesc(s) -> str:
     return str(s if s is not None else "").translate(_JUNIT_ESCAPE)
 
 
-def render_verify_junit(v: dict, *, suite_name: str = "hotato contracts") -> str:
+def render_verify_junit(v: dict, *, suite_name: Optional[str] = None) -> str:
     """JUnit XML for CI: one ``<testcase>`` per contract for the timing
     re-score, a ``<failure>`` child for a regressed or not-scorable one, PLUS
     -- for a contract that carries an embedded ``assertions`` block -- one
@@ -2235,6 +2239,17 @@ def render_verify_junit(v: dict, *, suite_name: str = "hotato contracts") -> str
     count toward this file's ``failures`` total. Consumed by any JUnit-reading
     CI dashboard (the shipped ``ci/github-action.yml`` publishes it as an
     artifact)."""
+    mode = _evidence_mode.of(v)
+    if suite_name is None:
+        suite_name = {
+            _evidence_mode.FROZEN: "hotato contracts (stored clips, agent not run)",
+            _evidence_mode.NONE: "hotato contracts (none pinned, nothing checked)",
+            _evidence_mode.REPLAY: "hotato contracts (replayed against the agent)",
+        }.get(mode, "hotato contracts")
+    props = ""
+    if mode is not None:
+        props = ('\n  <properties><property name="hotato.evidence" '
+                 f'value="{mode}"/></properties>')
     results = v["results"]
     failures = sum(1 for r in results if not r["passed"])
     cases = []
@@ -2267,7 +2282,7 @@ def render_verify_junit(v: dict, *, suite_name: str = "hotato contracts") -> str
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<testsuite name="{_jesc(suite_name)}" tests="{len(cases)}" '
-        f'failures="{failures}">\n' + "\n".join(cases) + "\n</testsuite>\n"
+        f'failures="{failures}">{props}\n' + "\n".join(cases) + "\n</testsuite>\n"
     )
 
 

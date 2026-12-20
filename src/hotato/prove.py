@@ -684,7 +684,6 @@ def render_text(proof: Dict[str, Any],
             lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
     if proof_path:
         lines.append(f"proof: {proof_path}")
-    lines.append(f"content_id: {proof['content_id']}")
     for entry in proof["lanes"]:
         if entry["lane"] == "variants" and "variants" in entry:
             from . import variants as _variants
@@ -692,13 +691,7 @@ def render_text(proof: Dict[str, Any],
     for entry in proof["lanes"]:
         if entry["lane"] == "contracts" and entry.get("mode") != "replay":
             lines.append(
-                "to test the agent itself: add --replay-agent "
-                "'livekit:ws://HOST:PORT', 'pipecat:ws://HOST:PORT', "
-                "'cmd:<command that runs your agent>', or for a hosted agent "
-                "'vapi:<assistantId>' or 'elevenlabs:<agentId>' (docs/REPLAY.md)")
-            lines.append(
-                "to see it go green first, use the bundled stand-in agent: "
-                "--replay-agent " + shlex.quote(demo_replay_target("--fixed")))
+                "To test your agent, add --replay-agent (docs/REPLAY.md)")
     return "\n".join(lines) + "\n"
 
 
@@ -808,18 +801,28 @@ def render_junit(proof: Dict[str, Any]) -> str:
             case += (f'\n      <error message="{_jesc(reason)}">'
                      f"{counts_body}</error>\n    ")
         case += "</testcase>"
-        suites.append((lane, case, failures, errors))
-    total_failures = sum(f for _, _, f, _ in suites)
-    total_errors = sum(e for _, _, _, e in suites)
+        suites.append((lane, case, failures, errors, entry))
+    total_failures = sum(s[2] for s in suites)
+    total_errors = sum(s[3] for s in suites)
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<testsuites name="hotato prove: {_jesc(proof["name"])}" '
         f'tests="{len(suites)}" failures="{total_failures}" '
         f'errors="{total_errors}">',
     ]
-    for lane, case, failures, errors in suites:
-        out.append(f'  <testsuite name="{_jesc(lane)}" tests="1" '
+    for lane, case, failures, errors, entry in suites:
+        suite_name = lane
+        props = None
+        if lane == "contracts" and entry.get("mode") in ("replay", "frozen"):
+            suite_name = ("contracts (stored clips, agent not run)"
+                          if entry["mode"] == "frozen"
+                          else "contracts (replayed against the agent)")
+            props = ('    <properties><property name="hotato.evidence" '
+                     f'value="{entry["mode"]}"/></properties>')
+        out.append(f'  <testsuite name="{_jesc(suite_name)}" tests="1" '
                    f'failures="{failures}" errors="{errors}">')
+        if props:
+            out.append(props)
         out.append(case)
         out.append("  </testsuite>")
     out.append("</testsuites>")

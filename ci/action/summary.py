@@ -15,8 +15,26 @@ section with its gate flag, and never changes the exit here.
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 from typing import Any, Dict, List, Optional, Tuple
+
+
+
+def _evidence_sentence(doc: Any) -> Optional[str]:
+    """``Evidence: ...`` from hotato's one evidence_mode rule (src/hotato/
+    evidence_mode.py, loaded by path from this checkout; stdlib only)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "..", "..", "src", "hotato", "evidence_mode.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_hotato_evidence_mode", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.sentence(mod.of(doc))
+    except Exception:  # noqa: BLE001 - presentation only, never fail the summary
+        return None
+
 
 LANES = ("Outcome", "Policy", "Conversation", "Speech", "Reliability")
 # The lane a pinned turn-taking contract itself is scored in (contract-verify).
@@ -572,6 +590,9 @@ def render(
 
     shown_exit = exit_code if exit_code is not None else meta.get("fallback_exit", 2)
     md: List[str] = [f"## hotato conversation QA: {status.upper()}", ""]
+    evidence = _evidence_sentence(doc)
+    if evidence:
+        md.extend([evidence, ""])
     md.extend(header)
     provenance = []
     if meta.get("hotato_version"):
