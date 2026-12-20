@@ -931,8 +931,9 @@ def render_brief(result: dict) -> str:
     if swap.get("suspected"):
         lines.append(f"WARNING: {swap['reason']}")
     for inc in result["incidents"]:
-        lines.append(f"[{inc['severity']}] {display_kind(inc)}  "
-                     f"t={inc['t_sec']:.2f}s  {inc['detail']}")
+        short = display_kind(inc).split(" (", 1)[0]
+        lines.append(f"[{inc['severity']}] {short}  "
+                     f"t={inc['t_sec']:.2f}s  {inc['detail'].split('  ', 1)[0]}")
         for fx in inc.get("fix") or []:
             lines.append(f"  {fx['text'].split('; ', 1)[0]}")
     if not result["incidents"]:

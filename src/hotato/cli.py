@@ -2922,7 +2922,7 @@ def _get_started_block() -> str:
 
 
 # Set by ``hotato --help-all`` for one run: list every public command.
-_HELP_ALL = False
+_HELP_ALL = True
 
 
 class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
@@ -5751,7 +5751,7 @@ def main(argv=None) -> int:
         try:
             return main(["--help"] + raw[1:])
         finally:
-            _HELP_ALL = False
+            _HELP_ALL = True
     gone = _retire.removed_notice(raw)
     if gone is not None:
         # a command removed from the package: one line naming what to do instead

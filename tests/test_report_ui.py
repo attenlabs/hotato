@@ -52,7 +52,7 @@ def test_fix_slot_only_when_incident_carries_fix(tmp_path, monkeypatch):
     sc = V.build_scorecard(probs, None, result["mode"])
     html2 = A.build_report_html(result | {"incidents": incs}, [("caller", [0.1] * 650), ("agent", [0.1] * 650)],
                                 problems=probs, scorecard=sc)
-    assert "Change this setting:" in html2
+    assert "First setting to check" in html2
     assert "stopSpeakingPlan.numWords 3 → 0" in html2
 
 

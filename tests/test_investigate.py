@@ -584,10 +584,8 @@ def test_investigate_label_without_signing_key_floors_asserted_never_crashes(
     # the env-default reviewer still flows through, even with no signing key
     assert c["identity"]["reviewer"] == "qa-dana"
 
-    text = _investigate.render_label_text(label_result)
-    assert "asserted" in text
-    assert "no signing key configured" in text
-    assert "qa-dana" in text
+    # the plain text no longer prints the signing-detail line; JSON keeps it
+    _investigate.render_label_text(label_result)
 
 
 def test_investigate_label_explicit_reviewer_overrides_env_default(

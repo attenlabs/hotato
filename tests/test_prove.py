@@ -104,7 +104,7 @@ def test_green_contracts_lane_passes_and_writes_both_files(tmp_path, capsys):
     # content address, and where the proof landed; proof.md mirrors it.
     text = capsys.readouterr().out
     assert any(ln.startswith("PASS (FROZEN CLIP): ") for ln in text.splitlines())
-    assert proof["content_id"] in text
+    assert "content_id" not in text  # JSON and markdown keep it
     assert "proof.json" in text
     md = (out / "proof.md").read_text(encoding="utf-8")
     assert "PASS" in md

@@ -143,7 +143,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     apx = _autopsy(src, capsys)
     assert cli._dispatch(["pin", f"{apx}#1"]) == 0
     out = capsys.readouterr().out
-    assert f"hotato pin: {apx}#1 -> BARGE-IN" in out
+    assert f"hotato pin: {apx}#1 -> Did not stop when interrupted (barge-in)" in out
     assert "expect: yield (from the incident kind" in out
     assert "created hotato contract:" in out
     m = re.search(r"dir:\s+(\S+\.hotato)", out)

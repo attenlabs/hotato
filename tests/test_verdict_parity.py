@@ -188,7 +188,7 @@ def test_output_never_implies_audio(tmp_path, flags):
 def test_platform_csv(tmp_path, flags, code):
     c = run(tmp_path, 'check', str(BAD), '--platform', 'vapi', '--format', 'csv', '--out', 'csv', *flags)
     assert c.returncode == code, c.stderr
-    assert 'change vapi:' in c.stdout
+    assert 'first setting to check (vapi):' in c.stdout
     assert (tmp_path / 'csv/events.csv').is_file()
 
 

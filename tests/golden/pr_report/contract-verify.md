@@ -3,6 +3,8 @@
 
 Contract verification of `contracts`. 3 contracts: 1 pass, 1 fail, 1 not scorable. Exit code 1.
 
+Evidence: stored clip re-scored; agent not run.
+
 ### Not passing (2)
 
 | Status | Case | What failed | Evidence | Files |

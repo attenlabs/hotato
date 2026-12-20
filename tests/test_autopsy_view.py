@@ -280,7 +280,7 @@ def test_small_print_glosses_each_technical_term_once():
     seen = set()
     first = V._smallprint(ps[0], seen)
     second = V._smallprint(ps[1], seen)
-    assert "barge-in (the caller speaks while the agent is talking)" in first
+    assert "barge-in (did not stop when interrupted: the caller cut in while the agent was talking)" in first
     assert "(the caller speaks" not in second and "barge-in at" in second
 
 
