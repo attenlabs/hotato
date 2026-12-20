@@ -524,21 +524,26 @@ def open_audio(path: str):
         raise
 
 
-def interleave_mono_pair(first_path: str, second_path: str, out_path: str) -> dict:
+def interleave_mono_pair(first_path: str, second_path: str, out_path: str,
+                         aligned: bool = False) -> dict:
     """Write a 16-bit stereo WAV with ``first_path`` on channel 0 and
     ``second_path`` on channel 1, streamed in bounded chunks (the shorter side
     is padded with silence). Each input must be a one-channel recording and
-    both must share a sample rate; otherwise ``ValueError``. Returns
-    ``{"sample_rate", "frames"}``."""
+    both must share a sample rate; otherwise ``ValueError``. Two recordings
+    whose lengths differ by more than 0.5 s carry no shared start time, so they
+    are refused (``ValueError``) unless ``aligned=True`` attests that both start
+    at the same instant. Returns ``{"sample_rate", "frames",
+    "pair_alignment"}``."""
     parent = os.path.dirname(out_path) or "."
     with tempfile.TemporaryDirectory(dir=parent) as stage:
         tmp = os.path.join(stage, "stereo.wav")
-        result = _interleave(first_path, second_path, tmp)
+        result = _interleave(first_path, second_path, tmp, aligned)
         os.replace(tmp, out_path)
         return result
 
 
-def _interleave(first_path: str, second_path: str, out_path: str) -> dict:
+def _interleave(first_path: str, second_path: str, out_path: str,
+                aligned: bool = False) -> dict:
     chunk = 65536
     with open_audio(first_path) as a, open_audio(second_path) as b:
         for tag, r in (("first", a), ("second", b)):
@@ -553,6 +558,9 @@ def _interleave(first_path: str, second_path: str, out_path: str) -> dict:
                 f"the two recordings have different sample rates "
                 f"({a.getframerate()} Hz and {b.getframerate()} Hz)")
         rate = a.getframerate()
+        from .channels import pair_alignment
+        alignment = pair_alignment(a.getnframes() / rate,
+                                   b.getnframes() / rate, aligned)
         total = max(a.getnframes(), b.getnframes())
         if total > (0xffffffff - 36) // 4:
             raise ValueError("recording pair too large for a stereo WAV")
@@ -576,4 +584,5 @@ def _interleave(first_path: str, second_path: str, out_path: str) -> dict:
                     buf[2 + off::4] = pb[off::2]
                 out.writeframes(bytes(buf))
                 done += n
-    return {"sample_rate": rate, "frames": total}
+    return {"sample_rate": rate, "frames": total,
+            "pair_alignment": alignment}

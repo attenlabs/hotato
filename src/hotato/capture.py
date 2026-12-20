@@ -313,11 +313,15 @@ def score_two_channel(
     stack: str = "generic",
     onset_sec: Optional[float] = None,
     expect: str = "yield",
+    aligned: bool = False,
 ) -> dict:
-    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses."""
+    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses.
+    Pass ``aligned=True`` only when both start at the same instant; recordings
+    whose lengths differ by more than 0.5 s are refused without it."""
     return run_single(
         caller=caller_wav,
         agent=agent_wav,
+        aligned=aligned,
         stack=stack,
         onset_sec=onset_sec,
         expect=expect,

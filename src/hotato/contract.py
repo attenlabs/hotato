@@ -279,6 +279,7 @@ def create_contract(
     force: bool = False,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
     include_identifiers: bool = False,
     confirm_channels: bool = False,
     reviewer_principal: Optional[str] = None,
@@ -404,7 +405,7 @@ def create_contract(
                 max_time_to_yield_sec=max_time_to_yield_sec,
                 rationale=rationale, pre_sec=pre_sec, post_sec=post_sec,
                 no_clip=no_clip, caller_channel=caller_channel,
-                agent_channel=agent_channel,
+                agent_channel=agent_channel, aligned=aligned,
                 include_identifiers=include_identifiers,
                 confirm_channels=confirm_channels,
                 reviewer_principal=reviewer_principal,
@@ -789,7 +790,7 @@ def _create_from_fixture_path(
     contract_id, want_yield, expect, onset_sec, stack, max_talk_over_sec,
     max_time_to_yield_sec, rationale, pre_sec, post_sec, no_clip,
     caller_channel, agent_channel, include_identifiers, confirm_channels=False,
-    reviewer_principal=None, human_review_attested=False,
+    aligned=False, reviewer_principal=None, human_review_attested=False,
     candidate_ref_override=None, candidate_kind_override=None,
     config_snapshot=None,
 ) -> dict:
@@ -875,6 +876,7 @@ def _create_from_fixture_path(
             force=True,
             caller_channel=caller_channel,
             agent_channel=agent_channel,
+            aligned=aligned,
             created_by=CREATED_BY,
             # R-09: RAW reviewer (may be None) drives the signing decision, NOT
             # resolved_reviewer -- no env-var auto-fill onto human authority.

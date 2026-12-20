@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## Unreleased
+
+### Added
+
+- `spec/swap_check_vectors.json` holds golden cases (including the 1.0 s, 1.5 times and two-turn edges and missing first speech) for the channel-swap check. The browser page runs the same file.
+- `--aligned` (`aligned=True` in the library) on `--caller`/`--agent` commands says both recordings start at the same instant. Two separate recordings whose lengths differ by more than 0.5 s are now refused without it, and the scored event records `pair_alignment`.
+- `hotato check` and `hotato trust` warn when the two channels are almost the same signal (a mono call copied to both, then re-encoded or given a different gain). Exactly equal channels were already refused; this only warns.
+- `channel_mapping.source` may be `browser-toggle`, and `swap_check` may carry `suspected_under_default`, in reports made on the hotato.dev/try page. See `docs/CHANNELS.md`.
+
+### Changed
+
+- `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
+- Silence findings on a mono recording no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
+
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 
 The first published 2.9 version: 2.9.0 was tagged but never released.

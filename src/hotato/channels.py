@@ -159,6 +159,59 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
     return out
 
 
+def assess_mapping(active_caller, active_agent, hop: float,
+                   caller_channel: Optional[int],
+                   agent_channel: Optional[int]) -> dict:
+    """The one swap assessor: first speech, talk time and turn shape of the two
+    activity tracks (lists of booleans, one per frame of ``hop`` seconds) read
+    through :func:`swap_check`. ``hotato check`` and ``hotato scan`` both call
+    this, so one recording gets one answer. The browser page ports it by hand;
+    ``spec/swap_check_vectors.json`` pins both to the same cases."""
+    from .trust import SPEECH_MIN_RUN_SEC, first_active_sec
+
+    fc = first_active_sec(active_caller, hop, SPEECH_MIN_RUN_SEC)
+    fa = first_active_sec(active_agent, hop, SPEECH_MIN_RUN_SEC)
+    return swap_check(
+        fc if fc >= 0 else None, fa if fa >= 0 else None,
+        sum(active_caller) * hop, sum(active_agent) * hop,
+        turn_stats(active_caller, hop, SPEECH_MIN_RUN_SEC),
+        turn_stats(active_agent, hop, SPEECH_MIN_RUN_SEC),
+        caller_channel, agent_channel)
+
+
+# Two separate recordings of one call carry no shared start time. If their
+# lengths differ by more than this, they were probably not started together, and
+# the delay between them would be read as the agent's timing.
+PAIR_SKEW_MAX_SEC = 0.5
+
+
+def pair_alignment(caller_sec: float, agent_sec: float,
+                   aligned: bool = False) -> dict:
+    """Check two separate one-party recordings before they are scored together.
+
+    Returns the ``pair_alignment`` block. Raises ``ValueError`` (a refusal, exit
+    2) when the lengths differ by more than ``PAIR_SKEW_MAX_SEC`` and the caller
+    did not attest with ``aligned=True`` (``--aligned``) that both start at the
+    same instant. A length match is not proof of alignment, only the absence of
+    the one visible sign of a mismatch."""
+    skew = abs(float(caller_sec) - float(agent_sec))
+    block = {
+        "caller_sec": round(float(caller_sec), 3),
+        "agent_sec": round(float(agent_sec), 3),
+        "length_skew_sec": round(skew, 3),
+        "alignment_source": ("attested" if aligned else "equal-length"
+                             if skew <= PAIR_SKEW_MAX_SEC else "none"),
+    }
+    if skew > PAIR_SKEW_MAX_SEC and not aligned:
+        raise ValueError(
+            f"the two recordings differ in length by {skew:.1f} s "
+            f"({caller_sec:.1f} s and {agent_sec:.1f} s) and carry no shared "
+            "start time, so interruptions and delays cannot be measured. "
+            "If both were recorded from the same start, pass --aligned "
+            "(aligned=True); otherwise record both parties in one stereo file")
+    return block
+
+
 def turn_stats(active, hop: float, min_run_sec: float) -> dict:
     """One activity track's speech turns: how many runs of at least
     ``min_run_sec`` (shorter blips are clicks or noise) and the longest, in

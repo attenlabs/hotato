@@ -712,6 +712,7 @@ def _cmd_run(args) -> int:
             stereo=args.stereo,
             caller=args.caller,
             agent=args.agent,
+            aligned=getattr(args, "aligned", False),
             caller_channel=args.caller_channel,
             agent_channel=args.agent_channel,
             onset_sec=args.onset,
@@ -763,6 +764,7 @@ def _cmd_run(args) -> int:
             stereo=args.stereo,
             caller=args.caller,
             agent=args.agent,
+            aligned=getattr(args, "aligned", False),
             mono=getattr(args, "mono", None),
             caller_channel=args.caller_channel,
             agent_channel=args.agent_channel,
@@ -859,6 +861,13 @@ def _load_base_envelope(path: str) -> dict:
     return base
 
 
+_ALIGNED_HELP = (
+    "[with --caller and --agent] say that both recordings start at the same "
+    "instant. Without it, two recordings whose lengths differ by more than "
+    "0.5 s are refused, because a start offset would be read as the agent's "
+    "timing")
+
+
 def _cmd_report(args) -> int:
     from . import report as _report
 
@@ -917,6 +926,7 @@ def _cmd_report(args) -> int:
             stereo=args.stereo,
             caller=args.caller,
             agent=args.agent,
+            aligned=getattr(args, "aligned", False),
             caller_channel=args.caller_channel,
             agent_channel=args.agent_channel,
             onset_sec=args.onset,
@@ -959,6 +969,7 @@ def _cmd_export(args) -> int:
         stereo=args.stereo,
         caller=args.caller,
         agent=args.agent,
+        aligned=getattr(args, "aligned", False),
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
         onset_sec=args.onset,
@@ -1525,6 +1536,7 @@ def _cmd_contract_create(args) -> int:
         stereo=args.stereo,
         caller=args.caller,
         agent=args.agent,
+        aligned=getattr(args, "aligned", False),
         mono=args.mono,
         diarize=args.diarize,
         diarizer=args.diarizer,
@@ -3061,6 +3073,7 @@ def build_parser(include_registered: bool = True,
     r.add_argument("--stereo", help="two-channel WAV (caller on one channel, agent on the other)")
     r.add_argument("--caller", help="mono WAV of the caller channel")
     r.add_argument("--agent", help="mono WAV of the agent channel")
+    r.add_argument("--aligned", action="store_true", help=_ALIGNED_HELP)
     r.add_argument("--onset", type=float, default=None, help="caller onset in seconds (else auto-detected)")
     r.add_argument("--expect", default="yield", choices=["yield", "hold"],
                    help="expected behaviour for a single recording: 'yield' (stop for the caller) or 'hold' (keep the floor; the caller event is a backchannel)")
@@ -3339,6 +3352,7 @@ def build_parser(include_registered: bool = True,
     rp.add_argument("--stereo", help="two-channel WAV (caller on one channel, agent on the other)")
     rp.add_argument("--caller", help="mono WAV of the caller channel")
     rp.add_argument("--agent", help="mono WAV of the agent channel")
+    rp.add_argument("--aligned", action="store_true", help=_ALIGNED_HELP)
     rp.add_argument("--onset", type=float, default=None, help="caller onset in seconds (else auto-detected)")
     rp.add_argument("--expect", default="yield", choices=["yield", "hold"],
                     help="expected behaviour: 'yield' (stop for the caller) or 'hold' (keep the floor)")
@@ -3416,6 +3430,7 @@ def build_parser(include_registered: bool = True,
     x.add_argument("--stereo", help="two-channel WAV (caller on one channel, agent on the other)")
     x.add_argument("--caller", help="mono WAV of the caller channel")
     x.add_argument("--agent", help="mono WAV of the agent channel")
+    x.add_argument("--aligned", action="store_true", help=_ALIGNED_HELP)
     x.add_argument("--onset", type=float, default=None, help="caller onset in seconds (else auto-detected)")
     x.add_argument("--expect", default="yield", choices=["yield", "hold"],
                    help="expected behaviour: 'yield' (stop for the caller) or 'hold' (keep the floor)")
@@ -3728,6 +3743,7 @@ def build_parser(include_registered: bool = True,
                                      "agent on the other)")
     cc.add_argument("--caller", help="mono WAV of the caller channel (with --agent)")
     cc.add_argument("--agent", help="mono WAV of the agent channel (with --caller)")
+    cc.add_argument("--aligned", action="store_true", help=_ALIGNED_HELP)
     cc.add_argument("--mono", metavar="WAV",
                     help="a SINGLE-channel recording; requires --diarize (the "
                          "opt-in, quality-gated mono-scorability front-end). "

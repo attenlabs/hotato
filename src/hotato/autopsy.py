@@ -658,6 +658,7 @@ def run_autopsy(
 
         if channels >= 2:
             mode = "stereo"
+            input_warnings: List[str] = []
             # The SAME input-health gate `hotato trust` and `hotato
             # investigate` apply, on the SAME decoded audio, BEFORE any
             # attribution is measured. Two channels are not two parties: in a
@@ -678,6 +679,9 @@ def run_autopsy(
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))
+            input_warnings = [
+                w for w in trust_rep.get("warnings") or []
+                if w.startswith(_trust.NEAR_DUPLICATE_WARNING_PREFIX)]
             # Exploration can still show candidate incidents. A severity gate
             # requires the same leakage decision as an explicit yield/hold gate,
             # not the broader echo warning or a possible channel swap.
@@ -703,24 +707,14 @@ def run_autopsy(
             # and its trimmed run ends, so a reply time and a listed
             # long_response_gap over the same silence are one number.
             turns = _view.scan_turn_data(rms_c, rms_a, _hop, cfg)
-            first_c = _trust.first_active_sec(act_c, _hop,
-                                              _trust.SPEECH_MIN_RUN_SEC)
-            first_a = _trust.first_active_sec(act_a, _hop,
-                                              _trust.SPEECH_MIN_RUN_SEC)
             mapping = _channels.mapping_block(
                 caller_channel, agent_channel, channel_explicit,
-                _channels.swap_check(
-                    first_c if first_c >= 0 else None,
-                    first_a if first_a >= 0 else None,
-                    sum(act_c) * _hop, sum(act_a) * _hop,
-                    _channels.turn_stats(act_c, _hop,
-                                         _trust.SPEECH_MIN_RUN_SEC),
-                    _channels.turn_stats(act_a, _hop,
-                                         _trust.SPEECH_MIN_RUN_SEC),
-                    caller_channel, agent_channel),
+                _channels.assess_mapping(
+                    act_c, act_a, _hop, caller_channel, agent_channel),
                 channel_note)
         else:
             mode = "mono"
+            input_warnings = []
             rms, hop, _sr, duration = _mono_frame_rms(
                 wav_path, cfg.frame_ms, cfg.hop_ms)
             duration = round(duration, 3)
@@ -735,7 +729,11 @@ def run_autopsy(
             inc["rank"] = rank
             inc["id"] = f"{apx}#{rank}"
             inc["kind"] = _KIND_LABELS[inc["kind_key"]]
-            atlas = atlas_for_kind(inc["kind_key"])
+            # The failure-pattern entry for dead air is named for the silence
+            # after the CALLER stopped. One mixed channel cannot say who
+            # stopped, so a mono finding carries no pattern name.
+            atlas = (None if mode == "mono"
+                     else atlas_for_kind(inc["kind_key"]))
             if atlas:
                 inc["atlas"] = atlas
         if platforms:
@@ -799,6 +797,8 @@ def run_autopsy(
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
     }
+    if input_warnings:
+        result["input_warnings"] = input_warnings
     if platforms:
         result["fix_context"] = {
             "platforms": list(platforms),
@@ -851,6 +851,8 @@ def render_text(result: dict) -> str:
         swap = mapping.get("swap_check") or {}
         if swap.get("suspected"):
             lines.append(f"  WARNING: {swap['reason']}")
+    for w in result.get("input_warnings") or []:
+        lines.append(f"  WARNING: {w}")
     for inc in result["incidents"]:
         lines.append(
             f"  {'[' + inc['severity'] + ']':<10} {inc['kind']:<14} "
@@ -911,6 +913,8 @@ def render_brief(result: dict) -> str:
     swap = (result.get("channel_mapping") or {}).get("swap_check") or {}
     if swap.get("suspected"):
         lines.append(f"WARNING: {swap['reason']}")
+    for w in result.get("input_warnings") or []:
+        lines.append(f"WARNING: {w}")
     for inc in result["incidents"]:
         lines.append(f"[{inc['severity']}] {inc['kind']}  "
                      f"t={inc['t_sec']:.2f}s  {inc['detail']}")

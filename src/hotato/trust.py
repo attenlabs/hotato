@@ -607,6 +607,43 @@ def _channels_identical(a, b) -> bool:
     return True
 
 
+# Near-duplicate channels: a mono call exported to two channels, then re-encoded
+# or given a different gain per channel, is no longer byte-identical, so the
+# exact-equality test passes it. Its two channels still move together sample by
+# sample. Two real parties on separate channels sit near 0 here (measured under
+# 0.05 on this repository's recordings), so the bar is set far above that and
+# only ever adds a warning: it never refuses a recording.
+NEAR_DUPLICATE_MIN_CORR = 0.98
+_NEAR_DUP_MAX_SEC = 60.0
+NEAR_DUPLICATE_WARNING_PREFIX = "the two channels are almost the same signal"
+
+
+def _near_duplicate_corr(caller, agent, sample_rate: int) -> float:
+    """Normalized correlation of the two raw waveforms at zero lag, over at most
+    the first ``_NEAR_DUP_MAX_SEC`` seconds. Magnitude, so an inverted copy
+    counts. 0.0 when either side is silent."""
+    n = min(len(caller), len(agent), int(_NEAR_DUP_MAX_SEC * sample_rate))
+    if n <= 0:
+        return 0.0
+    from ._engine.audio import _np
+
+    if _np is not None:
+        c = _np.asarray(caller[:n], dtype=float)
+        a = _np.asarray(agent[:n], dtype=float)
+        nc = float(_np.sqrt(_np.dot(c, c)))
+        na = float(_np.sqrt(_np.dot(a, a)))
+        if nc <= 0.0 or na <= 0.0:
+            return 0.0
+        return abs(float(_np.dot(c, a))) / (nc * na)
+    c = list(caller[:n])
+    a = list(agent[:n])
+    nc = math.sqrt(math.fsum(x * x for x in c))
+    na = math.sqrt(math.fsum(x * x for x in a))
+    if nc <= 0.0 or na <= 0.0:
+        return 0.0
+    return abs(math.fsum(x * y for x, y in zip(c, a))) / (nc * na)
+
+
 def _peak_dbfs(peak: float) -> float:
     """Peak level in dBFS, floored so a silent channel is a finite number."""
     return round(20.0 * math.log10(peak if peak > 1e-6 else 1e-6), 1)
@@ -1096,6 +1133,15 @@ def trust_report(
 
     # Non-blocking warnings (informational; they never change scorability).
     warnings: List[str] = []
+    if separated:
+        near_dup = _near_duplicate_corr(
+            lazy.view("caller"), lazy.view("agent"), sample_rate)
+        if near_dup >= NEAR_DUPLICATE_MIN_CORR:
+            warnings.append(
+                f"{NEAR_DUPLICATE_WARNING_PREFIX} (waveform "
+                f"correlation {near_dup:.2f}); this may be one mono call "
+                "copied to both channels, in which case who interrupted whom "
+                "cannot be read from it")
     if base["recording"]["clipping"]["caller"]["clipped"]:
         warnings.append(
             f"caller channel is clipping ({c_clip * 100:.1f}% of samples at full "

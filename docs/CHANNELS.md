@@ -26,9 +26,15 @@ Every `hotato check` report, folder `hotato scan` report and `hotato scan
     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
 
 a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
-`caller_side`, `agent_side`, `source` = `default` or `flag`, `why`,
+`caller_side`, `agent_side`, `source` = `default`, `flag` or `browser-toggle`, `why`,
 `swap_check`), and a row in the HTML report. A one-channel recording reports
 `caller_channel: null`: the caller and the agent are not separated.
+
+`source` is `browser-toggle` only in a report made on the hotato.dev/try page
+after the visitor set "Caller is on the: Right" there; the command line writes
+`default` or `flag`. Such a report's `swap_check` also carries
+`suspected_under_default` (bool): whether the default mapping looked swapped,
+so a re-scored report still shows what the page first saw.
 
 ## The swap warning
 
@@ -84,6 +90,29 @@ Limits: all but the 12 Vapi test calls are this repository's fixtures, which
 put the agent first by design. An outbound call where the person answers,
 speaks first and then talks most of the call can still trip either rule on a
 correctly mapped recording, so read the warning's reason before re-running.
+
+## Two separate recordings
+
+Scoring a caller file and an agent file together (`--caller` and `--agent`,
+the Vapi merge) assumes both start at the same instant, because the delay
+between them is read as the agent's timing. There is no clock in the files to
+check that. When the two lengths differ by more than 0.5 s, hotato refuses with
+exit 2 ("the two recordings differ in length by X s and carry no shared start
+time") unless you pass `--aligned` (`aligned=True` in the library) to say that
+both start together. The scored event records `pair_alignment`
+(`caller_sec`, `agent_sec`, `length_skew_sec`, `alignment_source` =
+`equal-length` or `attested`). Equal lengths are not proof of alignment; they
+only mean the one visible sign of a mismatch is absent. The Vapi merge passes no
+attestation, so a skewed pair there falls back to Vapi's stereo file.
+
+## Near-identical channels
+
+A recording whose two channels are exactly equal is refused as not scorable. One
+that is nearly equal (a mono call copied to both channels, then re-encoded or
+given a different gain per channel) is scored with a warning when the
+waveform correlation at zero lag is at least 0.98 (two real parties measure
+under 0.05). The warning appears in `hotato check` and `hotato trust`; it never
+refuses.
 
 ## Vapi
 
