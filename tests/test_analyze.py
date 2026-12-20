@@ -306,7 +306,7 @@ def test_bare_folder_routes_to_analyze(corpus_folder, tmp_path):
     # a bare positional that is a directory routes to `analyze`
     assert cli.main([corpus_folder, "--no-open", "--out", str(out)]) == 0
     assert out.exists()
-    assert "hotato analyze" in out.read_text(encoding="utf-8")
+    assert "hotato scan" in out.read_text(encoding="utf-8")
 
 
 def test_bad_path_exits_2(tmp_path):

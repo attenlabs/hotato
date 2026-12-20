@@ -429,7 +429,7 @@ def test_sweep_end_to_end_mocked_pull_feeds_analyze(tmp_path, monkeypatch, capsy
                    "--dir", str(tmp_path / "pull"), "--out", str(out), "--no-open"])
     assert rc == 0
     html = out.read_text()
-    assert "hotato analyze" in html and "<audio" in html
+    assert "hotato scan" in html and "<audio" in html
     assert "candidate" in html
     err = capsys.readouterr().err
     assert "sweep" in err and "2 scanned" in err
