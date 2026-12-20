@@ -283,8 +283,8 @@ def test_dead_air_incident_has_no_decision_to_pin(tmp_path, monkeypatch,
     assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "DEAD AIR" in err
-    assert "no yield/hold decision" in err
-    assert "BARGE-IN and TALK-OVER" in err
+    assert "different moment" in err
+    assert "BARGE-IN or TALK-OVER" in err
     assert _no_bundles()
 
 
@@ -297,8 +297,8 @@ def test_bare_ref_with_no_critical_incidents_is_refused(
     apx = _autopsy(src, capsys)
     assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
-    assert "no critical incidents" in err
-    assert f"{apx}#1..#1" in err
+    assert "no critical barge-in or talk-over" in err
+    assert f"{apx}#1" in err
     assert _no_bundles()
 
 
