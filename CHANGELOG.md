@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## [Unreleased]
+
+### Added
+
+- `hotato check call.wav --handoff [PATH]` writes `handoff-apx-<id>.html` and `.json` (schema `hotato.handoff.v1`): the file to send to engineering. It never holds audio, the file name, a local path or a transcript, and it scans its own output and deletes it (exit 2) on any sign of audio. It holds a recording fingerprint and the call id when known; `--no-call-id` drops the call id. The retest command appears only for barge-in and talk-over incidents. The exit code comes from `--fail-on` only.
+- `--include-audio` writes a report that contains audio: the file name says `contains-audio`, with a red banner and `<meta name="hotato-contains-audio">`. `--embed-audio` is a deprecated alias and prints a warning.
+- `--score-yield` keeps the older scored-moment report for `check WAV --out`.
+- MCP `check` takes `handoff` and `include_audio`; its default output is the audio-free handoff and it never returns `source_path`.
+
+### Changed
+
+- **Default report moves.** `hotato check call.wav` writes the listening view (with audio) to `hotato-output/local/listen-apx-<id>.html` with a "contains audio, not for sharing" banner. `hotato-output/autopsy-apx-<id>.html` is no longer written; `autopsy-apx-<id>.json` (used by `pin`) stays.
+- `check WAV --out PATH` no longer silently switches to the scored-moment yield report and its exit 1; it writes the same whole-call report as `check WAV` (no audio unless `--include-audio`). Use `--score-yield` (or `--onset`/`--expect`) for the old behaviour.
+- Library `run_autopsy(embed_audio=...)` now defaults to `False`.
+- `hotato demo` report and the starter `contracts/README.md` say they contain audio.
+
+### Fixed
+
+- `check WAV --no-audio --out FILE` exited 2 ("unrecognized arguments"); `--no-audio` is accepted wherever `--out` is.
+- README, SECURITY.md and docs no longer tell people to share with `--no-audio`.
+
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 
 The first published 2.9 version: 2.9.0 was tagged but never released.
