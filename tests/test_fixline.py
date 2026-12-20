@@ -317,7 +317,7 @@ def test_check_demo_prints_one_change_line_per_platform(tmp_path, monkeypatch, c
     assert html.count('class="row fixline"') == 4
     assert "Change this (Vapi).</b> Lower stopSpeakingPlan.voiceSeconds to 0.1 s" in html
     # the persisted envelope stays the measured facts only
-    env = json.load(open(report[:-len(".html")] + ".json"))
+    env = json.load(open(os.path.join(os.path.dirname(os.path.dirname(report)), "autopsy-" + os.path.basename(report)[len("listen-"):-len(".html")] + ".json")))
     assert "fix" not in env["incidents"][0] and "fix_context" not in env
 
 
