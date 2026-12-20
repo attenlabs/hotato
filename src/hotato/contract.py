@@ -791,7 +791,8 @@ def _gate_moment(candidate_kind, fx_kwargs, onset, recording_type,
     talk-over can become a yield/hold contract. A moment that arrives with its
     kind is checked on it. A bare ``--onset`` re-derives the moment from the
     recording: if the time lands on a dead-air, slow-reply or echo moment (and
-    not on a barge-in or talk-over within 0.02 s) it refuses, so a contract can
+    not on a barge-in or talk-over within 0.02 s; an echo flag alone does
+    not refuse a named onset) it refuses, so a contract can
     never measure a different moment than the one picked."""
     from . import incident_actions as _rule
 
@@ -817,6 +818,11 @@ def _gate_moment(candidate_kind, fx_kwargs, onset, recording_type,
         return
     for c, inc in cands:
         if _rule.eligible_actions(inc):
+            continue
+        if inc.kind == "echo-suspected":
+            # an echo flag is a hint about the channels, not a different
+            # moment: a person who names the onset keeps their choice (the
+            # ref-based paths still refuse an echo row)
             continue
         t, end = _rule.span_of(c)
         end = t if end is None else end

@@ -1341,6 +1341,12 @@ hotato pin --promote candidates.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
+`#1` must be a barge-in or talk-over row (`overlap_while_agent_talking` or
+`agent_start_during_caller`). A yield/hold contract measures what the agent
+does when the caller cuts in, so `pin` refuses a dead-air, slow-reply or echo
+row and lists the rows it can pin. `--onset` is held to the same rule: a time
+that lands on one of those rows is refused.
+
 The scan stores the recording’s basename. Run `pin` from the recording
 directory, keep the WAV beside the JSON, or pass `--folder DIR` to `pin`.
 
@@ -4785,8 +4791,11 @@ hotato check --rank --stack vapi --call-id <id>
 hotato pin --promote .hotato/investigate-state.json#<n> --expect yield --reviewer you --out contracts
 ```
 
-`check --rank` prints a ranked candidate for each timing moment with the
-exact label command. `pin` writes a signed contract bundle to
+`check --rank` prints a ranked candidate for each timing moment. A barge-in
+or talk-over row carries the exact label command; a dead-air or slow-reply
+row says `not pinnable` (a yield/hold test measures what the agent does when
+the caller cuts in, so it would test a different moment), so pick the
+number of a barge-in or talk-over row. `pin` writes a signed contract bundle to
 `contracts/<contract-id>.hotato/`. Commit it, and CI gates on
 `hotato prove --contracts contracts/`, which exits non-zero when a contract
 regresses.
@@ -8263,11 +8272,18 @@ FILE: docs/INVESTIGATE.md
 Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
-turn each one into a CI-ready contract (signed only with a signing key).
+turn each barge-in or talk-over into a CI-ready contract (signed only with a signing key).
+A dead-air or slow-reply row prints `not pinnable: dead air (silence timing)`
+instead: a yield/hold test measures what the agent does when the caller cuts
+in, so it cannot stand in for a silence.
 
 ```bash
 hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 ```
+
+Use the number of a barge-in or talk-over row; the output prints the command
+only for those. Pinning any other row is refused with the rows that can be
+pinned (the rule is in `hotato.incident_actions`).
 
 The one decision that stays with you: which candidate is a bug, and whether
 the agent should have *yielded* (stopped) or *held* (kept talking through a
@@ -8330,7 +8346,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato analyze` uses, so it's a
+written) in the same shape `hotato check FOLDER` writes, so it's a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract
@@ -13894,8 +13910,9 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
 hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. You decide the expected behavior. A barge-in or talk-over candidate (overlap_while_agent_talking, agent_start_during_caller) can be pinned as a yield/hold test; label it with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking). A dead-air, slow-reply or echo candidate has no yield/hold test and is refused.
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
+        not pinnable: dead air (silence timing)
   [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 

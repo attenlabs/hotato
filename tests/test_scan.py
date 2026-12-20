@@ -139,7 +139,7 @@ def test_kinds_are_timing_vocabulary_only(long_call):
     assert result["candidates"], "the synthetic long call has candidates"
     for c in result["candidates"]:
         assert c["kind"] in KINDS
-        assert set(c) == {"t_sec", "kind", "durations", "agent_reaction"}
+        assert set(c) == {"t_sec", "kind", "durations", "agent_reaction", "eligible_actions"}
 
 
 def test_no_intent_words_anywhere_in_the_output(long_call, capsys):
@@ -156,9 +156,8 @@ def test_header_states_the_labeling_contract(long_call, capsys):
     path, _ = long_call
     assert cli.main(["scan", "--stereo", path]) == 0
     out = capsys.readouterr().out
-    assert ("Candidates are timing events. You decide the expected behavior; "
-            "label with: hotato pin --stereo WAV --onset 42.18 "
-            "--expect yield --id ID --out DIR") in out
+    assert "Candidates are timing events. You decide the expected behavior." in out
+    assert "label it with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR" in out
 
 
 # --- agent self-truncation with a silent caller ---------------------------
@@ -206,7 +205,7 @@ def test_agent_stops_mid_run_with_silent_caller_is_flagged(tmp_path):
     assert result["total_candidates"] == 1
     (c,) = result["candidates"]
     assert c["kind"] == "agent_stop_no_caller"
-    assert set(c) == {"t_sec", "kind", "durations", "agent_reaction"}
+    assert set(c) == {"t_sec", "kind", "durations", "agent_reaction", "eligible_actions"}
     assert c["durations"]["trailing_silence_sec"] > 2.0
     assert c["durations"]["caller_proximity_sec"] == pytest.approx(0.5)
     assert c["agent_reaction"] is None
@@ -527,7 +526,7 @@ def test_the_pin_hint_parses_with_the_real_cli(tmp_path):
     import re
     import shlex
 
-    m = re.search(r"label with: (hotato pin [^(]*?)\s*\(", scan_mod.SCAN_NOTE)
+    m = re.search(r"label it with: (hotato pin [^(]*?)\s*\(", scan_mod.SCAN_NOTE)
     assert m, scan_mod.SCAN_NOTE
     line = m.group(1).replace("WAV", str(tmp_path / "call.wav")).replace("42.18", "5").replace("ID", "found-1").replace("DIR", str(tmp_path))
     argv = shlex.split(line)[1:]

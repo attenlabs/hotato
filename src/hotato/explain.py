@@ -382,9 +382,11 @@ def _explain_candidate(ref: str) -> dict:
             "scored event; it carries no pass/fail verdict",
         ],
         "safe_next_action": (
-            f"label it and promote: {promote_yield}  (or, if this is a "
-            f"backchannel/noise the agent should have ignored: "
-            f"{promote_hold})"
+            (f"label it and promote: {promote_yield}  (or, if this is a "
+             f"backchannel/noise the agent should have ignored: "
+             f"{promote_hold})") if promote_yield else
+            "this moment has no yield/hold test (dead air, slow reply or "
+            "echo carry no caller cut-in); fix it and run hotato check again"
         ),
     }
     return {

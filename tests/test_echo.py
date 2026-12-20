@@ -152,7 +152,7 @@ def test_scan_flags_echo_correlated_activity_on_bleed(tmp_path):
     assert echo, "the echo-bleed run must surface an echo_correlated_activity candidate"
     c = echo[0]
     # honours the fixed candidate contract (same four keys as every other kind)
-    assert set(c) == {"t_sec", "kind", "durations", "agent_reaction"}
+    assert set(c) == {"t_sec", "kind", "durations", "agent_reaction", "eligible_actions"}
     assert c["agent_reaction"]["echo_suspected"] is True
     assert c["agent_reaction"]["coherence"] >= 0.9
     assert c["durations"]["lag_sec"] == pytest.approx(0.12, abs=0.03)

@@ -227,34 +227,44 @@ def _demo_sweep_json(tmp_path):
     return p
 
 
+def _eligible_n(sweep):
+    from hotato import incident_actions as rule
+
+    cands = json.loads(sweep.read_text())["candidates"]
+    return next(i for i, c in enumerate(cands, 1)
+                if rule.eligible_actions(rule.normalize(c)))
+
+
 def test_create_from_candidate_ref(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
+    n = _eligible_n(sweep)
     rc = cli._dispatch([
-        "contract", "create", "--from-candidate", f"{sweep}#1",
+        "contract", "create", "--from-candidate", f"{sweep}#{n}",
         "--expect", "yield", "--id", "ct-cand-001", "--out", str(tmp_path),
     ])
     assert rc == 0
     c = _contract_json(tmp_path, "ct-cand-001")
     assert c["source"]["candidate_kind"] is not None
     # redacted by default: not the literal ref
-    assert c["source"]["candidate_ref"] != f"{sweep}#1"
+    assert c["source"]["candidate_ref"] != f"{sweep}#{n}"
     assert "redacted" in c["source"]["candidate_ref"]
 
 
 def test_create_from_candidate_ref_include_identifiers_shows_it(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
+    n = _eligible_n(sweep)
     rc = cli._dispatch([
-        "contract", "create", "--from-candidate", f"{sweep}#1",
+        "contract", "create", "--from-candidate", f"{sweep}#{n}",
         "--expect", "yield", "--id", "ct-cand-002", "--out", str(tmp_path),
         "--include-identifiers",
     ])
     assert rc == 0
     c = _contract_json(tmp_path, "ct-cand-002")
-    assert c["source"]["candidate_ref"] == f"{sweep}#1"
+    assert c["source"]["candidate_ref"] == f"{sweep}#{n}"
     meta = json.loads(
         (_bundle(tmp_path, "ct-cand-002") / "source" / "call_metadata.json").read_text()
     )
-    assert meta["candidate_ref"] == f"{sweep}#1"
+    assert meta["candidate_ref"] == f"{sweep}#{n}"
     assert "source_name" in meta
 
 

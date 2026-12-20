@@ -110,8 +110,8 @@ def test_every_candidate_card_carries_the_three_actions(folder):
     assert len(cards) == min(agg["total_candidates"], analyze_mod.DEFAULT_TOP)
     for card in cards:
         labels = [b["label"] for b in card["buttons"]]
-        assert labels == ["Promote as yield fixture",
-                          "Promote as hold fixture", "Ignore"]
+        assert labels in (["Pin as yield test", "Pin as hold test", "Ignore"],
+                          ["Ignore"])
 
 
 def test_promote_buttons_copy_the_exact_command(folder):
@@ -122,14 +122,17 @@ def test_promote_buttons_copy_the_exact_command(folder):
         cand = agg["candidates"][rank - 1]
         sid = analyze_mod.suggest_fixture_id(cand["source"], cand["kind"],
                                              rank)
+        if len(card["buttons"]) == 1:  # not pinnable: no command at all
+            assert card["buttons"][0]["data-cmd"] is None
+            continue
         y, h, ignore = card["buttons"]
         assert y["data-cmd"] == (
-            f"hotato fixture promote hotato-analyze.json#{rank} "
-            f"--expect yield --id {sid} --out tests/hotato"
+            f"hotato pin --promote 'hotato-analyze.json#{rank}' "
+            f"--expect yield"
         )
         assert h["data-cmd"] == (
-            f"hotato fixture promote hotato-analyze.json#{rank} "
-            f"--expect hold --id {sid} --out tests/hotato"
+            f"hotato pin --promote 'hotato-analyze.json#{rank}' "
+            f"--expect hold"
         )
         # the title discloses the payload, for a blocked-clipboard reader
         assert y["title"] == "copies: " + y["data-cmd"]
@@ -143,12 +146,9 @@ def test_refs_parse_and_ids_pass_the_fixture_slug_rule(folder):
     for rank, card in enumerate(_parse(html), 1):
         for btn in card["buttons"][:2]:
             argv = shlex.split(btn["data-cmd"])
-            assert argv[:3] == ["hotato", "fixture", "promote"]
+            assert argv[:3] == ["hotato", "pin", "--promote"]
             path, call, number = fixture_mod.parse_candidate_ref(argv[3])
             assert (path, call, number) == ("hotato-analyze.json", None, rank)
-            sid = argv[argv.index("--id") + 1]
-            assert fixture_mod._SLUG_RE.match(sid), sid
-            assert argv[argv.index("--out") + 1] == "tests/hotato"
 
 
 def test_suggested_id_is_call_id_kind_and_rank_kebab_cased():
@@ -171,7 +171,8 @@ def test_report_json_is_the_default_name_not_the_out_path(folder, tmp_path):
     out = tmp_path / "renamed-dashboard.html"
     assert cli._dispatch(["analyze", folder, "--no-open", "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
-    cmds = [b["data-cmd"] for c in _parse(html) for b in c["buttons"][:2]]
+    cmds = [b["data-cmd"] for c in _parse(html) for b in c["buttons"][:2]
+            if b["data-cmd"]]
     assert cmds
     for cmd in cmds:
         assert "hotato-analyze.json#" in cmd
@@ -186,8 +187,10 @@ def test_sweep_demo_dashboard_names_its_own_default_json(tmp_path, monkeypatch):
     assert cards
     for card in cards:
         for btn in card["buttons"][:2]:
+            if btn["data-cmd"] is None:
+                continue
             assert btn["data-cmd"].startswith(
-                "hotato fixture promote hotato-sweep-demo.json#")
+                "hotato pin --promote 'hotato-sweep-demo.json#")
 
 
 # --- the client-side wiring ---------------------------------------------------

@@ -163,8 +163,15 @@ def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
                 f"rows that can be pinned are: {', '.join(refs)}")
         if crit:
             # nothing pinnable at all: say why for the top critical row
-            raise ValueError(f"{apx}: " + _rule.refusal_message(
-                _incident_of(doc, crit[0])))
+            sel = _incident_of(doc, crit[0])
+            if not sel.two_channel:
+                raise ValueError(
+                    f"{apx}: this was measured best-effort on a mono "
+                    "(one-channel) recording; a contract requires the "
+                    "two-channel deterministic path (caller and agent on "
+                    "separate channels). Export a two-channel recording, "
+                    "re-run hotato check, and pin from that output.")
+            raise ValueError(f"{apx}: " + _rule.refusal_message(sel))
         raise ValueError(
             f"{apx} has no critical incidents; name one explicitly: "
             f"{apx}#1..#{len(incidents)}"

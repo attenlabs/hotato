@@ -907,7 +907,7 @@ def render_text(result: dict) -> str:
     return "\n".join(lines)
 
 
-def pin_line(result: dict) -> str:
+def pin_line(result: dict, brief: bool = False) -> str:
     """The ``pin:`` line: every row when all can be pinned, else only the
     rows that can (the one rule, :mod:`hotato.incident_actions`) and why the
     others cannot."""
@@ -927,6 +927,8 @@ def pin_line(result: dict) -> str:
             no.append(f"#{inc['rank']} {_rule.kind_label(i.kind).lower()}: "
                       "not pinnable")
     if not no:
+        if brief:
+            return f"pin: {apx}"
         return f"pin: {apx}  (incidents {apx}#1..#{len(incs)})"
     if not ok:
         return f"pin: {apx}  (nothing to pin; {'; '.join(no)})"
@@ -953,7 +955,7 @@ def render_brief(result: dict) -> str:
         lines.append("0 incidents")
     lines.append(f"report: {result['report_path']}")
     if result["incidents"]:
-        lines.append(pin_line(result))
+        lines.append(pin_line(result, brief=True))
     return "\n".join(lines)
 
 

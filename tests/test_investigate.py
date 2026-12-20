@@ -646,7 +646,7 @@ def test_investigate_label_capture_origin_is_none_for_a_non_investigate_ref(
             "folder": os.path.basename(str(audio_dir)),
             "folder_path": str(audio_dir),
             "candidates": [{"source": "call.wav", "t_sec": 2.40,
-                            "kind": "interruption"}],
+                            "kind": "overlap_while_agent_talking"}],
         }, fh)
     ref = f"{out_path}#1"
 

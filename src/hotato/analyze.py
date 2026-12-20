@@ -276,7 +276,7 @@ def analyze_folder(
     if not os.path.isdir(folder):
         raise ValueError(
             f"{folder!r} is not a folder. Pass a directory of dual-channel call "
-            "recordings, e.g. hotato analyze ./recordings"
+            "recordings, e.g. hotato check ./recordings"
         )
     if pre_sec < 0 or post_sec <= 0:
         raise ValueError(
@@ -736,7 +736,7 @@ def build_dashboard_html(
     body = [
         '<main class="wrap">',
         '<header class="top"><div class="logo"></div><div>',
-        '<h1 class="h1">hotato analyze</h1>',
+        '<h1 class="h1">hotato scan</h1>',
         '<div class="tagline">Ranked candidate turn-taking moments across '
         f'{esc(aggregate["folder"])}.</div>',
         f'<div class="subtle">{esc(aggregate["note"])}</div>',
@@ -847,7 +847,7 @@ def build_dashboard_html(
     body.append('</main>')
 
     folder = esc(aggregate["folder"])
-    desc = (f"Self-contained hotato analyze dashboard: {total} candidate "
+    desc = (f"Self-contained hotato scan dashboard: {total} candidate "
             f"turn-taking moments ranked across {n_calls} calls in {folder}, "
             "each with a to-scale timeline and, for the top moments, the real "
             "audio embedded with a synced playhead. Offline; measured timing "
@@ -855,7 +855,7 @@ def build_dashboard_html(
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>hotato analyze: {folder}, {total} candidate moments</title>"
+        f"<title>hotato scan: {folder}, {total} candidate moments</title>"
         f"<meta name=\"description\" content=\"{esc(desc)}\">"
         f"<style>{css}</style></head><body>"
         + "".join(body)

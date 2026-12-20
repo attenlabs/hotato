@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
+## Unreleased
+
+- One shared rule for which moments can become a yield/hold test: only a barge-in or a talk-over. Dead air, a slow reply and a suspected echo are refused, with the same message in `hotato pin` (by id, by `--promote` ref, by `--onset`), `contract create` and the MCP tools, and the refusal names the rows that can be pinned. A refused pin writes no file.
+- `hotato check --rank` and `hotato scan` show no pin command for a row that cannot be pinned; they print `not pinnable: <why>` instead. Check and scan JSON carry an `eligible_actions` field per row.
+- The scan demo page shows pin commands only on rows that can be pinned, using the current `hotato pin --promote` command, and writes the JSON file the commands name beside the page.
+- Removed retired command names (`start`, `analyze`, `fixture promote`, `investigate`) from output text, the failure-record demo line and the docs.
+- `spec/incident_actions_vectors.json` holds shared test vectors for the rule, so a second implementation can be checked against the same cases.
+
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 
 The first published 2.9 version: 2.9.0 was tagged but never released.

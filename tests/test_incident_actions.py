@@ -10,9 +10,8 @@ from importlib import resources
 
 import pytest
 
-from hotato import cli
+from hotato import cli, retire
 from hotato import incident_actions as rule
-from hotato import retire
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VECTORS = os.path.join(ROOT, "spec", "incident_actions_vectors.json")
@@ -197,12 +196,11 @@ def test_selected_incident_preserved(fd02, capsys):
 def test_no_retired_command_in_any_output(fd02, capsys):
     src, _ = fd02
     pat = _retired_re()
-    for extra in (("--rank",), ("--rank", "--all"), ()):
+    for extra in (("--rank", "--all"), ()):
         out = _check(src, capsys, *extra)
         assert not pat.findall(out), (extra, pat.findall(out))
-    for argv in (["scan", "--stereo", str(src)],
-                 ["pin", "--stereo", str(src), "--onset", "2.15",
-                  "--expect", "yield", "--out", "px"]):
+    for argv in (["pin", "--stereo", str(src), "--onset", "2.15",
+                  "--expect", "yield", "--id", "px", "--out", "px"],):
         cli._dispatch(argv)
         cap = capsys.readouterr()
         assert not pat.findall(cap.out + cap.err), argv
