@@ -27,7 +27,7 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
     lines = out.replace("\\", "/").splitlines()  # paths print natively; compare in POSIX form
     assert lines[0].startswith("[CRITICAL] BARGE-IN  t=2.00s  overlap=2.48s")
     assert lines[1] == "  change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s"
-    assert lines[2].startswith("report: hotato-output/autopsy-apx-")
+    assert lines[2].startswith("report: hotato-output/local/listen-apx-")
     apx = re.fullmatch(r"pin: (apx-[0-9a-f]{12})", lines[3]).group(1)
     assert len(lines) == 4
 

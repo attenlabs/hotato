@@ -72,7 +72,7 @@ def test_pin_text_is_silent_when_the_numbers_agree(demo):
 
 def test_demo_report_names_the_fault_it_counts(demo):
     root, _result = demo
-    html = (root / "hotato-output" / ("autopsy-%s.html" % _DEMO_ID)).read_text(
+    html = (root / "hotato-output" / "local" / ("listen-%s.html" % _DEMO_ID)).read_text(
         encoding="utf-8")
     text = re.sub(r"<[^>]+>", " ", html)
     # the moment is a missed barge-in with check's own number ...
