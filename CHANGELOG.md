@@ -10,15 +10,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Added
 
-- `spec/swap_check_vectors.json` holds golden cases (including the 1.0 s, 1.5 times and two-turn edges and missing first speech) for the channel-swap check. The browser page runs the same file.
-- `--aligned` (`aligned=True` in the library) on `--caller`/`--agent` commands says both recordings start at the same instant. Two separate recordings whose lengths differ by more than 0.5 s are now refused without it, and the scored event records `pair_alignment`.
-- `hotato check` and `hotato trust` warn when the two channels are almost the same signal (a mono call copied to both, then re-encoded or given a different gain). Exactly equal channels were already refused; this only warns.
+- `spec/swap_check_vectors.json` holds golden cases (including the 1.0 s, 1.5 times and two-turn edges and missing first speech) for the channel-swap check. These cases are also available for browser parity checks.
+- `check` and `pin` accept `--aligned` with `--caller`/`--agent` (`aligned=True` in Python). This attests a common start, required when lengths differ by more than 0.5 s. Direct pair scores include `pair_alignment`. The same guard applies to mono pairs in `prove` and Deepgram ingest.
+- `hotato check` and `hotato check --trust-only` warn when the two channels are almost the same signal (a mono call copied to both, then re-encoded or given a different gain). Exactly equal channels were already refused; this only warns.
 - `channel_mapping.source` may be `browser-toggle`, and `swap_check` may carry `suspected_under_default`, in reports made on the hotato.dev/try page. See `docs/CHANNELS.md`.
 
 ### Changed
 
 - `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
-- Silence findings on a mono recording no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
+- Short mono gaps are labeled SILENCE, not LATENCY SPIKE. Mono findings no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
 
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 

@@ -13,7 +13,7 @@ swapped.
   **right** channel (channel 1).
 - `--caller-channel left|right` changes it (a channel number such as `0` or `1`
   also works). It is taken by `hotato check`, `hotato scan` (a folder and
-  `--stereo`) and `hotato analyze`. For vendor pulls, apply the flag when
+  `--stereo`) and `hotato check --trust-only`. For vendor pulls, apply the flag when
   checking the downloaded file, not on `scan --from`.
 - `--caller-channel right` puts the agent on the left channel unless
   `--agent-channel` says otherwise.
@@ -93,26 +93,29 @@ correctly mapped recording, so read the warning's reason before re-running.
 
 ## Two separate recordings
 
-Scoring a caller file and an agent file together (`--caller` and `--agent`,
-the Vapi merge) assumes both start at the same instant, because the delay
+Scoring a caller file and an agent file together (for example,
+`hotato check --caller caller.wav --agent agent.wav --onset 2.4`) assumes both start at the same instant, because the delay
 between them is read as the agent's timing. There is no clock in the files to
 check that. When the two lengths differ by more than 0.5 s, hotato refuses with
-exit 2 ("the two recordings differ in length by X s and carry no shared start
-time") unless you pass `--aligned` (`aligned=True` in the library) to say that
-both start together. The scored event records `pair_alignment`
+exit 2 and reports the skew and missing shared start time unless you pass `--aligned` (`aligned=True` in the library) to say that
+both start together. Direct pair scoring records `pair_alignment` on the event
 (`caller_sec`, `agent_sec`, `length_skew_sec`, `alignment_source` =
-`equal-length` or `attested`). Equal lengths are not proof of alignment; they
+`equal-length` for a match within 0.5 s, or `attested` for an explicit
+confirmation). Scoring uses the common duration. `--aligned` does not shift
+or resample the tracks. On `prove` it applies within each before/after pair.
+Equal lengths are not proof of alignment; they
 only mean the one visible sign of a mismatch is absent. The Vapi merge passes no
-attestation, so a skewed pair there falls back to Vapi's stereo file.
+attestation, so a skewed pair there falls back to Vapi's stereo file if available.
 
 ## Near-identical channels
 
 A recording whose two channels are exactly equal is refused as not scorable. One
 that is nearly equal (a mono call copied to both channels, then re-encoded or
 given a different gain per channel) is scored with a warning when the
-waveform correlation at zero lag is at least 0.98 (two real parties measure
-under 0.05). The warning appears in `hotato check` and `hotato check --trust-only`; it never
-refuses.
+absolute, mean-centered waveform correlation at zero lag over the whole call
+is at least 0.98. Inverted copies count too. The warning appears in the
+whole-call `hotato check` report and `hotato check --trust-only`. It does not
+change the score or override other checks, such as the leakage gate.
 
 ## Vapi
 
@@ -128,9 +131,11 @@ in order:
 
 If the shorter recording ends first it is padded with silence; the two files
 are taken to start together. When the two files cannot be merged (a download is
-refused, a file is not a one-channel recording, the sample rates differ),
+refused, a file is not a one-channel recording, the sample rates differ, or the
+lengths differ by more than 0.5 s),
 hotato prints one line on stderr with the reason and uses Vapi's stereo file
-instead: `artifact.recording.stereoUrl`, then `artifact.presignedStereoUrl`,
+instead: `artifact.recording.stereoUrl`, `artifact.recording.stereoRecordingUrl`,
+`artifact.recording.stereo.url`, then `artifact.presignedStereoUrl`,
 then the deprecated `artifact.stereoRecordingUrl` and `call.stereoRecordingUrl`.
 Its channel order is the default above, and the swap warning watches it.
 

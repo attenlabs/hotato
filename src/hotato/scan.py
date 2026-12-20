@@ -232,6 +232,8 @@ def _rms(seg: List[float]) -> float:
 
 def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
     """Fold one decoded chunk of the two selected channels into ``stats``."""
+    if "correlation" in stats:
+        stats["correlation"].update(cs, as_)
     lin = stats["clip_lin"]
     for tag, ch in (("caller", cs), ("agent", as_)):
         if not ch:
@@ -554,6 +556,7 @@ def scan_recording(
     scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
     frames: Optional[tuple] = None,
+    channel_explicit: bool = False,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
@@ -603,7 +606,7 @@ def scan_recording(
 
     result["channel_mapping"] = _channels.mapping_block(
         caller_channel, agent_channel,
-        (caller_channel, agent_channel) != (0, 1),
+        channel_explicit or (caller_channel, agent_channel) != (0, 1),
         _channels.assess_mapping(
             caller, agent, hop, caller_channel, agent_channel))
     return result

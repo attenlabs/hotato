@@ -517,6 +517,7 @@ def run_ingest(
     caller: Optional[str] = None,
     agent: Optional[str] = None,
     keep: Optional[str] = None,
+    aligned: bool = False,
 ) -> int:
     """Parse -> fetch -> scan -> report. Returns 0 on a completed run (zero or
     more candidates) and raises ``IngestError`` (-> exit 2) on any parse / fetch
@@ -530,7 +531,7 @@ def run_ingest(
         raise IngestError(f"unknown stack {stack!r}; choose one of {', '.join(STACKS)}")
     local_audio = [flag for flag, val in (
         ("--stereo", stereo), ("--caller", caller), ("--agent", agent),
-        ("--keep", keep)) if val]
+        ("--keep", keep), ("--aligned", aligned)) if val]
     if stack != "deepgram" and local_audio:
         raise IngestError(
             f"{', '.join(local_audio)} apply to --stack deepgram only; {stack} "
@@ -553,7 +554,7 @@ def run_ingest(
         try:
             imported = _deepgram.import_session(
                 event, stereo=stereo, caller=caller, agent=agent, keep=keep,
-                wav_out=wav_out)
+                wav_out=wav_out, aligned=aligned)
         except ValueError as exc:
             raise IngestError(str(exc)) from exc
         record = imported["record"]

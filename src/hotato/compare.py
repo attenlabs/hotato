@@ -41,7 +41,7 @@ RESULTS = ("fixed", "regressed", "improved", "worse", "unchanged",
 _EPS = 0.0005
 
 
-def _side(*, stereo, caller, agent, caller_channel, agent_channel, onset_sec,
+def _side(*, stereo, caller, agent, aligned, caller_channel, agent_channel, onset_sec,
           expect, stack, max_talk_over_sec, max_time_to_yield_sec):
     """Score one side exactly like ``hotato run`` and return
     (envelope, event)."""
@@ -51,6 +51,7 @@ def _side(*, stereo, caller, agent, caller_channel, agent_channel, onset_sec,
         agent=agent,
         caller_channel=caller_channel,
         agent_channel=agent_channel,
+        aligned=aligned,
         onset_sec=onset_sec,
         expect=expect,
         stack=stack,
@@ -154,6 +155,7 @@ def compare_recordings(
     max_time_to_yield_sec: Optional[float] = None,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
 ) -> dict:
     """Score both takes with the identical config and expectation and return
     the comparison dict (``kind: "compare"``). Raises ValueError (exit 2) on
@@ -177,6 +179,7 @@ def compare_recordings(
         max_time_to_yield_sec=max_time_to_yield_sec,
         caller_channel=caller_channel,
         agent_channel=agent_channel,
+        aligned=aligned,
     )
     b_onset = before_onset_sec if before_onset_sec is not None else onset_sec
     a_onset = after_onset_sec if after_onset_sec is not None else onset_sec

@@ -57,6 +57,7 @@ __all__ = [
     "SuiteResult",
     "Summary",
     "Event",
+    "PairEvent",
     "Verdict",
     # contracts (hotato contract verify)
     "verify_contracts",
@@ -170,7 +171,7 @@ class Event:
 
     @classmethod
     def from_json(cls, d: Mapping[str, Any]) -> "Event":
-        return cls(
+        fields: dict[str, Any] = dict(
             event_id=d["event_id"],
             verdict=Verdict.from_json(d["verdict"]),
             scenario_id=d.get("scenario_id"),
@@ -183,6 +184,16 @@ class Event:
             signals=dict(d.get("signals", {})),
             fix=(dict(d["fix"]) if d.get("fix") is not None else None),
         )
+        if d.get("pair_alignment") is not None:
+            return PairEvent(**fields, pair_alignment=dict(d["pair_alignment"]))
+        return cls(**fields)
+
+
+@dataclass(frozen=True)
+class PairEvent(Event):
+    """A split recording. Ordinary stereo and suite events keep their JSON shape."""
+
+    pair_alignment: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

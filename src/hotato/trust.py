@@ -614,38 +614,36 @@ def _channels_identical(a, b) -> bool:
 # 0.05 on this repository's recordings), so the bar is set far above that and
 # only ever adds a warning: it never refuses a recording.
 NEAR_DUPLICATE_MIN_CORR = 0.98
-_NEAR_DUP_MAX_SEC = 60.0
 NEAR_DUPLICATE_WARNING_PREFIX = "the two channels are almost the same signal"
 
 
-def _near_duplicate_corr(caller, agent, sample_rate: int) -> float:
-    """Normalized correlation of the two raw waveforms at zero lag, over at most
-    the first ``_NEAR_DUP_MAX_SEC`` seconds. Magnitude, so an inverted copy
-    counts. 0.0 when either side is silent."""
-    n = min(len(caller), len(agent), int(_NEAR_DUP_MAX_SEC * sample_rate))
-    if n <= 0:
-        return 0.0
-    from ._engine.audio import _np
+class _WaveformCorrelation:
+    """Accumulate zero-lag correlation in the existing bounded PCM pass.
 
-    step = max(1, int(sample_rate))  # one second at a time: bounded memory
-    dot = nc2 = na2 = 0.0
-    for start in range(0, n, step):
-        stop = min(n, start + step)
-        c = list(caller[start:stop])
-        a = list(agent[start:stop])
-        if _np is not None:
-            cv = _np.asarray(c, dtype=float)
-            av = _np.asarray(a, dtype=float)
-            dot += float(_np.dot(cv, av))
-            nc2 += float(_np.dot(cv, cv))
-            na2 += float(_np.dot(av, av))
-        else:
-            dot += math.fsum(x * y for x, y in zip(c, a))
-            nc2 += math.fsum(x * x for x in c)
-            na2 += math.fsum(y * y for y in a)
-    if nc2 <= 0.0 or na2 <= 0.0:
-        return 0.0
-    return abs(dot) / (math.sqrt(nc2) * math.sqrt(na2))
+    Include the whole recording, not just a possibly silent or shared intro.
+    Remove DC from both channels, and count an inverted copy too.
+    """
+
+    def __init__(self):
+        self.n = 0
+        self.x = self.y = self.xx = self.yy = self.xy = 0.0
+
+    def update(self, caller, agent):
+        self.n += len(caller)
+        self.x += math.fsum(caller)
+        self.y += math.fsum(agent)
+        self.xx += math.fsum(x * x for x in caller)
+        self.yy += math.fsum(y * y for y in agent)
+        self.xy += math.fsum(x * y for x, y in zip(caller, agent))
+
+    def magnitude(self) -> float:
+        if not self.n:
+            return 0.0
+        cx = self.xx - self.x * self.x / self.n
+        cy = self.yy - self.y * self.y / self.n
+        if cx <= 0 or cy <= 0:
+            return 0.0
+        return min(1.0, abs(self.xy - self.x * self.y / self.n) / math.sqrt(cx * cy))
 
 
 def _peak_dbfs(peak: float) -> float:
@@ -1027,7 +1025,8 @@ def trust_report(
     # frame_rms over the whole signal, plus peak / clipping / identity.
     from . import scan as _scan
 
-    stats = {"clip_lin": CLIP_PEAK_LIN}
+    correlation = _WaveformCorrelation()
+    stats = {"clip_lin": CLIP_PEAK_LIN, "correlation": correlation}
     frames = _scan.windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms,
         stats=stats)
@@ -1138,8 +1137,7 @@ def trust_report(
     # Non-blocking warnings (informational; they never change scorability).
     warnings: List[str] = []
     if separated:
-        near_dup = _near_duplicate_corr(
-            lazy.view("caller"), lazy.view("agent"), sample_rate)
+        near_dup = correlation.magnitude()
         if near_dup >= NEAR_DUPLICATE_MIN_CORR:
             warnings.append(
                 f"{NEAR_DUPLICATE_WARNING_PREFIX} (waveform "
@@ -1507,6 +1505,9 @@ def render_text(report: dict) -> str:
             )
         if ch["possible_swap"]:
             lines.append(f"  possible channel swap: {ch['swap_reason']}")
+    for warning in report.get("warnings") or []:
+        if warning.startswith(NEAR_DUPLICATE_WARNING_PREFIX):
+            lines.append(f"  WARNING: {warning}")
     sc = report["scorability"]
     if "separation" in sc:
         # The --diarize (mono-scorability) path: report the separation tier, not

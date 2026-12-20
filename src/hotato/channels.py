@@ -25,6 +25,7 @@ Measured over this repository's fixtures with both channel orders: see
 from __future__ import annotations
 
 import argparse
+import math
 from typing import List, Optional
 
 SIDES = ("left", "right")
@@ -83,6 +84,11 @@ def settle_agent_channel(args, argv: Optional[List[str]]) -> None:
         args.agent_channel = 0
 
 
+def _at_least(value: float, threshold: float) -> bool:
+    # A whole number of hops can fall just below an inclusive decimal edge.
+    return value >= threshold or math.isclose(value, threshold, rel_tol=1e-12)
+
+
 def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[float],
                active_caller_sec: float, active_agent_sec: float,
                caller_turns: Optional[dict] = None,
@@ -94,7 +100,7 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
     track) turn on the talk-time shape rule; ``caller_channel`` /
     ``agent_channel`` let the warning name the exact flag to re-run with."""
     fc, fa = first_caller_sec, first_agent_sec
-    first_early = fc is not None and (fa is None or fa - fc >= FIRST_BY_SEC)
+    first_early = fc is not None and (fa is None or _at_least(fa - fc, FIRST_BY_SEC))
     by_first = bool(first_early and active_caller_sec > active_agent_sec)
     longest_caller_sec = (caller_turns or {}).get("longest_sec")
     longest_agent_sec = (agent_turns or {}).get("longest_sec")
@@ -105,11 +111,15 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
         caller_turns and agent_turns
         and caller_turns.get("turns", 0) >= SHAPE_MIN_TURNS
         and agent_turns.get("turns", 0) >= SHAPE_MIN_TURNS
-        and active_caller_sec >= SHAPE_RATIO * active_agent_sec
-        and longest_caller_sec >= SHAPE_RATIO * longest_agent_sec)
+        and _at_least(active_caller_sec, SHAPE_RATIO * active_agent_sec)
+        and _at_least(longest_caller_sec, SHAPE_RATIO * longest_agent_sec))
     suspected = by_first or by_shape
-    if agent_channel is not None:
-        flag = f"--caller-channel {side_name(agent_channel)}"
+    if agent_channel is not None and caller_channel is not None and max(
+            caller_channel, agent_channel) > 1:
+        flag = f"--caller-channel {agent_channel} --agent-channel {caller_channel}"
+    elif agent_channel is not None:
+        side = side_name(agent_channel) if agent_channel in (0, 1) else str(agent_channel)
+        flag = f"--caller-channel {side}"
     else:
         flag = "--caller-channel (the other side)"
     reason = None
@@ -185,6 +195,16 @@ def assess_mapping(active_caller, active_agent, hop: float,
 PAIR_SKEW_MAX_SEC = 0.5
 
 
+class PairAlignmentError(ValueError):
+    """Keep the reason separate for automatic merges with no override."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(reason + " Only if both started at the same instant, pass "
+                         "--aligned (aligned=True in Python); otherwise synchronize "
+                         "them first or use one stereo recording")
+
+
 def pair_alignment(caller_sec: float, agent_sec: float,
                    aligned: bool = False) -> dict:
     """Check two separate one-party recordings before they are scored together.
@@ -194,22 +214,24 @@ def pair_alignment(caller_sec: float, agent_sec: float,
     did not attest with ``aligned=True`` (``--aligned``) that both start at the
     same instant. A length match is not proof of alignment, only the absence of
     the one visible sign of a mismatch."""
-    skew = abs(float(caller_sec) - float(agent_sec))
-    block = {
+    if not isinstance(aligned, bool):
+        raise ValueError("aligned must be True or False")
+    if not all(math.isfinite(t) and t >= 0 for t in (caller_sec, agent_sec)):
+        raise ValueError("recording lengths must be finite and non-negative")
+    # Remove subtraction noise without hiding even one sample at 192 kHz.
+    skew = round(abs(caller_sec - agent_sec), 9)
+    if skew > PAIR_SKEW_MAX_SEC and not aligned:
+        raise PairAlignmentError(
+            f"the two recordings differ in length by {skew} s "
+            f"(limit {PAIR_SKEW_MAX_SEC} s; caller {caller_sec:g} s, agent "
+            f"{agent_sec:g} s) and carry no shared start time. A start offset "
+            "would be measured as a delay or interruption.")
+    return {
         "caller_sec": round(float(caller_sec), 3),
         "agent_sec": round(float(agent_sec), 3),
         "length_skew_sec": round(skew, 3),
-        "alignment_source": ("attested" if aligned else "equal-length"
-                             if skew <= PAIR_SKEW_MAX_SEC else "none"),
+        "alignment_source": "attested" if aligned else "equal-length",
     }
-    if skew > PAIR_SKEW_MAX_SEC and not aligned:
-        raise ValueError(
-            f"the two recordings differ in length by {skew:.1f} s "
-            f"({caller_sec:.1f} s and {agent_sec:.1f} s) and carry no shared "
-            "start time, so interruptions and delays cannot be measured. "
-            "If both were recorded from the same start, pass --aligned "
-            "(aligned=True); otherwise record both parties in one stereo file")
-    return block
 
 
 def turn_stats(active, hop: float, min_run_sec: float) -> dict:

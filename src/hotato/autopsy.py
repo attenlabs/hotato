@@ -709,8 +709,7 @@ def run_autopsy(
             turns = _view.scan_turn_data(rms_c, rms_a, _hop, cfg)
             mapping = _channels.mapping_block(
                 caller_channel, agent_channel, channel_explicit,
-                _channels.assess_mapping(
-                    act_c, act_a, _hop, caller_channel, agent_channel),
+                scan_result["channel_mapping"]["swap_check"],
                 channel_note)
         else:
             mode = "mono"
@@ -728,7 +727,8 @@ def run_autopsy(
         for rank, inc in enumerate(incidents, 1):
             inc["rank"] = rank
             inc["id"] = f"{apx}#{rank}"
-            inc["kind"] = _KIND_LABELS[inc["kind_key"]]
+            inc["kind"] = ("SILENCE" if mode == "mono" and inc["kind_key"] == "latency-spike"
+                           else _KIND_LABELS[inc["kind_key"]])
             # The failure-pattern entry for dead air is named for the silence
             # after the CALLER stopped. One mixed channel cannot say who
             # stopped, so a mono finding carries no pattern name.
@@ -878,7 +878,9 @@ def render_text(result: dict) -> str:
             )
     s = result["summary"]
     total = result["total_incidents"]
-    if total == 0:
+    if total == 0 and result["mode"] == "mono":
+        lines.append("  0 incidents: no long silence gaps found")
+    elif total == 0:
         lines.append("  0 incidents: no overlap onsets and no silence gaps "
                      "over 2.0s crossed the bar")
     else:

@@ -1977,6 +1977,7 @@ def _cmd_compare(args) -> int:
         after_stereo=args.after,
         after_caller=args.after_caller,
         after_agent=args.after_agent,
+        aligned=args.aligned,
         onset_sec=args.onset,
         before_onset_sec=args.before_onset,
         after_onset_sec=args.after_onset,
@@ -2002,6 +2003,7 @@ def _cmd_compare(args) -> int:
             stereo=args.after,
             caller=args.after_caller,
             agent=args.after_agent,
+            aligned=args.aligned,
             caller_channel=args.caller_channel,
             agent_channel=args.agent_channel,
             onset_sec=(args.after_onset if args.after_onset is not None
@@ -2391,6 +2393,7 @@ def _cmd_scan(args) -> int:
         args.stereo,
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
+        channel_explicit=args.channel_explicit,
         min_gap_sec=args.min_gap,
     )
     if args.out:
@@ -4217,6 +4220,7 @@ def build_parser(include_registered: bool = True,
                     help="two-channel WAV of the BEFORE take")
     cp.add_argument("--after", metavar="WAV",
                     help="two-channel WAV of the AFTER take")
+    cp.add_argument("--aligned", action="store_true", help="attest a shared start within each mono pair")
     cp.add_argument("--before-caller", metavar="WAV",
                     help="mono caller WAV of the before take (with --before-agent)")
     cp.add_argument("--before-agent", metavar="WAV",
