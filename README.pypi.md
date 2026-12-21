@@ -22,7 +22,7 @@ uvx hotato check --demo --brief
 ```text
 [CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
   first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
-report: hotato-output/autopsy-apx-6b6440627a76.html
+report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
 
@@ -102,8 +102,9 @@ Run the demo in an empty directory so its contract stays separate from yours.
    Here the agent should yield within 1.5 seconds and talk over the caller for at most 1.5 seconds.
 
    **Keep customer audio private.** Only commit `contracts/` where the audio belongs.
-   Ignore `hotato-output/` and `.hotato/`. Reports include audio by default;
-   add `--no-audio` to `hotato check` to omit the clips. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling)
+   Ignore `hotato-output/` and `.hotato/`. To send a call to engineering:
+   `hotato check call.wav --handoff` (no audio). To listen yourself:
+   `hotato check call.wav`; that view, in `hotato-output/local/`, contains audio. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling)
 
 5. **Prove.** Check the saved recording first.
 

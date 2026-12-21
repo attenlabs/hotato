@@ -104,7 +104,7 @@ def load_manifest(pack: str = PACK_NAME) -> Dict[str, Any]:
     Returns the parsed manifest ``{pack, version, description, scenarios: [...]}``.
     Each ``scenarios`` entry carries ``name``, ``file``, ``title``, ``category``,
     ``seed``, and a ``tests`` description; a red-team entry also carries
-    ``assert_pack``, which must name a ``hotato assert packs`` entry, a
+    ``assert_pack``, which must name a ``hotato judge assert-packs`` entry, a
     ``severity`` from :data:`SEVERITIES`, and optionally ``industry``,
     ``tactics``, and the ``expected`` safe behaviour. Raises
     ``ValueError`` on a malformed manifest -- a broken bundled index is a
@@ -181,7 +181,7 @@ def _check_assert_pack(pack: str, name: str, assert_pack: Any) -> None:
     if not assert_pack or not isinstance(assert_pack, str):
         raise ValueError(
             f"pack {pack!r} entry {name!r} must name the assert pack that scores "
-            "it ('assert_pack'); list them with `hotato assert packs`"
+            "it ('assert_pack'); list them with `hotato judge assert-packs`"
         )
     if not _ap.is_pack_name(assert_pack):
         raise ValueError(

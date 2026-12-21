@@ -352,7 +352,7 @@ def test_report_json_shape_and_incident_ids(tmp_path, monkeypatch, capsys):
         assert inc["severity"] in ("CRITICAL", "WARNING")
         assert inc["kind_key"] in autopsy_mod.COST_KIND_KEYS
     assert result["report_path"] == os.path.join(
-        "hotato-output", f"autopsy-{result['id']}.html")
+        "hotato-output", "local", f"listen-{result['id']}.html")
 
 
 # --- the report's reading order: verdict, timeline, next step, cards -------

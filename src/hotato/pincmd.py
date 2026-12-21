@@ -206,10 +206,10 @@ def run_pin(
     chosen = _rule.check_action(sel, "pin", expect,
                                 _eligible_refs(doc, apx))
 
-    source_path = doc.get("source_path")
+    source_path = _autopsy.local_source(doc, os.path.join(from_dir, f"autopsy-{apx}.json"))
     if not source_path:
         raise ValueError(
-            f"the envelope for {apx} carries no source path; re-run "
+            f"no readable local source sidecar for {apx}; re-run "
             "hotato check on the recording to rewrite it, then pin again"
         )
     if not os.path.isfile(source_path):

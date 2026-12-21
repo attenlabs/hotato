@@ -1243,8 +1243,7 @@ class Monitor:
         envelope = os.path.join(self.store.autopsy_dir, f"autopsy-{apx}.json")
         result["report_path"], result["envelope_path"] = report, envelope
         _atomic_write(report, html)
-        _atomic_write(envelope, json.dumps(
-            _autopsy_envelope(result), indent=2, sort_keys=True) + "\n")
+        _autopsy.persist_envelope(result, _write_autopsy_json)
         st["index"][cid] = apx
         return self._finish(it, st, result, report, wav)
 
@@ -1443,10 +1442,8 @@ class Monitor:
                 pagerduty_event("resolve", rule, agent, self.dest.pagerduty_key))
 
 
-def _autopsy_envelope(result: dict) -> dict:
-    from . import autopsy as _autopsy
-
-    return _autopsy.envelope_dict(result)
+def _write_autopsy_json(path: str, data: dict) -> None:
+    _atomic_write(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
 # --- commands ---------------------------------------------------------------

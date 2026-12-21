@@ -307,8 +307,8 @@ def run_scan_folder(
             continue
         try:
             call_result, call_html = _autopsy.run_autopsy(
-                ap, cost_config=cost_config, min_gap_sec=min_gap_sec,
-                embed_audio=False, caller_channel=caller_channel,
+                ap, cost_config=_autopsy.share_cost_config(cost_config), min_gap_sec=min_gap_sec,
+                embed_audio=False, hide_source=True, caller_channel=caller_channel,
                 agent_channel=agent_channel, channel_explicit=channel_explicit,
                 channel_note=channel_note, require_verdict=require_verdict)
         except (ValueError, OSError) as exc:
@@ -544,7 +544,6 @@ def build_envelope(result: dict, recorded_at: str) -> dict:
         "id": result["id"],
         "dir_key": result["dir_key"],
         "directory": result["directory"],
-        "directory_path": result["directory_path"],
         "channel_mapping": result.get("channel_mapping"),
         "recorded_at": recorded_at,
         "note": result["note"],
@@ -639,6 +638,20 @@ def load_prior_runs(out_dir: str, dir_key: str, current_id: str) -> List[dict]:
     return rows
 
 
+def shared_summary(result: dict) -> dict:
+    """Identify refused files by basename without publishing full paths or errors."""
+    from .scangate import match_key
+    calls = [dict(c, source=c["autopsy_id"], match_key=match_key(c["source"]),
+                  report_path=os.path.basename(c["report_path"]))
+             for c in result["calls"]]
+    mapping = dict(result["channel_mapping"], swap_suspected_files=[
+        c["source"] for c in calls if c["channel_swap_suspected"]])
+    cost = dict(result["cost"], source="cost config") if result.get("cost") else None
+    return dict(result, directory=result["id"], calls=calls, channel_mapping=mapping, cost=cost,
+                refused=[dict(file=os.path.basename(r["file"]), reason="see local diagnostics")
+                         for r in result["refused"]])
+
+
 def persist_run(result: dict, calls_raw: List[Tuple[dict, str]]) -> List[dict]:
     """Write one folder run's artifacts exactly as ``hotato scan DIR`` does:
     the per-call autopsy reports and envelopes the worst-calls ranking links
@@ -651,23 +664,26 @@ def persist_run(result: dict, calls_raw: List[Tuple[dict, str]]) -> List[dict]:
     from . import autopsy as _autopsy
     from .cli import _atomic_write_json, _atomic_write_text
 
+    summary = shared_summary(result)
     out_dir = os.path.dirname(result["report_path"])
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     for call_result, call_html in calls_raw:
         _atomic_write_text(call_result["report_path"], call_html)
-        _atomic_write_json(call_result["envelope_path"],
-                           _autopsy.envelope_dict(call_result))
+        _autopsy.persist_envelope(call_result, _atomic_write_json)
     prior_runs = load_prior_runs(out_dir, result["dir_key"], result["id"])
     _atomic_write_text(result["report_path"],
-                       build_scan_report_html(result, prior_runs))
+                       build_scan_report_html(summary, prior_runs))
     if not os.path.exists(result["envelope_path"]):
         import datetime as _dt
 
         recorded_at = _dt.datetime.now(_dt.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ")
+        # --against matches calls by match_key (a hash of the name inside
+        # the folder): autopsy IDs change exactly when a build changes the
+        # audio, and the file name itself stays out of the shared file.
         _atomic_write_json(result["envelope_path"],
-                           build_envelope(result, recorded_at))
+                           build_envelope(summary, recorded_at))
     return prior_runs
 
 

@@ -26,7 +26,7 @@ uvx hotato check --demo --brief
 ```text
 [CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
   first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
-report: hotato-output/autopsy-apx-6b6440627a76.html
+report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
 
@@ -106,8 +106,9 @@ Run the demo in an empty directory so its contract stays separate from yours.
    Here the agent should yield within 1.5 seconds and talk over the caller for at most 1.5 seconds.
 
    **Keep customer audio private.** Only commit `contracts/` where the audio belongs.
-   Ignore `hotato-output/` and `.hotato/`. Reports include audio by default;
-   add `--no-audio` to `hotato check` to omit the clips. [Audio handling](SECURITY.md#audio-handling)
+   Ignore `hotato-output/` and `.hotato/`. To send a call to engineering:
+   `hotato check call.wav --handoff` (no audio). To listen yourself:
+   `hotato check call.wav`; that view, in `hotato-output/local/`, contains audio. [Audio handling](SECURITY.md#audio-handling)
 
 5. **Prove.** Check the saved recording first.
 
@@ -470,7 +471,7 @@ hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
       first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
-  report: hotato-output/autopsy-apx-6b6440627a76.html
+  report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
@@ -728,7 +729,7 @@ hotato check: call.wav  (12.0s, 2 channels, stereo)
   [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
   2 incidents: 1 critical, 1 warning
-  report: hotato-output/autopsy-apx-cc33f46fad58.html
+  report: hotato-output/local/listen-apx-cc33f46fad58.html
   pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
 ```
 
@@ -751,7 +752,7 @@ hotato scan --from vapi
 ```
 
 ```
-hotato vapi health: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
+Vapi: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
@@ -882,7 +883,7 @@ note.
 
 ## The report
 
-One self-contained HTML file under `./hotato-output/`, in the
+One private listening file under `./hotato-output/local/`, in the
 [report](REPORTS.md) house style: the per-channel energy
 waveform with one labeled marker per incident, then a card per incident
 with the same measured numbers the CLI printed. Zero external requests
@@ -933,12 +934,15 @@ content-derived, so the same recording gets the same id on any machine,
 whatever the file is named (an mp3 hashes its own bytes, so the id is
 independent of the local ffmpeg build). Incidents are addressed as
 `<autopsy-id>#<rank>` -- the `pin:` line prints both -- and the report is
-`hotato-output/autopsy-<id>.html`.
+`hotato-output/local/listen-<id>.html` (private; may contain audio).
 
 ## The persisted envelope
 
-Every autopsy also writes `hotato-output/autopsy-<id>.json` next to the
-HTML: the machine-readable result envelope -- the source path, the mode
+Every check writes `hotato-output/autopsy-<id>.json`. Only the local sidecar
+`hotato-output/local/autopsy-<id>.json` holds `source_path`. Keep the pair
+on the machine where you pin; `--from DIR` looks under `DIR/local/` too.
+Older envelopes with an inline locator still work. The recording must
+still match the id. The top-level envelope holds the mode
 (stereo or mono), and the incidents with their onset, kind, and (on the
 stereo path) the underlying scan candidate kind. Like the report it is
 content-addressed and deterministic: the same recording writes the same
@@ -1593,15 +1597,17 @@ against the agent" or "(FROZEN CLIP)"):
 ## See a finding, then add the gate
 
 `hotato check --demo` checks a bundled call offline. It prints the finding and the
-setting to check, and writes the report under `hotato-output/`: one HTML page and the
-same result as JSON. It exits 0: the demo is no gate.
+setting to check, and writes the result as JSON. The `local/` subfolder holds
+the listening page with audio and a JSON file that tells `pin` where to find
+the recording. Don't share that folder. The demo exits 0: it is not a gate.
 
 ```bash
 hotato check --demo
 ```
 
 ```text
-hotato-output/autopsy-apx-6b6440627a76.html
+hotato-output/local/listen-apx-6b6440627a76.html
+hotato-output/local/autopsy-apx-6b6440627a76.json
 hotato-output/autopsy-apx-6b6440627a76.json
 ```
 
@@ -4581,6 +4587,20 @@ process status. `ok` is false only on exit 2. For bad input `result` can be
 an error (`src/hotato/schema/error.v1.json`). For a completed but unjudged
 moment it can be a score with its own `result.exit_code`, described below.
 
+MCP `check` on one recording writes the scanned handoff pair by default.
+`out` sets its destination. Only `include_audio: true` opts into a labelled
+listening report. `no_call_id: true` omits the optional provider id; a
+recording fingerprint remains. A folder check returns a path-free summary,
+not a handoff pair; use `scan` for the full local diagnostics.
+
+The `output.v1` required fields stay put: `tool`, `kind`, `schema_version`,
+`id`, `incidents` (including `t_sec` and any `fix`) and `report_path`.
+MCP sets `report_path` to `""` (location withheld), omits `json_path` and
+returns `command: "hotato check"`, not the arguments, raw stderr or file
+links. Handoffs add `schema: "hotato.handoff.v1"` and `audio_included: false`.
+CLI `--handoff --format json` also gives the two output locations; send the
+files, not captured terminal output.
+
 For MCP, use a dedicated working directory. Named paths must stay under
 it; `..`, home expansion, symlinks and special files are refused. Absolute
 paths inside it work. Preflight checks at most 4096 entries, 512 MiB total,
@@ -5189,11 +5209,11 @@ hotato record render result.json --all --out records
 
 ## hotato check
 
-Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards) under hotato-output/, named by the content-derived autopsy id. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. With --rank, --top limits the candidates (10 by default, 0 for all); --trust-only --diarize checks mono separation. On a whole-call check, --otel exports findings as OTLP spans. For a local scored report, check WAV --otel FILE --out report.html reads an OpenTelemetry trace instead. Scoring runs offline; hotato connects only to services you configure.
+Check one call recording, or every recording in a folder, with zero config. A folder prints one verdict line per call and a one-line summary, and writes the same folder report as hotato scan DIRECTORY. A two-channel recording (caller on one channel, agent on the other) runs the deterministic whole-call scanner: barge-in, talk-over, dead air, and latency incidents with timestamps and measured magnitudes, byte-identical on every run. A mono recording is analyzed best-effort: silence timing (dead air, latency gaps) with a measured confidence per finding; talk-over and barge-in attribution comes from a two-channel export. WAV reads natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through ffmpeg when it is on PATH. Writes one self-contained HTML report (waveform + incident markers + per-incident cards, with a clip of the call audio for listening) to hotato-output/local/listen-<id>.html, marked as containing audio and not for sharing. To send a call to engineering use --handoff: handoff-<id>.html and .json under hotato-output/, always without audio, file name, local path or transcript. --include-audio writes a labelled contains-audio report on purpose. est. cost lines render only with --cost-config; hotato ships no default dollar figure. With --trace voice_trace.jsonl (a hotato.voice_trace.v1 file) the report draws the trace as an extra row on the same time scale and each incident the spans fall near gets a trace_evidence sentence: when a TTS cancel was requested against the caller onset and how long audio took to stop, or the tool-call and first-token time inside a gap. Only what the spans show; no cause is named. With --rank, --top limits the candidates (10 by default, 0 for all); --trust-only --diarize checks mono separation. On a whole-call check, --otel exports findings as OTLP spans. For a local scored report, check WAV --otel FILE --out report.html reads an OpenTelemetry trace instead. Scoring runs offline; hotato connects only to services you configure.
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--embed-audio`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--handoff`, `--no-call-id`, `--include-audio`, `--embed-audio`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--score-yield`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
 
 Exit codes:
 
@@ -8578,7 +8598,7 @@ FILE: docs/LATENCY-STAGES.md
 
 # Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
-`hotato check call.wav --otel FILE --out report.html` reads the OpenTelemetry trace of the same
+`hotato check call.wav --score-yield --otel FILE --out report.html` reads the OpenTelemetry trace of the same
 call and breaks every turn's response latency into its pipeline stages: speech
 to text (STT), the end-of-turn decision (turn detection), the LLM's time to
 first token and total time, the TTS time to first byte, and the end-to-end
@@ -8589,8 +8609,8 @@ on, and the OpenTelemetry GenAI realtime spans. It works offline and only reads
 the file.
 
 ```bash
-hotato check call.wav --otel trace.json --out report.html  # raw OTel file
-hotato check call.wav --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
+hotato check call.wav --score-yield --otel trace.json --out report.html  # raw OTel file
+hotato check call.wav --score-yield --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
 ```
 
 ## Input
@@ -9411,7 +9431,7 @@ hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
       first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
-  report: hotato-output/autopsy-apx-6b6440627a76.html
+  report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
@@ -10306,7 +10326,7 @@ Mono can show gaps but can't support a yield or hold contract.
 - [Check audio quality](TRUST.md), [look up refusal rules](TRUST-MATRIX.md) or [compare example verdicts](TRUST-GALLERY.md)
 - [Separate speakers in mono](DIARIZE.md), [attach a transcript](TRANSCRIBE.md) or [measure simultaneous speech](FULL-DUPLEX.md)
 - [Rank moments in a call](INVESTIGATE.md) or [across a folder](ANALYZE.md), then [trace the likely cause](EXPLAIN.md)
-- [Read and export reports](REPORTS.md). HTML reports embed clips by default. Use `--no-audio` to omit them.
+- [Read and export reports](REPORTS.md). The local view embeds clips; to send a call to engineering use `hotato check call.wav --handoff` (no audio).
 - [Open the local console](LOCAL-UI.md) to review calls, transcripts and trends
 
 ## Run regression tests
@@ -10947,12 +10967,19 @@ usage/IO error or a not-scorable recording -- meaning it lacks a moment to
 measure (the caller channel is silent, or the agent wasn't talking when
 the caller started), reported plainly instead of a verdict.
 
-**The report carries clips of your call's audio by default.** Each problem
-in the `hotato check` report carries a short clip of the scored audio (2 MB
+**To send a call to engineering: `hotato check call.wav --handoff` (no audio).
+To listen yourself: `hotato check call.wav`.** The local view
+(`hotato-output/local/listen-<id>.html`) carries a short clip of the scored audio (2 MB
 in all at most) as a base64 data URI, so hearing the moment next to its
 timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
 or posting the report shares parts of the raw recording -- treat it with the
 same care.
+
+**Do not zip `hotato-output/`.** Send only the scanned handoff HTML and
+JSON. `local/` holds pin locators and listening reports. The folder can
+also contain older exports, downloads and explicit audio reports. A
+handoff still contains fingerprints and possibly a call id (`--no-call-id`
+removes that id); it is not anonymous.
 
 ## The visual report
 
@@ -10965,8 +10992,9 @@ uvx hotato check call.wav --format md --out report.md
 ```
 
 A report written with `--out` carries the timelines and numbers, not the
-audio, unless you request `--embed-audio` for HTML. Unlike plain `check`,
-these commands score a moment (default `yield`): a failed score exits 1.
+audio, unless you request `--include-audio` (the file name then says
+`contains-audio`). The exit code comes from `--fail-on` only. The older
+scored-moment report is `--score-yield` (default `yield`; a failed score exits 1).
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -10996,20 +11024,13 @@ one with `hotato.trace.ingest_otel` (see
 [latency-waterfall.md](latency-waterfall.md)):
 
 ```bash
-hotato check call.wav --trace voice_trace.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl
 ```
 
-The report gains one collapsed "Trace (context, not a score)" section:
-the trace's discrete voice-pipeline events -- TTS cancel/stop, ASR
-partials, tool calls -- as a mono span table. It stays scoped to context:
-`did_yield`, `talk_over_sec`, `seconds_to_yield`, and the PASS/FAIL
-verdict come from the scorer alone; the trace folds into the envelope as
-an additive `trace_context` key. The trace changes nothing else: leave
-`--trace` off and the report renders byte-identical. Redaction carries
-through: a span ingested without `include_text=True` shows `[redacted]`
-instead of its text, so a shared report carries only what the trace
-already chose to keep. Same `trace=` parameter on `build_report_html` /
-`build_report_md`.
+The local view shows trace timings and may show tool names. Handoff and
+`--out` copies without audio omit trace context and free-form live config
+values: those can contain private text. Library callers supplying `trace=`
+to the scored report builders must review their own output before sharing.
 
 ### Reliability in the scorecard (pass@1 / pass@k / pass^k)
 
@@ -15882,7 +15903,10 @@ FILE: src/hotato/schema/output.v1.json
         "kind": { "enum": ["autopsy", "scan-folder"] },
         "id": { "type": "string", "description": "apx-<12 hex>: the autopsy id hotato pin takes" },
         "incidents": { "type": ["array", "object"], "description": "one recording (kind autopsy): an array, each with kind, t_sec, severity, measurements and, with --platform, fix; a folder (kind scan-folder): counts by severity, {critical, warning}" },
-        "report_path": { "type": "string", "description": "the self-contained HTML report" }
+        "report_path": { "type": "string", "description": "HTML report location; empty in MCP check to withhold local paths" },
+        "schema": { "type": "string", "description": "hotato.handoff.v1 on audio-free handoffs" },
+        "audio_included": { "type": "boolean" },
+        "json_path": { "type": "string", "description": "CLI handoff only; withheld in MCP" }
       }
     },
     "scan": {

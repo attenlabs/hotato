@@ -48,7 +48,7 @@ def test_demo_exits_0_and_prints_failures_and_both_fix_classes(tmp_path, capsys)
     # Failures are intentional, so the default exit never breaks a script.
     assert code == 0
     text = capsys.readouterr().out
-    assert "hotato demo: bundled calls an agent fails" in text
+    assert "hotato check --demo --all: bundled calls an agent fails" in text
     assert "0/2 events pass  (failed=2)" in text
     assert "[FAIL]" in text
     assert "fd-01-missed-interruption" in text

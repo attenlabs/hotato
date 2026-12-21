@@ -25,7 +25,7 @@ Mono can show gaps but can't support a yield or hold contract.
 - [Check audio quality](TRUST.md), [look up refusal rules](TRUST-MATRIX.md) or [compare example verdicts](TRUST-GALLERY.md)
 - [Separate speakers in mono](DIARIZE.md), [attach a transcript](TRANSCRIBE.md) or [measure simultaneous speech](FULL-DUPLEX.md)
 - [Rank moments in a call](INVESTIGATE.md) or [across a folder](ANALYZE.md), then [trace the likely cause](EXPLAIN.md)
-- [Read and export reports](REPORTS.md). HTML reports embed clips by default. Use `--no-audio` to omit them.
+- [Read and export reports](REPORTS.md). The local view embeds clips; to send a call to engineering use `hotato check call.wav --handoff` (no audio).
 - [Open the local console](LOCAL-UI.md) to review calls, transcripts and trends
 
 ## Run regression tests

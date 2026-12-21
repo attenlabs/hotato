@@ -79,7 +79,7 @@ def _count_result(doc: Dict[str, Any]) -> Tuple[int, int, bool]:
         raise ValueError(
             f"not a hotato result this command reads (kind={kind!r}); pass the "
             "JSON from `hotato prove --contracts DIR --format json`, `hotato contract verify --format json`, `hotato suite "
-            "run`, or `hotato test run` (the GitHub Action's suite-result)")
+            "run`, or a saved test run (the GitHub Action's suite-result)")
     if not isinstance(exit_code, int):
         raise ValueError("the result carries no integer exit_code")
     ok = exit_code == 0 and passed == total and total > 0

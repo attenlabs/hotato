@@ -216,7 +216,7 @@ def run_health(
         from .cli import _atomic_write_text
 
         _atomic_write_text(
-            output, _scanfolder.build_scan_report_html(result, prior_runs))
+            output, _scanfolder.build_scan_report_html(_scanfolder.shared_summary(result), prior_runs))
 
     pull_block = {
         "stack": stack,

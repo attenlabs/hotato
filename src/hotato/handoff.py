@@ -1,0 +1,393 @@
+"""``hotato check CALL.wav --handoff``: the file you send to engineering.
+
+The handoff is a measured summary of one call and never holds audio: no
+recording, no clips, no transcript, no file name and no local path. It says
+what was measured, where, and the exact command that retests an incident when
+one exists. A scan of the written bytes (:mod:`hotato.audio_scan`) runs before
+the writer returns; a hit deletes the files and refuses (exit 2).
+
+Labelling for the other views lives here too: the "local view" banner and the
+"contains audio" banner plus meta tag.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import html
+import os
+import re
+from typing import Callable, List, Optional, Tuple
+
+from . import audio_scan as _audio_scan
+from . import pincmd as _pincmd
+
+__all__ = [
+    "SCHEMA", "AudioInHandoff", "build_handoff", "render_handoff_html",
+    "write_handoff", "label_local_view", "label_audio_view", "label_demo_view",
+    "contains_audio_name",
+]
+
+SCHEMA = "hotato.handoff.v1"
+
+NO_AUDIO_BANNER = "Contains no audio"
+SHARE_WARNING = ("Share only the handoff pair. Do not zip hotato-output/: "
+                 "local/ can contain audio and private recording paths.")
+
+
+def require_audio_free(page: str) -> None:
+    if _audio_scan.scan_bytes(page.encode()):
+        raise ValueError("refusing to write --out: possible audio detected")
+
+
+OMITTED = ("audio, the file name, local paths and transcript text are "
+           "left out on purpose")
+
+
+class AudioInHandoff(ValueError):
+    """The handoff writer found audio in its own output and removed it."""
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:  # open-ok: file hotato just wrote
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Optional[str]]:
+    """The retest field of one incident: ``(retest, reason)``. Eligibility is
+    the pin rule (the only place that decides it); a command is given only for
+    an incident that rule accepts, otherwise ``None`` and the reason."""
+    ref = inc["id"]
+    if mode != "stereo" or not inc.get("scan_kind"):
+        return None, ("measured best-effort on a one-channel recording; a "
+                      "retest needs a two-channel recording (caller and agent "
+                      "on separate channels)")
+    if inc["scan_kind"] not in _pincmd.EXPECT_BY_SCAN_KIND:
+        return None, _pincmd._UNPINNABLE_REASON.get(
+            inc.get("kind_key"), "this kind of incident has no retest")
+    expect = _pincmd.EXPECT_BY_SCAN_KIND[inc["scan_kind"]]
+    cmd = (f"hotato check <recording> --onset {float(inc['t_sec']):.2f} "
+           f"--expect {expect} "
+           f"--max-talk-over {_pincmd.DEFAULT_MAX_TALK_OVER_SEC:g}")
+    caller, agent = mapping.get("caller_channel"), mapping.get("agent_channel")
+    if caller is not None and (caller, agent) != (0, 1):
+        cmd += f" --caller-channel {caller} --agent-channel {agent}"
+    return {"command": cmd, "pin_command": f"hotato pin {ref}",
+            "expect": expect}, None
+
+
+def _incident_end(inc: dict, problems: List[dict]) -> Optional[float]:
+    for p in problems:
+        if inc["id"] in (p.get("incident_ids") or []) and p.get("count") == 1:
+            return p.get("end_sec")
+    m = inc.get("measurements") or {}
+    for key in ("overlap_sec", "gap_sec", "silence_sec", "trailing_silence_sec"):
+        if isinstance(m.get(key), (int, float)):
+            return round(float(inc["t_sec"]) + float(m[key]), 3)
+    return None
+
+
+def _identifier_statement(call_id: Optional[str], dropped: bool) -> str:
+    if dropped:
+        return ("This file holds no call id (left out with --no-call-id). It "
+                "still holds a recording fingerprint: anyone with the "
+                "recording can match it to this file.")
+    if call_id:
+        return ("No audio is not anonymous. This file still holds a call id "
+                "and a recording fingerprint: anyone with the recording or "
+                "the call id can match it to the call. Leave the call id out "
+                "with --no-call-id.")
+    return ("No audio is not anonymous. This file still holds a recording "
+            "fingerprint: anyone with the recording can match it to this "
+            "file. No call id was given. It would be left out with "
+            "--no-call-id.")
+
+
+def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = None,
+                  no_call_id: bool = False, now: Optional[datetime.datetime] = None) -> dict:
+    """The ``hotato.handoff.v1`` document for one autopsy ``result``."""
+    from . import __version__
+
+    mapping = result.get("channel_mapping") or {}
+    swap = (mapping.get("swap_check") or {}).get("suspected")
+    problems = result.get("problems") or []
+    incidents = []
+    for inc in result["incidents"]:
+        retest, reason = _retest_for(inc, result["mode"], mapping)
+        entry = {
+            "id": inc["id"], "kind": inc["kind"], "kind_key": inc["kind_key"],
+            "severity": inc["severity"], "start_sec": inc["t_sec"],
+            "end_sec": _incident_end(inc, problems),
+            "measurements": {k: v for k, v in (inc.get("measurements") or {}).items()
+                             if isinstance(v, (int, float))},
+            "plain_english": inc.get("plain_english"),
+            "retest": retest, "retest_unavailable_reason": reason,
+        }
+        if inc.get("fix"):
+            # Rebuild from the static platform map. Live settings can include
+            # customer strings in current, current_source and even text.
+            from . import fixline
+            entry["platform_fix"] = fixline.fixes_for(inc, [f["platform"] for f in inc["fix"]])
+        incidents.append(entry)
+    stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    use_id = None if no_call_id else (call_id or None)
+    if use_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", use_id):
+        raise ValueError("--handoff needs a short call id, not a path or free text; use --no-call-id")
+    return {
+        "schema": SCHEMA,
+        "hotato_version": __version__,
+        "generated_at": stamp,
+        "audio_included": False,
+        "banner": NO_AUDIO_BANNER,
+        "id": result["id"],
+        "source_call_id": use_id,
+        "source_file_name_hash": hashlib.sha256(
+            os.path.basename(source_path).encode("utf-8")).hexdigest(),
+        "source_sha256": _sha256_file(source_path),
+        "identifiers_note": _identifier_statement(use_id, no_call_id),
+        "duration_sec": result["duration_sec"],
+        "channels": result["channels"],
+        "mode": result["mode"],
+        "channel_roles": {
+            "caller_channel": mapping.get("caller_channel"),
+            "agent_channel": mapping.get("agent_channel"),
+            "decided_by": mapping.get("source"),
+            "why": mapping.get("why"),
+            "swap_suspected": swap,
+        },
+        "summary": result["summary"],
+        "incidents": incidents,
+        "how_to_reproduce": (
+            "The recording stays with whoever owns the call. Run the retest "
+            "command on it; the fingerprint (source_sha256) confirms it is "
+            "the same file."),
+        "left_out": OMITTED,
+    }
+
+
+_CSS = (
+    "body{font:16px/1.5 system-ui,sans-serif;max-width:820px;margin:0 auto;"
+    "padding:24px;color:#111}"
+    ".banner{background:#0b6b2e;color:#fff;padding:10px 14px;border-radius:6px;"
+    "font-weight:700}"
+    "table{border-collapse:collapse;width:100%;margin:12px 0}"
+    "th,td{border:1px solid #888;padding:6px 8px;text-align:left;vertical-align:top}"
+    "th{width:30%}code,pre{font:14px ui-monospace,monospace;background:#eee;"
+    "padding:2px 4px;border-radius:3px}pre{padding:8px;overflow:auto}"
+    ".sev{font-weight:700}.CRITICAL{color:#a00000}"
+)
+
+
+def _e(v) -> str:
+    return html.escape("" if v is None else str(v), quote=True)
+
+
+def render_handoff_html(doc: dict) -> str:
+    """The HTML view of the same fields, self-contained, no scripts."""
+    rows = [
+        ("hotato version", doc["hotato_version"]),
+        ("made at", doc["generated_at"]),
+        ("call id", doc["source_call_id"] or "none"),
+        ("recording fingerprint (SHA-256)", doc["source_sha256"]),
+        ("length", f'{doc["duration_sec"]} s'),
+        ("channels", f'{doc["channels"]} ({doc["mode"]})'),
+    ]
+    roles = doc["channel_roles"]
+    if roles.get("caller_channel") is not None:
+        rows.append(("caller / agent channel",
+                     f'{roles["caller_channel"]} / {roles["agent_channel"]}; '
+                     f'{roles["why"]}'
+                     + ("; swap suspected" if roles.get("swap_suspected") else "")))
+    facts = "".join(f"<tr><th>{_e(k)}</th><td>{_e(v)}</td></tr>" for k, v in rows)
+    parts = []
+    for inc in doc["incidents"]:
+        end = "" if inc["end_sec"] is None else f' to {inc["end_sec"]} s'
+        meas = ", ".join(f"{k} {v}" for k, v in inc["measurements"].items()
+                         if isinstance(v, (int, float, str, bool)))
+        block = (f'<h3>{_e(inc["id"])} <span class="sev {_e(inc["severity"])}">'
+                 f'{_e(inc["severity"])}</span> {_e(inc["kind"])}</h3>'
+                 f'<p>At {_e(inc["start_sec"])} s{_e(end)}. '
+                 f'{_e(inc["plain_english"])}</p>')
+        if meas:
+            block += f'<p>Measured: {_e(meas)}</p>'
+        if inc.get("platform_fix"):
+            block += "".join(f'<p>Fix: {_e(f.get("text") or f.get("why"))}</p>'
+                             for f in inc["platform_fix"])
+        rt = inc["retest"]
+        if rt:
+            block += (f'<p>Retest on the recording:</p><pre>{_e(rt["command"])}</pre>'
+                      f'<p>Or pin it where the check ran: <code>{_e(rt["pin_command"])}</code></p>')
+        else:
+            block += f'<p>No retest command: {_e(inc["retest_unavailable_reason"])}</p>'
+        parts.append(block)
+    body = "".join(parts) or "<p>No incidents were found in this call.</p>"
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="hotato-contains-audio" content="false">'
+        f'<title>hotato handoff {_e(doc["id"])}</title><style>{_CSS}</style></head><body>'
+        f'<p class="banner">{_e(NO_AUDIO_BANNER)}</p>'
+        f'<h1>Call handoff {_e(doc["id"])}</h1>'
+        f'<p>{_e(doc["identifiers_note"])}</p><p>{SHARE_WARNING}</p>'
+        f'<table>{facts}</table><h2>Incidents</h2>{body}'
+        f'<h2>Reproduce</h2><p>{_e(doc["how_to_reproduce"])}</p>'
+        f'<p>Left out on purpose: {_e(doc["left_out"])}.</p>'
+        '</body></html>\n')
+
+
+def _paths(dest: Optional[str], apx: str, out_dir: str) -> Tuple[str, str]:
+    name = f"handoff-{apx}"
+    if dest:
+        low = dest.lower()
+        if low.endswith((".html", ".htm", ".json")):
+            base = os.path.splitext(dest)[0]
+            return base + ".html", base + ".json"
+        return (os.path.join(dest, name + ".html"),
+                os.path.join(dest, name + ".json"))
+    return (os.path.join(out_dir, name + ".html"),
+            os.path.join(out_dir, name + ".json"))
+
+
+def write_handoff(result: dict, source_path: str, *, dest: Optional[str] = None,
+                  out_dir: str = "hotato-output", call_id: Optional[str] = None,
+                  no_call_id: bool = False,
+                  write_text: Callable[[str, str], None],
+                  renderer: Optional[Callable[[dict], str]] = None,
+                  ) -> Tuple[str, str, dict]:
+    """Write ``handoff-<id>.html`` and ``.json`` and scan the bytes. Any audio
+    sign deletes both files and raises :class:`AudioInHandoff`."""
+    from . import errors as _errors
+
+    doc = build_handoff(result, source_path, call_id=call_id,
+                        no_call_id=no_call_id)
+    html_path, json_path = _paths(dest, result["id"], out_dir)
+    d = os.path.dirname(html_path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    # Only publish bytes we have actually checked. A second write failure or
+    # scan error must not strand an unchecked first file in the destination.
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir=d or '.') as staging:
+        files = [(os.path.join(staging, os.path.basename(path)), path)
+                 for path in (html_path, json_path)]
+        write_text(files[0][0], (renderer or render_handoff_html)(doc))
+        write_text(files[1][0], _errors.safe_json_dumps(doc, indent=2) + "\n")
+        try:
+            hits = [hit for tmp, _ in files for hit in _audio_scan.scan_file(tmp)]
+        except OSError as exc:
+            raise AudioInHandoff("handoff scan failed; no files published") from exc
+        if hits:
+            raise AudioInHandoff(
+                "refusing to write an audio-bearing handoff (" + "; ".join(hits)
+                + "); no new files published. Check the call id or use --no-call-id.")
+        for tmp, path in files:
+            os.replace(tmp, path)
+    return html_path, json_path, doc
+
+
+# --- labels for the views that may carry audio --------------------------------
+
+_TIMING_KEYS = ("type", "name", "span_id", "parent_span_id", "start_sec", "end_sec", "time_sec")
+
+
+def _numbers_only(value):
+    """Numbers (and dicts of numbers) survive; text, which can hold speech or
+    a local path, does not. A JSON blob string is read for its numbers."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(value, dict):
+            return _numbers_only(value)
+    if isinstance(value, dict):
+        kept = {k: v for k, v in ((k, _numbers_only(v)) for k, v in value.items())
+                if v is not None}
+        return kept or None
+    return None
+
+
+def timing_only_trace(trace):
+    """The trace a shared report may carry: span kinds, names and times, and
+    numeric attributes only. Enough for per-stage latency; no transcript
+    text, file paths or source metadata."""
+    if trace is None:
+        return None
+    spans = trace.get("spans") if isinstance(trace, dict) else trace
+    out = []
+    for span in spans or ():
+        if not isinstance(span, dict):
+            continue
+        kept = {k: span[k] for k in _TIMING_KEYS
+                if k in span and (k in ("type", "name") and isinstance(span[k], str)
+                                  or k not in ("type", "name"))}
+        for k, v in span.items():
+            if k in _TIMING_KEYS or k in ("text", "detail", "redacted"):
+                continue
+            num = _numbers_only(v)
+            if num is not None:
+                kept[k] = num
+        out.append(kept)
+    schema = trace.get("schema") if isinstance(trace, dict) else None
+    return {"schema": schema, "spans": out} if schema else {"spans": out}
+
+
+def contains_audio_name(path: str) -> str:
+    """``path`` with ``-contains-audio`` added before the extension unless the
+    name already says so."""
+    root, ext = os.path.splitext(path)
+    if "contains-audio" in os.path.basename(path):
+        return path
+    return f"{root}-contains-audio{ext or '.html'}"
+
+
+def _inject(page: str, banner: str, meta: str) -> str:
+    page = page.replace("</head>", meta + "</head>", 1) if meta else page
+    return re.sub(r"<body([^>]*)>", lambda m: f"<body{m.group(1)}>{banner}",
+                  page, count=1)
+
+
+_BANNER_STYLE = ("padding:10px 14px;font:700 15px system-ui,sans-serif;"
+                 "color:#fff;background:%s")
+
+
+def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
+    """The local listening view: a banner, and the audio meta tag when the
+    page really holds a clip."""
+    has_audio = bool(_audio_scan.scan_bytes(page.encode("utf-8")))
+    if has_audio:
+        text = ("Local view: contains audio. Not for sharing. To send this "
+                f"call to engineering: hotato check {html.escape(recording_hint)} --handoff")
+        color = "#8a4b00"
+    else:
+        text = ("Local view: no audio clips in this copy. Not for sharing. Not a handoff "
+                "file. To send this call to engineering: hotato check "
+                f"{html.escape(recording_hint)} --handoff")
+        color = "#444"
+    return _inject(page, f'<div style="{_BANNER_STYLE % color}">{text}</div>',
+                   _audio_scan.AUDIO_META.decode() if has_audio else "")
+
+
+def label_audio_view(page: str) -> str:
+    """A file written with ``--include-audio``: red banner and meta tag."""
+    banner = (f'<div style="{_BANNER_STYLE % "#b00020"}">Contains a recording '
+              "of the call. Do not forward.</div>")
+    return _inject(page, banner, _audio_scan.AUDIO_META.decode())
+
+
+def label_demo_view(page: str) -> str:
+    """The bundled demo report: it plays the audio of the two bundled demo
+    calls, so it says so (the audio is not anyone's call)."""
+    banner = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">Contains audio: the '
+              "two bundled demo calls, played in this page. Do not forward.</div>")
+    return _inject(page, banner, _audio_scan.AUDIO_META.decode())

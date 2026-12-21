@@ -261,7 +261,7 @@ def test_id_follows_the_mapping_and_pin_uses_it(tmp_path, calls, monkeypatch):
     env_dir = tmp_path / "env"
     env_dir.mkdir()
     (env_dir / f"autopsy-{b['id']}.json").write_text(
-        json.dumps(autopsy.envelope_dict(b)))
+        json.dumps(dict(autopsy.envelope_dict(b), source_path=b["source_path"])))
     out = pincmd.run_pin(f"{b['id']}#1", from_dir=str(env_dir),
                          out_dir=str(tmp_path / "contracts"))
     assert out["pin"]["autopsy_id"] == b["id"]

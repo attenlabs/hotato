@@ -109,7 +109,7 @@ def test_missed_real_interruption_with_coverage_is_safe_to_patch(tmp_path):
     assert a["opposite_risk"]
     assert a["evidence_for"]
     assert result["refusals"] == []
-    assert "hotato check --fix-plan" in result["safe_next_action"]
+    assert "hotato check --fix-plan result.json" in result["safe_next_action"]
     assert "hotato plan" not in result["safe_next_action"]
 
 

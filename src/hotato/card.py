@@ -387,7 +387,7 @@ def _render_candidate(cand: dict, *, include_identifiers: bool,
     spec = _CANDIDATE_CARDS.get(kind)
     if spec is None:
         raise ValueError(
-            f"candidate kind {kind!r} has no card; hotato card renders "
+            f"candidate kind {kind!r} has no card; the card renderer supports "
             "talk-over, false-stop, and slow-response candidates"
         )
     tag, headline, dur_key, desc, mode, eyebrow = spec
@@ -876,7 +876,7 @@ def render_plan_card(plan: dict, *, font_css: str = "") -> str:
     gallery assets are built); the runtime card leaves it empty."""
     if plan.get("decision") != "do_not_tune_single_threshold":
         raise ValueError(
-            "hotato card renders the threshold-funnel plan (decision "
+            "the card renderer supports the threshold-funnel plan (decision "
             f"do_not_tune_single_threshold); this plan's decision is "
             f"{plan.get('decision')!r}. It is not a card."
         )
@@ -907,7 +907,7 @@ def make_card(input_arg: str, *, include_identifiers: bool = False,
             doc = json.load(fh)
         except json.JSONDecodeError as exc:
             raise ValueError(
-                f"{input_arg!r} is not JSON ({exc}); pass a hotato fix plan, a "
+                f"{input_arg!r} is not JSON ({exc}); pass a fix plan, a "
                 "verify result, or a sweep/analyze candidate ref (FILE#N)"
             ) from exc
     if not isinstance(doc, dict):
@@ -927,7 +927,7 @@ def make_card(input_arg: str, *, include_identifiers: bool = False,
     if kind == "analyze":
         raise ValueError(_ANALYZE_HINT.format(p=input_arg))
     raise ValueError(
-        f"{input_arg!r} is not a card input (kind={kind!r}); pass a hotato fix "
+        f"{input_arg!r} is not a card input (kind={kind!r}); pass a fix "
         "plan (kind 'fix-plan'), a verify result (kind 'verify'), a failure "
         "contract (kind 'voice-turn-taking-contract'), a test-run result "
         "(kind 'hotato.test-run'), or a sweep/analyze candidate ref (FILE#N)"

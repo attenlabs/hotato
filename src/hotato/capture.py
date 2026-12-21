@@ -1316,8 +1316,7 @@ def capture_twilio(
                 '<Dial record="record-from-answer-dual"> (TwiML) for a valid '
                 "score; the <Record> verb records one channel only. "
                 "To score the mono mix anyway (degraded, indicative only), pass "
-                "--allow-mono (adapter) or set HOTATO_ALLOW_MONO=1 (hotato "
-                "capture)."
+                "--allow-mono (adapter) or set HOTATO_ALLOW_MONO=1."
             ) from exc
         sys.stderr.write(
             "[twilio] degraded: dual-channel media unavailable (HTTP 400); "

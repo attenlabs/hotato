@@ -1,6 +1,6 @@
 # Per-stage latency: STT, turn detection, LLM, TTS, and end to end
 
-`hotato check call.wav --otel FILE --out report.html` reads the OpenTelemetry trace of the same
+`hotato check call.wav --score-yield --otel FILE --out report.html` reads the OpenTelemetry trace of the same
 call and breaks every turn's response latency into its pipeline stages: speech
 to text (STT), the end-of-turn decision (turn detection), the LLM's time to
 first token and total time, the TTS time to first byte, and the end-to-end
@@ -11,8 +11,8 @@ on, and the OpenTelemetry GenAI realtime spans. It works offline and only reads
 the file.
 
 ```bash
-hotato check call.wav --otel trace.json --out report.html  # raw OTel file
-hotato check call.wav --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
+hotato check call.wav --score-yield --otel trace.json --out report.html  # raw OTel file
+hotato check call.wav --score-yield --trace voice_trace.jsonl --out report.html  # a hotato.voice_trace.v1 file
 ```
 
 ## Input

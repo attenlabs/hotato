@@ -498,6 +498,9 @@ def fold(parser, argv):
 
 # check's own fix-line flags (docs/FIX.md): a run carrying them stays in check.
 _FIX_FLAGS = ("--platform", "--from", "--call-id")
+# moment-scoring flags: with --out they keep the scored-moment report
+_SCORE_FLAGS = ("--onset", "--expect", "--max-talk-over", "--max-time-to-yield",
+                "--dump-frames", "--no-fail")
 
 
 def _fold_check(a, vf):
@@ -533,9 +536,32 @@ def _fold_check(a, vf):
         return ["demo"] + r
     if _has(a, "--out"):
         # Incident severity is a whole-call check, not a moment's yield verdict.
-        if _has(a, "--fail-on") or any(_has(a, f) for f in _FIX_FLAGS):
+        if (_has(a, "--fail-on") or _has(a, "--handoff")
+                or any(_has(a, f) for f in _FIX_FLAGS)):
             # the fix line lives in check itself, which writes --out too
             return None
+        explicit_score = _has(a, "--score-yield") or any(
+            _has(a, f) for f in _SCORE_FLAGS)
+        if "--otel" in a:
+            # `--otel FILE --out PATH` reads a trace file and scores it
+            nxt = a[a.index("--otel") + 1:a.index("--otel") + 2]
+            explicit_score = explicit_score or bool(nxt and not nxt[0].startswith("-"))
+        fmt0, _ = _take(a, "--format")
+        pos0 = _positionals(a, vf)
+        if explicit_score and _has(a, "--include-audio"):
+            if _has(a, "--no-audio"):
+                return None
+            a = _rename(a, {"--include-audio": "--embed-audio"})
+        if not explicit_score and fmt0 != ["csv"] and pos0:
+            # Plain `check WAV --out` is the whole-call check: the same report
+            # as `check WAV`, written to the path. Scoring one moment (the old
+            # yield report) is explicit: --score-yield or the moment flags.
+            return None
+        _, a = _take(a, "--score-yield", 0)
+        if _has(a, "--no-audio"):
+            # the scored-moment report embeds audio only with --embed-audio
+            _, a = _take(a, "--no-audio", 0)
+            _, a = _take(a, "--embed-audio", 0)
         pos = _positionals(a, vf)
         if not pos:
             if _has(a, "--demo"):
@@ -556,7 +582,7 @@ def _fold_check(a, vf):
         if fmt == ["csv"]:
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
-            return ["analyze", pos[0]] + rest
+            return None
         out, _ = _take(a, "--out")
         if not fmt and out and out[0].lower().endswith((".md", ".markdown")):
             rest += ["--format", "md"]
@@ -725,8 +751,9 @@ _FOLDED_FLAGS = {
         ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
         ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
         ("--max-time-to-yield", dict(metavar="SECONDS", help="with --onset: the time-to-yield budget")),
-        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; plain check WAV --out "
-                                           "scores a yield by default (use --fail-on for incident severity)")),
+        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; check WAV --out "
+                                           "writes the whole-call report without audio (add --score-yield for "
+                                           "the older scored-moment report)")),
         ("--trust-only", dict(action="store_true", help="only run the input-health gate (channels, swap, scorability)")),
         ("--rank", dict(action="store_true", help="rank the candidate moments of a call")),
         ("--all", dict(action="store_true", help="with --demo: run the whole demo battery")),
@@ -739,8 +766,9 @@ _FOLDED_FLAGS = {
         ("--dump-frames", dict(metavar="PATH", help="with --onset: write the per-frame evidence (t_sec, "
                                                    "per-channel dBFS, active flags, threshold, noise floor) "
                                                    "to PATH as JSON")),
-        ("--embed-audio", dict(action="store_true", help="with --out on one recording: embed the scored audio "
-                                                         "under each timeline as an inline WAV (HTML only)")),
+        ("--score-yield", dict(action="store_true", help="with --out on one recording: write the older scored-moment "
+                                                         "report (yield verdict, exit 1 on a failed yield) instead "
+                                                         "of the whole-call report")),
         ("--no-fail", dict(action="store_true", help="with --onset or --out: " + NO_FAIL_HELP)),
     ],
     "scan": [

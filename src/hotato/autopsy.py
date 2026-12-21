@@ -567,6 +567,17 @@ def load_cost_config(path: str) -> dict:
     return {"currency": currency, "per_incident": per, "source": os.path.basename(path)}
 
 
+def share_cost_config(config: Optional[dict]) -> Optional[dict]:
+    """Keep prices without copying configuration names or free text."""
+    import re
+
+    if not config:
+        return None
+    if not re.fullmatch("[A-Z]{3}", config["currency"]):
+        raise ValueError("shareable reports need a three-letter currency code")
+    return dict(config, source="cost config")
+
+
 def _money(amount: float, currency: str) -> str:
     return (f"${amount:.2f}" if currency == "USD"
             else f"{amount:.2f} {currency}")
@@ -605,7 +616,8 @@ def run_autopsy(
     cost_config: Optional[dict] = None,
     min_gap_sec: float = 2.0,
     trace: Optional[dict] = None,
-    embed_audio: bool = True,
+    embed_audio: bool = False,
+    hide_source: bool = False,
     stack: Optional[str] = None,
     caller_channel: int = 0,
     agent_channel: Optional[int] = None,
@@ -629,8 +641,9 @@ def run_autopsy(
     incident, and a trace row in the report. Without it the output is
     unchanged.
 
-    ``embed_audio`` puts one short clip per problem into the report (capped
-    at 2 MB in all); ``stack`` names the voice platform so the suggested
+    ``embed_audio`` (default False) puts one short clip per problem into the
+    report (capped at 2 MB in all), which makes the file contain audio: only
+    the local listening view and ``--include-audio`` turn it on; ``stack`` names the voice platform so the suggested
     setting is that platform's own.
 
     ``platforms`` (vapi, retell, livekit, pipecat) adds a ``fix`` list to
@@ -781,11 +794,8 @@ def run_autopsy(
         "kind": "autopsy",
         "schema_version": "1",
         "id": apx,
-        "source": os.path.basename(path),
-        # The absolute source path, so `hotato pin apx-...#N` can resolve the
-        # recording from the persisted envelope alone and re-check its bytes
-        # against the content-derived id. Machine-local by construction, like
-        # every path in a result envelope (analyze's folder_path precedent).
+        "source": apx if hide_source else os.path.basename(path),
+        # For local use only. Persisted separately so pin can re-check the bytes.
         "source_path": os.path.abspath(path),
         "duration_sec": duration,
         "channels": channels,
@@ -831,18 +841,45 @@ def envelope_dict(result: dict) -> dict:
     """The persisted autopsy envelope (``hotato-output/autopsy-<id>.json``):
     the measured result minus the cost-rendering layer. est. cost figures
     exist only on surfaces rendered under ``--cost-config``; the stored
-    envelope is the measured facts -- source path, incidents with onset /
+    envelope is the measured facts -- incidents with onset /
     kind / scan_kind -- so its bytes are the same whatever flags rendered
     the run: content-addressed and deterministic, the offline store a later
     ``hotato pin <id>`` resolves without re-running the analysis."""
     env = {k: v for k, v in result.items()
-           if k not in ("cost", "fix_context")}
+           if k not in ("cost", "fix_context", "source", "source_path", "report_path", "envelope_path")}
+    if "trace" in env:
+        env["trace"] = {"span_count": result["trace"]["span_count"]}
     env["incidents"] = [
         {k: v for k, v in inc.items()
-         if k not in ("est_cost", "fix", "eligible_actions")}
+         if k not in ("est_cost", "fix", "eligible_actions", "trace_evidence")}
         for inc in result["incidents"]
     ]
     return env
+
+
+def persist_envelope(result: dict, write_json) -> None:
+    path = result["envelope_path"]
+    local = os.path.join(os.path.dirname(path), "local")
+    os.makedirs(local, mode=0o700, exist_ok=True)
+    write_json(os.path.join(local, os.path.basename(path)), {"source_path": result["source_path"]})
+    write_json(path, envelope_dict(result))
+
+
+def local_source(doc: dict, env_path: str) -> Optional[str]:
+    """Read a legacy inline locator or the adjacent local-only pin sidecar."""
+    import json
+
+    if doc.get("source_path"):
+        return doc["source_path"]
+    path = os.path.join(os.path.dirname(env_path), "local", os.path.basename(env_path))
+    try:
+        with _open_regular(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("source_path"), str):
+        return data["source_path"]
+    return None
 
 
 # --- CLI text ----------------------------------------------------------------

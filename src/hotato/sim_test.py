@@ -909,7 +909,7 @@ def exit_code(result: Dict[str, Any], min_pass_rate: float = 1.0) -> int:
 
 def render_text(result: Dict[str, Any]) -> str:
     s = result["summary"]
-    lines = [f"hotato test run: {s['cases']} case(s) against "
+    lines = [f"Conversation test: {s['cases']} case(s) against "
              f"{result['agent']['stack']}:{result['agent']['id']}  "
              f"(judge {result['judge']['provider']}/{result['judge']['model']})"]
     for c in result["cases"]:

@@ -237,7 +237,7 @@ def test_audio_cap_embeds_worst_first_and_counts_the_rest():
 
 def test_report_embeds_decodable_audio_and_no_audio_flag(faulty, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    result, html = A.run_autopsy(faulty)
+    result, html = A.run_autopsy(faulty, embed_audio=True)
     clips = re.findall(r'src="data:audio/wav;base64,([A-Za-z0-9+/=]+)"', html)
     assert clips
     total = sum(len(c) for c in clips)
@@ -294,7 +294,7 @@ def _demo_wav():
 
 def test_demo_report_has_one_player_per_problem_and_no_network(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    result, html = A.run_autopsy(_demo_wav())
+    result, html = A.run_autopsy(_demo_wav(), embed_audio=True)
     n_problems = len(re.findall(r'<section class="card pcard', html))
     assert n_problems >= 1
     assert html.count("<audio ") == n_problems

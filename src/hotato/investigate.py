@@ -137,7 +137,7 @@ def load_state(path: str) -> Optional[dict]:
     except (OSError, ValueError) as exc:
         raise ValueError(
             f"investigate state {path!r} is not readable JSON ({exc}). Fix "
-            "or delete it and re-run hotato check --rank."
+            "or delete it and re-run hotato check CALL.wav --rank."
         ) from exc
     if not isinstance(obj, dict) or obj.get("schema") != STATE_SCHEMA_ID:
         raise ValueError(
@@ -298,18 +298,16 @@ def _capture_config_snapshot(
 
     if stack_l not in _inspect.INSPECT_STACKS:
         return _note_only(
-            f"no live config reader for {stack_l!r}; record the settings by hand."
+            f"no live config reader for {stack_l!r}; attach the configuration by hand."
         )
     if stack_l in ("livekit", "pipecat"):
         return _note_only(
             f"{stack_l} turn-taking config lives in a local agent file, not a "
-            f"call pull; run `hotato check --fix-plan result.json --stack {stack_l} --config "
-            "agent.py` to review local settings."
+            "call pull; use --config <file.py> for static inspection."
         )
     if not agent_id:
         return _note_only(
-            "no assistant/agent id given (--agent-id), so the config reader"
-            " could not fetch the live config; pass "
+            "no assistant/agent id given (--agent-id); pass "
             "--agent-id to auto-capture the baseline."
         )
     try:
@@ -321,7 +319,7 @@ def _capture_config_snapshot(
                 stack="retell", agent_id=agent_id, api_key=api_key)
     except Exception as exc:  # best-effort: never fail investigate on inspect
         return _note_only(
-            f"the {stack_l} config reader could not run ({exc}); the "
+            f"{stack_l} configuration read could not run ({exc}); the "
             "config baseline was not captured."
         )
     prov = result.get("fetched_at_provenance") or {}
@@ -339,7 +337,7 @@ def _capture_config_snapshot(
         "captured": True,
         "inspect_method": method,
         "note": (
-            "captured live at ranking time "
+            "captured live during the configuration read "
             "(read-only GET); a later config drift can be diffed against this "
             "baseline."
         ),

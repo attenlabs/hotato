@@ -147,8 +147,7 @@ class ConsoleStore:
                 + repr(observed)
                 + " does not match "
                 + repr(SCHEMA_VERSION)
-                + "; the sidecar is derived data -- regenerate it with "
-                "hotato serve --production-db DB --rebuild-scores"
+                + "; the sidecar is derived data -- regenerate it from the production database"
             )
 
     def _begin(self) -> None:
