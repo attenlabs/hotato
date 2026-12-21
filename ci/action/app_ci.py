@@ -352,7 +352,8 @@ def report() -> int:
             oc, detail = outcome(which, results.get(c["id"]))
             rows.append({"id": c["id"], "name": c.get("name"), "set": which, "outcome": oc,
                          "expect": c.get("expect"), "detail": detail})
-    metrics = measure([os.path.join(out, DIRS[EXPECTED])])
+    # Project limits cover every pinned recording, not just the regression set.
+    metrics = measure([os.path.join(out, d) for d in DIRS.values()])
     gates = gates_for(man, metrics)
     red = [r for r in rows if r["outcome"] in ("fail", "error") and r["set"] == EXPECTED]
     broken = [g for g in gates if not g["passed"]]

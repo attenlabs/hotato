@@ -1,5 +1,6 @@
 """Tests for the GitHub Action's app client without a running app."""
 
+import json
 import os
 from unittest.mock import patch
 from urllib.parse import unquote
@@ -35,3 +36,30 @@ def test_app_error_stays_on_one_line(monkeypatch, capsys):
         assert app_ci.main(["fetch"]) == 2
     line, = capsys.readouterr().out.splitlines()
     assert unquote(line) == f"::error title=hotato app::{value}"
+
+
+def test_report_measures_both_sets_for_project_limits(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOTATO_APP_OUT", str(tmp_path))
+    monkeypatch.delenv("HOTATO_APP_MAX_REPLY_P95_S", raising=False)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    contracts = [{"id": "a", "set": app_ci.EXPECTED}, {"id": "b", "set": app_ci.KNOWN}]
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "contracts": contracts, "gates": {"max_reply_p95_s": 1}}))
+    for c in contracts:
+        audio = tmp_path / app_ci.DIRS[c["set"]] / (c["id"] + ".hotato") / "audio"
+        audio.mkdir(parents=True)
+        (audio / "call.wav").touch()
+
+    def metrics(path):
+        return {"replies": [2 if "b.hotato" in path else 0.5], "talk_over_s": 0, "seconds": 10}
+
+    results = {"a": {"passed": True}, "b": {"passed": False}}
+    with patch.object(app_ci, "_base", return_value=("https://example.org", "p", "t")), \
+            patch.object(app_ci, "_verify", return_value=results), \
+            patch.object(app_ci, "gate_metrics", metrics), \
+            patch.object(app_ci, "_call", return_value=(201, b'{"url": "/run"}')):
+        assert app_ci.main(["report"]) == 1
+    log = capsys.readouterr().out
+    assert "measured over 2 recording(s)" in log
+    assert "0 pinned moment(s) red, 1 gate(s) breached" in log
