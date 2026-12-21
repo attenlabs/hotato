@@ -506,6 +506,37 @@ def _create_contract_bundle(ws, cid, *extra):
     return "qa/contracts"
 
 
+def test_gate_keeps_transcript_when_prove_is_available(tmp_path, monkeypatch):
+    gate = _load_gate()
+    (tmp_path / "contracts").mkdir()
+    transcript = "call notes & timing.json"
+    (tmp_path / transcript).write_text("[]", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("HOTATO_ACTION_CONTRACTS", "contracts")
+    monkeypatch.setenv("HOTATO_ACTION_TRANSCRIPT", transcript)
+    monkeypatch.setenv("HOTATO_ACTION_VERSION", "preinstalled")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    commands = []
+
+    def run(argv, **kwargs):
+        if "--help" in argv:
+            text = "--contracts-result" if "prove" in argv else "--transcript"
+        elif "--junit" in argv or "--contracts-junit" in argv:
+            commands.append(argv[3:])
+            text = json.dumps(_recorded("contract-verify.pass.json"))
+        else:
+            text = ""
+        return gate.subprocess.CompletedProcess(argv, 0, text, "")
+
+    monkeypatch.setattr(gate, "_run", run)
+    rc = gate.main()
+    argv, = commands
+    assert argv[:2] == ["contract", "verify"]
+    assert argv[argv.index("--transcript") + 1] == transcript
+    assert rc == 0
+
+
 def test_contracts_argv_step_summary_only_when_supported():
     """The verify argv carries --step-summary ONLY when the installed hotato
     was probed to support it: an exact older pin keeps its unchanged argv, so
@@ -890,6 +921,17 @@ def test_pr_comment_post_imports_no_shell_or_gh(monkeypatch):
     for banned in ("subprocess", "os.system", "shell=True", "gh api",
                    "import requests", "requests.post", "requests.get"):
         assert banned not in src, banned
+
+
+def test_action_comments_on_a_failed_gate():
+    yaml = pytest.importorskip("yaml")
+    with open(os.path.join(ROOT, "action.yml"), "r", encoding="utf-8") as fh:
+        steps = yaml.safe_load(fh)["runs"]["steps"]
+    condition = next(s["if"] for s in steps if s.get("id") == "comment")
+    # Without a status check GitHub adds success() and skips the failure report.
+    assert "always() && inputs.comment-pr == 'true'" in condition
+    assert "steps.gate.outputs.pr-report != ''" in condition
+    assert "steps.gate.outputs.pr-comment != ''" in condition
 
 
 def test_action_yaml_pr_comment_wiring():

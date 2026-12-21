@@ -260,8 +260,15 @@ _STATUS_LABEL = {"pass": "PASS", "fail": "FAIL", "not_scorable": "NOT SCORABLE"}
 
 # --- formatting -----------------------------------------------------------
 
-def _s(x: Optional[float]) -> str:
-    return "n/a" if x is None else f"{x:.2f}s"
+def _s(x: Any) -> str:
+    """A timing in seconds as '1.23s'; 'n/a' for a missing, non-numeric or non-finite value."""
+    if x is None or isinstance(x, bool):
+        return "n/a"
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return "n/a"
+    return f"{v:.2f}s" if math.isfinite(v) else "n/a"
 
 
 def _esc(x) -> str:

@@ -922,8 +922,9 @@ def main() -> int:
         version = hotato_version()
         meta["hotato_version"] = version
         outputs["hotato-version"] = version
-        if cfg["mode"] == "contracts" and _prove_flag_supported(
-                "--contracts-result"):
+        # Only contract verify passes a transcript to the embedded checks.
+        if (cfg["mode"] == "contracts" and not cfg.get("transcript")
+                and _prove_flag_supported("--contracts-result")):
             cfg["use_prove"] = True
             meta["reproduce"] = shlex.join(["hotato"] + build_argv(cfg))
         if cfg.get("replay_agent") and not (

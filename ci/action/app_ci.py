@@ -65,6 +65,13 @@ def _summary(text: str) -> None:
             fh.write(text + "\n")
 
 
+def _annotation(level: str, title: str, message: str) -> None:
+    """Print one GitHub workflow command. Only properties need escaped colons and commas."""
+    escapes = str.maketrans({"%": "%25", "\r": "%0D", "\n": "%0A"})
+    title = title.translate(escapes).replace(":", "%3A").replace(",", "%2C")
+    print(f"::{level} title={title}::{message.translate(escapes)}")
+
+
 def _base() -> Tuple[str, str, str]:
     url, pid, token = _env("URL").rstrip("/"), _env("PROJECT"), os.environ.get("HOTATO_APP_TOKEN", "")
     p = urllib.parse.urlsplit(url)
@@ -169,6 +176,7 @@ def fetch() -> int:
 
 def _hotato(argv: List[str]) -> subprocess.CompletedProcess:
     env = dict(os.environ)
+    env.pop("HOTATO_APP_TOKEN", None)
     if _env("INSTALL", "action") == "action" and os.environ.get("HOTATO_ACTION_PATH"):
         src = os.path.join(os.environ["HOTATO_ACTION_PATH"], "src")
         env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -344,7 +352,8 @@ def report() -> int:
             oc, detail = outcome(which, results.get(c["id"]))
             rows.append({"id": c["id"], "name": c.get("name"), "set": which, "outcome": oc,
                          "expect": c.get("expect"), "detail": detail})
-    metrics = measure([os.path.join(out, DIRS[EXPECTED])])
+    # Project limits cover every pinned recording, not just the regression set.
+    metrics = measure([os.path.join(out, d) for d in DIRS.values()])
     gates = gates_for(man, metrics)
     red = [r for r in rows if r["outcome"] in ("fail", "error") and r["set"] == EXPECTED]
     broken = [g for g in gates if not g["passed"]]
@@ -362,9 +371,9 @@ def report() -> int:
         if status == 201:
             posted = url + json.loads(data).get("url", "")
         else:
-            print(f"::warning title=hotato run not recorded::the app answered HTTP {status}")
+            _annotation("warning", "hotato run not recorded", f"the app answered HTTP {status}")
     except AppError as exc:
-        print(f"::warning title=hotato run not recorded::{exc}")
+        _annotation("warning", "hotato run not recorded", str(exc))
     _outputs({"verdict": verdict, "run-url": posted})
     lines = [f"### hotato test set: {verdict}", "",
              "| Contract | Set | Result |", "|---|---|---|"]
@@ -379,9 +388,9 @@ def report() -> int:
         lines += ["", f"Run recorded in the project: {posted}"]
     _summary("\n".join(lines))
     for r in red:
-        print(f"::error title=Pinned moment turned red::{r['id']}: {r['detail']}")
+        _annotation("error", "Pinned moment turned red", f"{r['id']}: {r['detail']}")
     for g in broken:
-        print(f"::error title=Gate failed::{g['name']} {g['limit_text']}: {g['detail']}")
+        _annotation("error", "Gate failed", f"{g['name']} {g['limit_text']}: {g['detail']}")
     print(f"hotato app: {verdict} ({len(red)} pinned moment(s) red, {len(broken)} gate(s) breached, "
           f"{sum(1 for r in rows if r['outcome'] == 'known-failing')} known failure(s) unchanged)")
     return 1 if verdict == "fail" else 0
@@ -396,11 +405,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             return report()
         raise AppError("usage: app_ci.py fetch|report")
     except AppError as exc:
-        print(f"::error title=hotato app::{exc}")
+        _annotation("error", "hotato app", str(exc))
         _summary(f"### hotato test set: could not run\n\n{exc}")
         return 2
     except (zipfile.BadZipFile, subprocess.TimeoutExpired, OSError, ValueError) as exc:
-        print(f"::error title=hotato app::{type(exc).__name__}: {str(exc)[:200]}")
+        _annotation("error", "hotato app", f"{type(exc).__name__}: {str(exc)[:200]}")
         return 2
 
 

@@ -23,8 +23,9 @@
 #     output folder; `replay-agent` becomes `--replay-agent`), says in its
 #     first line whether the agent was tested or only the frozen clip was
 #     re-scored, and prints one `::error file=<bundle>/contract.json,line=1`
-#     annotation per failing contract so it shows on the pull request. An
-#     exact older hotato pin without prove's outputs runs `contract verify`.
+#     annotation per failing contract so it shows on the pull request. A
+#     run with a transcript or an older pin without prove's outputs uses
+#     `contract verify` instead.
 #   - a contracts run also appends hotato's own tight verify Markdown
 #     (verdict line, pass/fail counts, top failing contracts with measured
 #     timing; `hotato contract verify --step-summary`) to the job summary,
@@ -278,7 +279,7 @@ runs:
     # the job summary; the poster exits 0 on every path, so it can never
     # change the gate exit code the step above already established.
     - id: comment
-      if: ${{ inputs.comment-pr == 'true' && (steps.gate.outputs.pr-report != '' || steps.gate.outputs.pr-comment != '') }}
+      if: ${{ always() && inputs.comment-pr == 'true' && (steps.gate.outputs.pr-report != '' || steps.gate.outputs.pr-comment != '') }}
       shell: bash
       env:
         HOTATO_PR_COMMENT_FILE: ${{ steps.gate.outputs.pr-report || steps.gate.outputs.pr-comment }}

@@ -8,6 +8,10 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- The GitHub Action no longer passes `HOTATO_APP_TOKEN` to the `hotato` replay it runs, and it escapes the values in its `::error` and `::warning` lines, so a message with a newline, `%`, `:` or `,` prints as one intact annotation.
+- `hotato report` shows `n/a` for a timing that is not a number instead of stopping with an error.
+- The GitHub Action fails a run that breaches a project limit (it used to report a pass), keeps the transcript by running `contract verify` when one is given, and still posts its pull request comment after a failed gate, so a stale passing comment is replaced.
+- The package lists Python 3.14, which the full test lane already covers.
 - `hotato connect --setup cartesia` prints a recording scaffold for Cartesia: every agent call is already saved with a recording (unless zero data retention is on), hotato reads it as mono (scored only behind `--allow-mono`), and the `hotato scan --from cartesia --allow-mono` command (#298, thanks @kanalia7355).
 - `hotato connect --help` names every `--setup` stack, read from the same list the command accepts (#297, thanks @haseemajaz).
 - JSON: `check --rank` keeps the original rank and ref in `next[]`, but `command` is now nullable. A refused row has `command: null`, `not_pinnable` and empty `eligible_actions`. `candidates[]` in rank state, analyze and demo reports and `scan.unlisted[]` also carry `eligible_actions`. Overlaps can carry `echo_covered` or `verdict_eligible`; folder calls list `pin_refs`. Analyze config records channel indices. Single-recording CLI scans add `folder_path` (the local absolute directory). Monitor and cloud incidents can carry `verdict_eligible` and `two_channel`.
