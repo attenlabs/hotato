@@ -76,3 +76,19 @@ def test_top_level_help_states_no_accuracy(capsys):
         cli._dispatch(["--help"])
     out = capsys.readouterr().out.lower()
     assert "no accuracy" in out
+
+
+def test_compact_and_full_help_do_not_leak(capsys):
+    for flag in ('--help', '--help-all', '-h'):
+        with pytest.raises(SystemExit) as exc:
+            cli.main([flag])
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        if flag == '--help-all':
+            for name in ('check', 'simulate', 'contract', 'describe', 'connect', 'monitor', 'release'):
+                assert f'    {name} ' in out
+        else:
+            assert out.rstrip().endswith('All commands: hotato --help-all')
+            block = out.split('  <command>\n')[1].split('\n\n')[0]
+            assert [line.split()[0] for line in block.splitlines()] == [
+                'check', 'scan', 'pin', 'prove', 'init']

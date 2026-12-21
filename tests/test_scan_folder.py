@@ -168,7 +168,7 @@ def test_folder_health_share_arithmetic_and_refused_visibility(
     assert "broken.wav" in out
     assert "not a readable PCM WAV" in out
     # per-category breakdown with worst measured magnitudes
-    assert "BARGE-IN" in out and "TALK-OVER" in out and "DEAD AIR" in out
+    assert "Caller cut in while the agent was talking" in out and "Started before the caller finished" in out and "DEAD AIR" in out
     assert re.search(r"worst \d+\.\d\ds (overlap|gap)", out)
     # the artifacts landed where the output says
     m = re.search(r"report:\s+(\S+\.html)", out)
@@ -379,3 +379,15 @@ def test_scan_id_is_content_derived(tmp_path):
     result3, _ = scanfolder_mod.run_scan_folder(str(calls))
     assert result3["id"] != result1["id"]
     assert result3["dir_key"] == result1["dir_key"]
+
+
+def test_scan_labels_an_observed_stop_without_changing_json(tmp_path):
+    from tests.test_contract_replay import _write_stereo
+
+    path = _write_stereo(tmp_path / 'call.wav', [(2, 4)], [(0.3, 3)])
+    result = scan_mod.scan_recording(path)
+    assert result['candidates'][0]['kind'] == 'overlap_while_agent_talking'
+    assert 'Stopped after the caller cut in' in scan_mod.render_text(result)
+    folder, _ = scanfolder_mod.run_scan_folder(str(tmp_path))
+    assert folder['categories'][0]['kind'] == 'BARGE-IN'
+    assert 'Caller cut in while the agent was talking' in scanfolder_mod.render_text(folder, [])

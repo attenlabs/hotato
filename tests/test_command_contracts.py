@@ -29,7 +29,10 @@ def _help(argv, capsys):
 
 
 def test_top_level_help_lists_core_first_then_the_rest_alphabetically(capsys):
-    out = _help([], capsys)
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--help-all"])
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
     listed = re.findall(r"^    ([a-z][a-z-]*)\s{2,}\S", out, re.M)
     assert tuple(listed[:5]) == CORE
     rest = listed[5:]

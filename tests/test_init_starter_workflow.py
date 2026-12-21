@@ -40,3 +40,8 @@ def test_guides_do_not_call_the_stored_clip_run_a_proof(tmp_path):
     guide = (tmp_path / "HOTATO.md").read_text(encoding="utf-8")
     assert "re-scores the stored" in guide and "--replay-agent" in guide
     assert "prove it:" not in guide
+
+
+def test_replay_replaces_failed_frozen_gate(tmp_path):
+    text = _workflow(tmp_path)
+    assert 'replace' in text.lower() and '--step-summary' in text

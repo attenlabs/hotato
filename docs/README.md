@@ -9,7 +9,7 @@ Your voice agent talks over people. hotato has the timestamps. It finds where on
 | No recording yet | Run `hotato check --demo` and [follow the five steps](GETTING-STARTED.md). |
 | One recorded call | Run `hotato check ./call.wav` to [find the moments](AUTOPSY.md). Check [which track is the caller](CHANNELS.md). |
 | A platform account | [Connect your platform](CONNECT.md), then pull calls, for example `hotato scan --from vapi`. |
-| A missed interruption | [Pin it as a CI test](BAD-CALL-TO-CI.md) and [choose a setting to change](FIX.md). |
+| A missed interruption | [Pin it as a CI test](BAD-CALL-TO-CI.md) and [choose a setting to check](FIX.md). |
 | A red build after a fix | The default check re-scores the old clip. [Replay the caller](REPLAY.md) or [capture a new recording](RECAPTURE.md) to test the change. |
 | Tests from a hosted platform | [Migrate](MIGRATE.md) or [import tests](IMPORT.md) from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura. |
 

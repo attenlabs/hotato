@@ -350,7 +350,9 @@ def _with_measure_note(text: str, result: dict) -> str:
     return "\n".join(lines[:at] + note + lines[at:])
 
 
-def _plain_kind(kind: str) -> str:
+def _plain_kind(kind: str, measurement: dict) -> str:
+    if kind == "BARGE-IN" and measurement.get("did_yield"):
+        return "Stopped after the caller cut in (barge-in)"
     return {"BARGE-IN": "Did not stop when interrupted (barge-in)",
             "TALK-OVER": "Started before the caller finished (talk-over)"
             }.get(kind, kind)
@@ -368,7 +370,7 @@ def render_text(result: dict) -> str:
 
     pin = result["pin"]
     lines = [
-        f"hotato pin: {pin['ref']} -> {_plain_kind(pin['incident_kind'])} at "
+        f"hotato pin: {pin['ref']} -> {_plain_kind(pin['incident_kind'], result['contract']['measurement'])} at "
         f"t={pin['t_sec']:.2f}s in {pin['source']}",
         f"  expect: {pin['expect']} "
         + ("(your --expect)" if pin["expect_source"] == "--expect"
@@ -381,13 +383,12 @@ def render_text(result: dict) -> str:
         _with_measure_note(_strip_next(_contract.render_create_text(result)),
                            result),
         "",
-        "This stays red until you replay: hotato prove --contracts "
+        "To test your agent, replay: hotato prove --contracts "
         f"{shlex.quote(os.path.dirname(result['dir'].rstrip('/')) or '.')} "
         "--replay-agent 'cmd:<your agent>'",
         "(plain `hotato prove --contracts ...` only re-scores this stored "
         "clip; it does not run your agent)",
-        "try it with the bundled stand-in agent (it yields, so the contract "
-        "passes):",
+        "try it with the bundled stand-in agent (it yields):",
         f"  {result['prove_replay']}",
         "for your own agent, replace the cmd: part with the command that "
         "runs it (docs/REPLAY.md).",
@@ -403,5 +404,5 @@ def render_brief(result: dict) -> str:
     if not m["scorable"]:
         state = "not scorable"
     else:
-        state = "passes now" if m["passed"] else "fails now"
+        state = "clip within limits" if m["passed"] else "fails now"
     return f"pinned: {result['dir']}  (expect {expect}, {state})"

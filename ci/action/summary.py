@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 
-def _evidence_sentence(doc: Any) -> Optional[str]:
+def _load_evidence():
     """``Evidence: ...`` from hotato's one evidence_mode rule (src/hotato/
     evidence_mode.py, loaded by path from this checkout; stdlib only)."""
     here = os.path.dirname(os.path.abspath(__file__))
@@ -31,10 +31,12 @@ def _evidence_sentence(doc: Any) -> Optional[str]:
         spec = importlib.util.spec_from_file_location("_hotato_evidence_mode", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        return mod.sentence(mod.of(doc))
+        return mod
     except Exception:  # noqa: BLE001 - presentation only, never fail the summary
         return None
 
+
+_em = _load_evidence()
 
 LANES = ("Outcome", "Policy", "Conversation", "Speech", "Reliability")
 # The lane a pinned turn-taking contract itself is scored in (contract-verify).
@@ -400,7 +402,8 @@ def _contract_lanes(doc: Dict[str, Any]) -> List[str]:
     elif tt_status == "INCONCLUSIVE":
         tt_detail = f"{tt['inconclusive']} contracts not scorable or refused"
     elif tt_status == "PASS":
-        tt_detail = f"{tt['pass']} contracts pass"
+        tt_status = _em.success(_em.of(doc)) if _em else "CHECKED"
+        tt_detail = f"{tt['pass']} contracts within limits"
     else:
         tt_detail = ""
     lines = [_lane_line(TURN_TAKING, tt_status, tt_detail)]
@@ -439,7 +442,7 @@ def _contract_checks(doc: Dict[str, Any]) -> List[str]:
                       f" {r.get('verdict_ineligible_reason') or ''}")
             )
         else:
-            mark = "PASS" if r.get("passed") else "FAIL"
+            mark = (_em.success(_em.of(doc)) if _em else "CHECKED") if r.get("passed") else "FAIL"
             m = r.get("measurement") or {}
             out.append(
                 _clip(
@@ -456,7 +459,7 @@ def _contract_status(doc: Dict[str, Any], exit_code: int) -> str:
     if exit_code == 0:
         results = doc.get("results") or []
         not_scorable = any(not r.get("scorable", True) for r in results)
-        return "inconclusive" if not_scorable else "pass"
+        return "inconclusive" if not_scorable or not results else "pass"
     if exit_code == 1:
         return "fail"
     return "error"
@@ -589,8 +592,14 @@ def render(
         headline = headline_fn(doc) if status in ("fail", "inconclusive", "error") else None
 
     shown_exit = exit_code if exit_code is not None else meta.get("fallback_exit", 2)
-    md: List[str] = [f"## hotato conversation QA: {status.upper()}", ""]
-    evidence = _evidence_sentence(doc)
+    mode = _em.of(doc) if _em else None
+    title = _em.success(mode) if status == "pass" and mode else status.upper()
+    evidence = _em.sentence(mode) if _em else None
+    if not _em and isinstance(doc, dict) and doc.get("kind") == "contract-verify":
+        if status == "pass":
+            title = "CHECKED"
+        evidence = "Evidence mode unavailable; do not infer that the agent ran."
+    md: List[str] = [f"## hotato conversation QA: {title}", ""]
     if evidence:
         md.extend([evidence, ""])
     md.extend(header)

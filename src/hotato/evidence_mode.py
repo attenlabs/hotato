@@ -24,30 +24,40 @@ NONE = "none"
 LINE = {
     REPLAY: "pinned caller replayed against the agent",
     FROZEN: "stored clip re-scored; agent not run",
-    NONE: "no contracts pinned; nothing was checked",
+    NONE: "no usable evidence; nothing checked in this lane",
 }
 
 
 def of(doc: Any) -> Optional[str]:
     if not isinstance(doc, dict):
         return None
+    if doc.get("kind") != "contract-verify" and doc.get("schema_version") != "hotato.proof.v1":
+        return None
     explicit = doc.get("evidence_mode")
-    if explicit in (REPLAY, FROZEN, NONE):
-        return explicit
     if doc.get("schema_version") == "hotato.proof.v1":
         lane = next((ln for ln in doc.get("lanes") or []
                      if isinstance(ln, dict) and ln.get("lane") == "contracts"), None)
         if lane is None:
             return None
         counts = lane.get("counts") or {}
-        if not int(counts.get("contracts") or 0):
+        if lane.get("mode") == NONE or not counts.get("contracts"):
             return NONE
         return REPLAY if lane.get("mode") == "replay" else FROZEN
     if doc.get("kind") == "contract-verify":
-        if not int(doc.get("count") or len(doc.get("results") or [])):
+        results = doc.get("results")
+        if not (results if results is not None else doc.get("count")):
             return NONE
+        if results and all((r.get("replay") or {}).get("error") for r in results):
+            return NONE
+        if explicit in (REPLAY, FROZEN, NONE):
+            return explicit
         return REPLAY if doc.get("lane") == "replay" else FROZEN
     return None
+
+
+def success(mode: Optional[str]) -> str:
+    """Human label only; preserve exit codes and machine verdicts."""
+    return {FROZEN: "RE-SCORED", NONE: "NOT CHECKED"}.get(mode, "PASS")
 
 
 def sentence(mode: Optional[str]) -> Optional[str]:

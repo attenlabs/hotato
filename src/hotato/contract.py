@@ -177,14 +177,17 @@ _STORED_EVIDENCE_CAVEAT = (
 # opposite claim: the pinned caller audio was replayed against the agent
 # under test and the NEW recording was scored. See docs/REPLAY.md.
 _REPLAY_CAVEAT = (
-    "This result replayed each contract's pinned caller audio against the "
+    "This result replayed pinned caller audio against the "
     "agent under test and scored the new recording."
 )
 
 
 def lane_caveat(v: dict) -> str:
     """The one-line claim every verify render carries, by lane."""
-    return _REPLAY_CAVEAT if v.get("lane") == "replay" else _STORED_EVIDENCE_CAVEAT
+    mode = _evidence_mode.of(v)
+    if mode == _evidence_mode.NONE:
+        return _evidence_mode.sentence(mode)
+    return _REPLAY_CAVEAT if mode == _evidence_mode.REPLAY else _STORED_EVIDENCE_CAVEAT
 
 
 def _now_iso() -> str:
@@ -550,10 +553,10 @@ def _github_action_yaml(contracts_dir: str = "contracts") -> str:
         "      - uses: actions/setup-python@v5\n"
         "        with:\n"
         "          python-version: \"3.12\"\n"
-        "      - name: verify hotato contracts\n"
+        "      - name: Re-score stored clips (agent not run)\n"
         "        run: >-\n"
         f"          uvx hotato contract verify {contracts_dir}/\n"
-        "          --junit contracts-junit.xml --format json > contracts-verify.json\n"
+        "          --step-summary \"$GITHUB_STEP_SUMMARY\" --junit contracts-junit.xml --format json > contracts-verify.json\n"
         "      - name: publish JUnit\n"
         "        if: always()\n"
         "        uses: actions/upload-artifact@v4\n"
@@ -1201,7 +1204,8 @@ def _finish_bundle(tmp_dir, contract, *, want_yield, expect, stack, category,
         "not_scorable_reason": contract["measurement"].get("not_scorable_reason"),
     }
     _write_text(os.path.join(tmp_dir, _REL["ci"]["junit"]),
-               render_verify_junit({"results": [result]}, suite_name="hotato contract create"))
+               render_verify_junit({"kind": "contract-verify", "results": [result]},
+                                   suite_name="hotato contract create (stored clip, agent not run)"))
 
     os.makedirs(os.path.join(tmp_dir, _REL["traces_dir"]), exist_ok=True)
     _write_text(
@@ -1247,7 +1251,7 @@ def render_create_text(result: dict) -> str:
                 "but does not locally verify; treat this label as unproven)"
             )
     if m["scorable"]:
-        lines.append(f"  passed:   {m['passed']}")
+        lines.append(f"  stored clip within limits: {m['passed']}")
         lines.append(
             f"  measured: did_yield={m['did_yield']} "
             f"seconds_to_yield={_report._s(m['seconds_to_yield'])} "
@@ -1777,14 +1781,11 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         r for r in results
         if r.get("assertions") is not None and r["assertions"].get("exit_code") != 0
     ]
-    return {
+    doc = {
         "tool": "hotato",
         "kind": "contract-verify",
         "schema_version": "1",
         "offline": not (replay and replay["target"].get("allow_remote")),
-        # Replay-lane keys only: the default frozen-lane JSON stays
-        # byte-identical to earlier releases (records are content-addressed
-        # over it).
         **({"lane": "replay", "replay": {
             "target": replay["target"]["display"],
             "target_kind": replay["target"]["kind"],
@@ -1796,10 +1797,6 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         }} if replay is not None else {}),
         "dir": path,
         "count": len(results),
-        # One field every renderer reads (hotato.evidence_mode): replay,
-        # frozen (stored clip re-scored) or none (no contracts).
-        "evidence_mode": ("none" if not results
-                          else "replay" if replay is not None else "frozen"),
         "results": results,
         "summary": {"passed": len(results) - len(failed), "failed": len(failed)},
         "tampered": len(tampered),
@@ -1811,6 +1808,8 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
         # assertions_failed) -- never merged into one score.
         "exit_code": max([int(bool(failed))] + [r["assertions"]["exit_code"] for r in assertions_failed]),
     }
+    doc["evidence_mode"] = _evidence_mode.of(doc)
+    return doc
 
 
 _VERIFY_MARK = {0: "PASS", 1: "FAIL", 2: "REFUSED"}
@@ -1867,6 +1866,9 @@ def render_verify_text(v: dict) -> str:
         f"hotato contract verify: {v['dir']} ({v['count']} contract"
         f"{'' if v['count'] == 1 else 's'})",
     ]
+    mode = _evidence_mode.of(v)
+    if mode == _evidence_mode.NONE and not v["results"]:
+        return lines[0] + "\n  " + lane_caveat(v)
     for r in v["results"]:
         auth = r.get("authenticity", "unattested")
         if not r["scorable"]:
@@ -1883,7 +1885,7 @@ def render_verify_text(v: dict) -> str:
                 f"{r.get('verdict_ineligible_reason')} | integrity: {_INTEGRITY_LABEL.get(auth, auth)}"
             )
         else:
-            mark = "PASS" if r["passed"] else "FAIL"
+            mark = _evidence_mode.success(mode) if r["passed"] else "FAIL"
             m = r["measurement"]
             lines.append(
                 f"  [{mark}] {r['id']} (expect {r['expect']}): "
@@ -1903,7 +1905,8 @@ def render_verify_text(v: dict) -> str:
         if aline is not None:
             lines.append(aline)
     s = v["summary"]
-    lines.append(f"  {s['passed']}/{v['count']} contracts pass; exit_code={v['exit_code']}")
+    outcome = "pass" if mode == _evidence_mode.REPLAY else "within limits"
+    lines.append(f"  {s['passed']}/{v['count']} contracts {outcome}; exit_code={v['exit_code']}")
     if v.get("tampered"):
         lines.append(
             f"  {v['tampered']} contract(s) TAMPERED (canonical digest "
@@ -1919,12 +1922,7 @@ def render_verify_text(v: dict) -> str:
             f"  {v['assertions_failed']} contract(s) have a FAILING embedded "
             "assertion (separate from the timing verdict above)"
         )
-    # A red result is a REVIEW CHECKPOINT, not an error: a pinned bad call can
-    # only go green by fixing the agent and recapturing, exactly like a
-    # snapshot test. Every machine-parseable line above (the per-contract
-    # verdicts and the `N/M contracts pass; exit_code=` summary) is left
-    # byte-identical; this framing is added strictly after it.
-    if v.get("lane") == "replay":
+    if mode == _evidence_mode.REPLAY and v.get("replay"):
         rp = v.get("replay") or {}
         lines.append(
             f"  Replayed against {rp.get('target')} ({rp.get('pace')}, "
@@ -1934,31 +1932,13 @@ def render_verify_text(v: dict) -> str:
                          if (r.get("replay") or {}).get("recording"))
                or "none"))
         if v["exit_code"] != 0:
-            lines.append(
-                "  A replayed call did not pass: the agent under test still "
-                "fails the pinned moment (or the call could not be completed). "
-                "Fix the agent; this gate turns green when the replayed call "
-                "passes.")
-        lines.append(f"  {_REPLAY_CAVEAT}")
-        return "\n".join(lines)
-    if v["exit_code"] != 0:
+            lines.append("  Check the failures above. The timing check turns green when the replayed call passes.")
+    if mode == _evidence_mode.FROZEN and v["exit_code"] != 0:
         lines.append(
-            "  These contracts pin known failures. Each stays red until you "
-            "fix the agent and recapture the call, the same way a snapshot "
-            "test stays red until you update the snapshot."
-        )
-        lines.append(
-            "  This step re-measures stored evidence and never re-runs your "
-            "live agent, so a real regression cannot slip through as routine."
-        )
-        lines.append(
-            "  Path to green: fix the agent, then replay the pinned caller "
-            "against it with `hotato contract verify --replay --agent TARGET` "
-            "(docs/REPLAY.md), or recapture the call (docs/RECAPTURE.md) "
-            "and pin it again with `hotato pin`."
-        )
-    else:
-        lines.append(f"  {_STORED_EVIDENCE_CAVEAT}")
+            "  Check the failures above. To test the current agent, replay the pinned caller "
+            "with `hotato contract verify --replay --agent TARGET` (docs/REPLAY.md), "
+            "or recapture the call (docs/RECAPTURE.md) and pin it again with `hotato pin`.")
+    lines.append(f"  {lane_caveat(v)}")
     return "\n".join(lines)
 
 
@@ -1971,8 +1951,13 @@ def render_verify_step_summary(v: dict, *, top: int = 5) -> str:
     line, never blended into the pass count. Presentation over an
     already-decided verify; rendering this never changes the exit code."""
     s = v["summary"]
-    verdict = _VERIFY_MARK[v["exit_code"]]
+    mode = _evidence_mode.of(v)
+    verdict = _VERIFY_MARK[v["exit_code"]] if v["exit_code"] else _evidence_mode.success(mode)
     counts = f"{_md.count(s['passed'])}/{_md.count(v['count'])} contracts pass"
+    if mode == _evidence_mode.NONE:
+        counts = "no contracts checked"
+    elif mode == _evidence_mode.FROZEN:
+        counts = counts.removesuffix(" pass") + " within limits"
     if s["failed"]:
         counts += f", {_md.count(s['failed'])} failing"
     lines = [
@@ -2153,9 +2138,14 @@ def render_verify_pr_comment(v: dict) -> str:
     failing-embedded-assertion counts stay their own line, never blended into
     the pass count."""
     s = v["summary"]
-    verdict = _VERIFY_MARK[v["exit_code"]]
+    mode = _evidence_mode.of(v)
+    verdict = _VERIFY_MARK[v["exit_code"]] if v["exit_code"] else _evidence_mode.success(mode)
     plural = "" if v.get("count") == 1 else "s"
     counts = f"{_md.count(s['passed'])} of {_md.count(v['count'])} contract{plural} pass"
+    if mode == _evidence_mode.NONE:
+        counts = "no contracts checked"
+    elif mode == _evidence_mode.FROZEN:
+        counts = counts.removesuffix(" pass") + " within limits"
     lines = [
         _PR_COMMENT_MARKER,
         "### hotato: turn-taking regression guard",
@@ -2243,7 +2233,7 @@ def render_verify_junit(v: dict, *, suite_name: Optional[str] = None) -> str:
     if suite_name is None:
         suite_name = {
             _evidence_mode.FROZEN: "hotato contracts (stored clips, agent not run)",
-            _evidence_mode.NONE: "hotato contracts (none pinned, nothing checked)",
+            _evidence_mode.NONE: "hotato contracts (nothing checked)",
             _evidence_mode.REPLAY: "hotato contracts (replayed against the agent)",
         }.get(mode, "hotato contracts")
     props = ""
@@ -2291,6 +2281,8 @@ def render_verify_html(v: dict) -> str:
     helper and the shared palette so it reads as the same family as every
     other hotato report."""
     esc = _report._esc
+    mode = _evidence_mode.of(v)
+    success_color = _C["green"] if mode == _evidence_mode.REPLAY else _C["muted"]
     rows = []
     for r in v["results"]:
         if not r["scorable"]:
@@ -2301,8 +2293,8 @@ def render_verify_html(v: dict) -> str:
                                    r.get("verdict_ineligible_reason"))
         else:
             m = r["measurement"]
-            mark = "PASS" if r["passed"] else "FAIL"
-            color = _C["green"] if r["passed"] else _C["red"]
+            mark = _evidence_mode.success(mode) if r["passed"] else "FAIL"
+            color = success_color if r["passed"] else _C["red"]
             detail = (f"did_yield={m['did_yield']} "
                      f"seconds_to_yield={_report._s(m['seconds_to_yield'])} "
                      f"talk_over={_report._s(m['talk_over_sec'])}")
@@ -2330,8 +2322,11 @@ def render_verify_html(v: dict) -> str:
             f'<td style="color:{acolor2};font-weight:600">{esc(amark)}{checks}</td></tr>'
         )
     s = v["summary"]
-    verdict = "PASSED" if v["exit_code"] == 0 else "FAILED"
-    vcolor = _C["green"] if v["exit_code"] == 0 else _C["red"]
+    verdict = "PASSED" if mode == _evidence_mode.REPLAY else _evidence_mode.success(mode)
+    if v["exit_code"]:
+        verdict = "FAILED"
+    outcome = "pass" if mode == _evidence_mode.REPLAY else "within limits"
+    vcolor = success_color if v["exit_code"] == 0 else _C["red"]
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f"<title>hotato contract verify: {verdict}</title>"
@@ -2345,7 +2340,7 @@ def render_verify_html(v: dict) -> str:
         "</style></head><body><div class=\"wrap\">"
         f'<h1>hotato contract verify <span style="color:{vcolor}">'
         f'{verdict}</span></h1>'
-        f'<p>{esc(v["dir"])}: {esc(s["passed"])}/{esc(v["count"])} contracts pass.</p>'
+        f'<p>{esc(v["dir"])}: {esc(s["passed"])}/{esc(v["count"])} contracts {outcome}.</p>'
         f'<p style="color:{_C["attention"]};font-weight:600">'
         f'{esc(lane_caveat(v))}</p>'
         '<table><thead><tr><th>id</th><th>expect</th><th>result</th>'

@@ -17,7 +17,7 @@ def test_stack_lists_match_the_engines():
 
 def test_commands_are_registered_and_listed(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["--help"])
+        cli.main(["--help-all"])
     out = capsys.readouterr().out
     assert "monitor" in out and "ingest" in out
 

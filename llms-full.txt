@@ -24,8 +24,8 @@ uvx hotato check --demo --brief
 </div>
 
 ```text
-[CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
-  change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s
+[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
+  first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
 report: hotato-output/autopsy-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
@@ -78,7 +78,7 @@ Run the demo in an empty directory so its contract stays separate from yours.
    ```
 
    Open the HTML file on the `report:` line. The shaded region is where both voices are active.
-   The `change` line is a suggestion. It doesn't edit the agent.
+   The `first setting to check` line is a suggestion. It doesn't edit the agent.
 
    <img src="docs/media/report-two-track.png" alt="Caller and agent tracks with 2.48 seconds of overlap shaded after the interruption at 2.00 seconds" width="900">
 
@@ -323,7 +323,7 @@ FILE: AGENTS.md
 
 hotato reads a two-channel call recording (caller on one channel, agent on the
 other) and lists where the agent talked over or cut off the caller, with
-measured seconds and the platform setting to change. It runs offline, MIT.
+measured seconds and the platform setting to check. It runs offline, MIT.
 
 ## When to reach for it
 
@@ -466,15 +466,15 @@ hotato check --demo --platform vapi
 
 ```console
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
-  channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
-  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/autopsy-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
+The block shows stdout. A notice on stderr also gives the installed demo path.
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
@@ -520,20 +520,25 @@ hotato pin apx-6b6440627a76
 ```
 
 ```text
-hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interruption.example.wav
+hotato pin: apx-6b6440627a76#1 -> Did not stop when interrupted (barge-in) at t=2.00s in fd-01-missed-interruption.example.wav
   expect: yield (from the incident kind; pass --expect yield|hold to decide yourself)
   limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
 created hotato contract: pin-6b6440627a76-1-barge-in
   dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
   expect:   yield
   scorable: yes
-  label:    asserted (reviewer=unsigned; no signing key configured, so this is an operator-asserted expectation, not a cryptographically signed human label)
-  passed:   False
+  stored clip within limits: False
   measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
-  vs check: check printed overlap=2.48s (inside the caller's burst); the contract's talk_over=2.50s runs from the caller's onset to the agent's yield or the window end, and is the number prove re-checks
+
+To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
+(plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)
+try it with the bundled stand-in agent (it yields):
+  hotato prove --contracts contracts --replay-agent 'cmd:/usr/bin/python3 -m hotato.demo_agent --fixed'
+for your own agent, replace the cmd: part with the command that runs it (docs/REPLAY.md).
 ```
 
-`passed: False` is expected: the contract records a call that failed. No
+The interpreter path in the replay command depends on the installation.
+`stored clip within limits: False` is expected: the contract records a call that failed. No
 signing key is needed; without one the label is marked `asserted`. The two
 talk-over figures differ because they are two measurements: `check` counts the
 overlap inside the caller's burst (2.48 s); the contract counts from the
@@ -558,6 +563,8 @@ hotato prove --contracts contracts
 FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   lane       verdict  counts
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
+proof: .hotato/proofs/proof/proof.json
+To test your agent, add --replay-agent (docs/REPLAY.md)
 ```
 
 On its own this re-scores the frozen recording, so it stays red. To see it go
@@ -574,7 +581,7 @@ of `--fixed` for a stand-in that keeps talking: the contract stays red. To test 
 place of the stand-in. `check` writes `hotato-output/` and `prove` writes
 `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
-This re-measures the stored evidence deterministically: exit 0 pass, exit 1
+Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
 while the failure reproduces. Run the same check on every pull request with the
 GitHub Action:
 
@@ -1560,8 +1567,8 @@ failure, not a pass. Override per pin with `--max-time-to-yield` and
 `--max-talk-over`.
 
 Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
-CI run also writes `proof.json`, and its text says which one it was ("tested
-your agent" or "(FROZEN CLIP)"):
+CI run also writes `proof.json`, and its text says which one it was ("pinned caller replayed
+against the agent" or "(FROZEN CLIP)"):
 
 - **Frozen** (default): `hotato prove --contracts contracts/` re-scores the
   recording each contract was created from. It catches evidence, policy and
@@ -1578,7 +1585,7 @@ your agent" or "(FROZEN CLIP)"):
 ## See a finding, then add the gate
 
 `hotato check --demo` checks a bundled call offline. It prints the finding and the
-setting to change, and writes the report under `hotato-output/`: one HTML page and the
+setting to check, and writes the report under `hotato-output/`: one HTML page and the
 same result as JSON. It exits 0: the demo is no gate.
 
 ```bash
@@ -6933,19 +6940,19 @@ guarded ladder from a plan to a proven fix.
 FILE: docs/FIX.md
 ================================================================================
 
-# Which setting to change
+# Which setting to check
 
 `hotato check` finds where your voice agent cut a caller off.
-Add `--platform` and each incident gets one "change this" line: the setting, the direction, a suggested value, and why.
+Add `--platform` and each incident gets one "first setting to check" line: the setting, the direction, a suggested value, and why.
 
 ```bash
 hotato check call.wav --platform vapi
 ```
 
 ```text
-  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
@@ -6962,7 +6969,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 ```
 
 ```text
-      change vapi: lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - `--call-id` reads the config as it ran: Vapi call overrides, the Retell agent version.
@@ -9344,10 +9351,9 @@ hotato check --demo
 check --demo: the call bundled in this install
   <install path>/hotato/data/demo/failing/audio/fd-01-missed-interruption.example.wav
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
-  channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
-  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/autopsy-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
@@ -10228,7 +10234,7 @@ Your voice agent talks over people. hotato has the timestamps. It finds where on
 | No recording yet | Run `hotato check --demo` and [follow the five steps](GETTING-STARTED.md). |
 | One recorded call | Run `hotato check ./call.wav` to [find the moments](AUTOPSY.md). Check [which track is the caller](CHANNELS.md). |
 | A platform account | [Connect your platform](CONNECT.md), then pull calls, for example `hotato scan --from vapi`. |
-| A missed interruption | [Pin it as a CI test](BAD-CALL-TO-CI.md) and [choose a setting to change](FIX.md). |
+| A missed interruption | [Pin it as a CI test](BAD-CALL-TO-CI.md) and [choose a setting to check](FIX.md). |
 | A red build after a fix | The default check re-scores the old clip. [Replay the caller](REPLAY.md) or [capture a new recording](RECAPTURE.md) to test the change. |
 | Tests from a hosted platform | [Migrate](MIGRATE.md) or [import tests](IMPORT.md) from Bluejay, Roark, Coval, Vapi, ElevenLabs or Cekura. |
 

@@ -11,8 +11,8 @@ failure, not a pass. Override per pin with `--max-time-to-yield` and
 `--max-talk-over`.
 
 Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
-CI run also writes `proof.json`, and its text says which one it was ("tested
-your agent" or "(FROZEN CLIP)"):
+CI run also writes `proof.json`, and its text says which one it was ("pinned caller replayed
+against the agent" or "(FROZEN CLIP)"):
 
 - **Frozen** (default): `hotato prove --contracts contracts/` re-scores the
   recording each contract was created from. It catches evidence, policy and
@@ -29,7 +29,7 @@ your agent" or "(FROZEN CLIP)"):
 ## See a finding, then add the gate
 
 `hotato check --demo` checks a bundled call offline. It prints the finding and the
-setting to change, and writes the report under `hotato-output/`: one HTML page and the
+setting to check, and writes the report under `hotato-output/`: one HTML page and the
 same result as JSON. It exits 0: the demo is no gate.
 
 ```bash

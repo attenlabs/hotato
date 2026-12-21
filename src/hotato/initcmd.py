@@ -240,7 +240,7 @@ def _starter_workflow_yaml(stack: str) -> str:
         "        run: |",
         '          if compgen -G "contracts/*.hotato" > /dev/null; then',
         "            hotato contract verify contracts --junit hotato.xml "
-        "--format json > contracts-verify.json",
+        '--step-summary "$GITHUB_STEP_SUMMARY" --format json > contracts-verify.json',
         "          else",
         '            echo "::notice::no contracts pinned: nothing was checked"',
         '            echo "Evidence: none. No contracts are pinned, so nothing '
@@ -248,7 +248,8 @@ def _starter_workflow_yaml(stack: str) -> str:
         "          fi",
         "",
         "      # To test the agent itself, replay each pinned caller against the",
-        "      # build under test. Enable this step and set the target (see",
+        "      # build under test. Replace the re-score step above with this step;",
+        "      # replace the target too. A frozen failure would skip replay. See",
         "      # docs/REPLAY.md for livekit:, pipecat:, vapi:, elevenlabs: and",
         "      # cmd: targets):",
         "      # - name: Replay against the PR build (runs your agent)",

@@ -155,13 +155,13 @@ def test_summary_contract_verify():
     assert status == "pass"
     # the contract's own lane leads; lanes with no embedded check are named
     # once as not run (never PASS) instead of five NOT_RUN rows
-    assert "PASS" in _lane_line(md, "Turn-taking")
+    assert "RE-SCORED" in _lane_line(md, "Turn-taking")
     for lane in ("Outcome", "Policy", "Conversation", "Speech", "Reliability"):
         with pytest.raises(AssertionError):
             _lane_line(md, lane)
     assert ("Not run: Outcome, Policy, Conversation, Speech, Reliability"
             in md)
-    assert "fixture-yield-001 PASS" in md
+    assert "fixture-yield-001 RE-SCORED" in md
     assert "1 contracts" in md
 
 
@@ -553,7 +553,7 @@ def test_gate_contracts_step_summary_appends_tight_markdown(tmp_path):
     assert outputs["status"] == "pass"
     # hotato's own tight verify Markdown lands ahead of the five-lane summary
     assert "### hotato contract verify" in step_summary
-    assert "**PASS**: 1/1 contracts pass (exit code 0)" in step_summary
+    assert "**RE-SCORED**: 1/1 contracts within limits (exit code 0)" in step_summary
     assert step_summary.index("hotato contract verify") < step_summary.index(
         "VOICE CONVERSATION REGRESSION")
     # the leaf itself sits inside the private output directory
@@ -571,7 +571,7 @@ def test_gate_contracts_step_summary_fail_preserves_exit(tmp_path):
     # the summary is additive: hotato's exit code flows through untouched
     assert proc.returncode == 1, proc.stderr
     assert outputs["exit-code"] == "1"
-    assert "**FAIL**: 0/1 contracts pass, 1 failing (exit code 1)" in step_summary
+    assert "**FAIL**: 0/1 contracts within limits, 1 failing (exit code 1)" in step_summary
     assert "`gate-ss-bad-001`" in step_summary
     assert "seconds_to_yield" in step_summary
 
@@ -718,7 +718,7 @@ def test_gate_contracts_exposes_pr_comment_leaf(tmp_path):
     assert leaf == ".hotato/results/contract-pr-comment.md"
     body = (ws / leaf).read_text(encoding="utf-8")
     assert body.startswith("<!-- hotato-contract-verify -->")
-    assert "**PASS**: 1 of 1 contract pass (exit code 0)" in body
+    assert "**RE-SCORED**: 1 of 1 contract within limits (exit code 0)" in body
     assert "```text" in body  # the ASCII barge-in timeline shipped
     # the job summary points at the share-safe leaf as a separate, opt-in post
     assert "PR-comment block (share-safe)" in step_summary
@@ -733,7 +733,7 @@ def test_gate_contracts_pr_comment_fail_preserves_exit(tmp_path):
     assert proc.returncode == 1, proc.stderr
     assert outputs["exit-code"] == "1"
     body = (ws / outputs["pr-comment"]).read_text(encoding="utf-8")
-    assert "**FAIL**: 0 of 1 contract pass (exit code 1)" in body
+    assert "**FAIL**: 0 of 1 contract within limits (exit code 1)" in body
     assert "Caught `gate-pc-bad-001`" in body
 
 

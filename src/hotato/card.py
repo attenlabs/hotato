@@ -685,9 +685,9 @@ def _render_contract(contract: dict, *, include_identifiers: bool = False) -> st
         sub = "measured talk-over while the agent held the floor"
 
     status_word = ("NOT SCORABLE" if not scorable
-                   else "PASSED" if passed else "FAILED")
+                   else "WITHIN LIMITS" if passed else "FAILED")
     status_color = (_C["muted"] if not scorable
-                    else _C["green"] if passed else _C["crimson"])
+                    else _C["cream"] if passed else _C["crimson"])
 
     body = [_kind_tag("FAILURE CONTRACT")]
     body += _headline(_wrap(f"CONTRACT: EXPECT {expect.upper()}", 24), top=200)
@@ -704,11 +704,11 @@ def _render_contract(contract: dict, *, include_identifiers: bool = False) -> st
             body.append(_text(_W - _M, 506, f"sha256 {sha[:16]}...", size=18,
                               fill=_C["muted"], weight="500", anchor="end",
                               family=_MONO))
-    body.append(_footer("A human labeled this contract; Hotato measured the timing."))
+    body.append(_footer("Stored clip; agent not run. Hotato measured the timing."))
     a11y_title = f"Failure contract expect {expect}: {status_word}"
     a11y_desc = (f"Contract {contract.get('id', '')}, expected behavior "
-                 f"{expect}: {status_word}. {num_text} {sub}. A human labeled "
-                 "this contract; Hotato measured the timing.")
+                 f"{expect}: {status_word}. {num_text} {sub}. Stored clip; agent not run. "
+                 " Hotato measured the timing.")
     return _frame(body, title=a11y_title, desc=a11y_desc)
 
 

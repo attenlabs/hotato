@@ -4,7 +4,7 @@
 
 hotato reads a two-channel call recording (caller on one channel, agent on the
 other) and lists where the agent talked over or cut off the caller, with
-measured seconds and the platform setting to change. It runs offline, MIT.
+measured seconds and the platform setting to check. It runs offline, MIT.
 
 ## When to reach for it
 

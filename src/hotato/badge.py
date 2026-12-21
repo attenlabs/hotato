@@ -90,7 +90,13 @@ def badge_json(doc: Dict[str, Any]) -> Dict[str, Any]:
     """The shields.io endpoint document for one machine result."""
     passed, total, ok = _count_result(doc)
     mode = _evidence_mode.of(doc)
-    if mode == _evidence_mode.NONE:
+    if doc.get("agent_tested") is False and mode is None:
+        return {"schemaVersion": 1, "label": "offline suite",
+                "message": f"hotato {passed}/{total}", "color": "lightgrey" if ok else "red"}
+    if mode == _evidence_mode.NONE and total:
+        return {"schemaVersion": 1, "label": "hotato",
+                "message": "no recording scored", "color": "red"}
+    if mode == _evidence_mode.NONE or (mode is None and doc.get("schema_version") == "hotato.proof.v1"):
         return {"schemaVersion": 1, "label": "hotato",
                 "message": "no contracts", "color": "lightgrey"}
     if mode == _evidence_mode.FROZEN:

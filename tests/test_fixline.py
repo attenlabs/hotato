@@ -365,3 +365,19 @@ def test_a_pipecat_wait_names_the_strategy_that_has_it(kind):
     fix = fixline.fix_for(INCIDENTS[kind], "pipecat")
     assert "user_speech_timeout" in fix["text"]
     assert "only if the bot uses SpeechTimeoutUserTurnStopStrategy" in fix["text"]
+
+
+def test_echo_and_short_sounds_are_not_proven_causes():
+    assert 'may' in fixline.fix_for(INCIDENTS['echo-suspected'], 'vapi')['why']
+    assert 'may' in fixline.fix_for(INCIDENTS['stopped-for-backchannel'], 'vapi')['why']
+
+
+def test_published_fix_advice_does_not_infer_a_cause():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    advice = fixline.fix_for(INCIDENTS['barge-in'], 'vapi')['text']
+    for name in ('docs/FIX.md', 'docs/MIGRATE.md', 'examples/livekit-pytest/README.md', 'llms-full.txt'):
+        text = (root / name).read_text()
+        assert 'so the stop threshold is too high' not in text, name
+        assert advice in text, name

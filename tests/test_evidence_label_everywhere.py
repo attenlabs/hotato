@@ -126,3 +126,128 @@ def test_junit_names_and_property(results):
 def test_unknown_kinds_get_no_label():
     assert _em.of({"kind": "hotato.suite-run"}) is None
     assert _em.sentence(None) is None
+
+
+@pytest.mark.parametrize('surface', ['prove text', 'prove brief', 'prove md', 'verify text',
+                                     'verify step summary', 'verify pr comment', 'pr report',
+                                     'action job summary'])
+def test_frozen_success_headline_is_not_a_pass(results, surface):
+    text = _render_all(results['frozen'])[surface]
+    assert not re.search(r'\bPASS\b|Every case passed', text)
+    assert 're-scored' in text.lower()
+
+
+def test_frozen_html_is_neutral(results):
+    html = _contract.render_verify_html(results['frozen']['verify'])
+    assert 'PASSED' not in html and '>PASS<' not in html and '#3fb950' not in html
+    assert 'agent' in html
+
+
+def test_explicit_replay_wins_over_legacy_keys(results):
+    verify = dict(results['frozen']['verify'], evidence_mode='replay', exit_code=1)
+    verify['results'] = [dict(verify['results'][0], passed=False)]
+    for render in (_contract.render_verify_text, _contract.render_verify_step_summary,
+                   _contract.render_verify_html, _contract.render_verify_pr_comment, _pr.render_pr_report):
+        text = render(verify)
+        assert 'replayed' in text and not MARKER.search(text)
+
+
+def test_refused_proof_is_not_a_rescore(tmp_path):
+    proof = _prove.run_prove(contracts=str(tmp_path))
+    for render in (_prove.render_text, _prove.render_md, _prove.render_brief):
+        text = render(proof)
+        assert 'nothing' in text.lower() and not MARKER.search(text)
+    assert 'value="none"' in _prove.render_junit(proof)
+
+
+def test_legacy_proof_junit(results):
+    proof = dict(results['frozen']['proof'])
+    lane = dict(proof['lanes'][0])
+    lane.pop('mode')
+    proof['lanes'] = [lane]
+    assert 'value="frozen"' in _prove.render_junit(proof)
+
+
+def test_empty_verify_is_not_a_pass_or_replay(results):
+    v = dict(results['replay']['verify'], results=[], count=0, evidence_mode='none',
+             summary={'passed': 0, 'failed': 0})
+    md, status = _summary.render(v, 0, {})
+    assert status == 'inconclusive'
+    for text in (md, _contract.render_verify_html(v), _contract.render_verify_text(v),
+                 _contract.render_verify_pr_comment(v), _contract.render_verify_step_summary(v),
+                 _pr.render_pr_report(v)):
+        assert 'nothing' in text.lower() and 'PASS' not in text and 'replayed' not in text
+
+
+def test_no_explicit_contract_label_on_other_results():
+    assert _em.of({'kind': 'hotato.test-run', 'evidence_mode': 'replay'}) is None
+
+
+def test_release_notes_name_machine_changes():
+    with open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8') as f:
+        notes = f.read().split('## [', 1)[0]
+    for field in ('evidence_mode', 'hotato.evidence', 'testsuite', 'fix', 'why', 'text'):
+        assert field in notes
+
+
+def test_notify_distinguishes_the_two_lanes(results):
+    from hotato.notify import contract_verify_payload
+
+    for mode in ('frozen', 'replay'):
+        text = contract_verify_payload(results[mode]['verify'])['text']
+        assert _em.LINE[mode] in text
+        if mode == 'frozen':
+            assert '1/1 within limits' in text and 'pass' not in text
+
+
+def test_a_replay_that_never_recorded_is_not_a_test(passing, tmp_path):
+    opts = _opts(tmp_path)
+    opts['target'] = _replay.parse_target(f'cmd:{sys.executable} {FAKE_AGENT} --crash')
+    sink = {}
+    proof = _prove.run_prove(contracts=passing, replay=opts, sink=sink)
+    verify = sink['contracts']
+    assert verify['results'][0]['replay']['error']
+    assert _em.of(proof) == _em.of(verify) == 'none'
+    for name, text in _render_all({'proof': proof, 'verify': verify}).items():
+        assert not re.search('voice tested|replayed against|stored clip|new recording scored', text, re.I), name
+    assert 'replay failed' in _contract.render_verify_text(verify)
+    assert badge.badge_json(proof)['color'] == badge.badge_json(verify)['color'] == 'red'
+
+
+def test_proof_without_contracts_and_mock_suite_do_not_claim_voice_tested():
+    for doc in ({'schema_version': 'hotato.proof.v1', 'lanes': [], 'exit_code': 0},
+                {'kind': 'hotato.suite-run', 'agent_tested': False, 'exit_code': 0,
+                 'counts': {'tests': 1, 'passed_tests': 1}}):
+        out = badge.badge_json(doc)
+        assert out['label'] != 'voice tested' and out['color'] != 'green'
+
+
+def test_contract_bundle_artifacts_do_not_claim_a_live_test(passing):
+    from pathlib import Path
+
+    directory = next(Path(passing).glob('*.hotato'))
+    junit = (directory / 'ci/junit.xml').read_text()
+    assert 'agent not run' in junit and 'value="frozen"' in junit
+    workflow = (directory / 'ci/github-action.yml').read_text()
+    assert 'agent not run' in workflow and '--step-summary' in workflow
+    card = (directory / 'evidence/card.svg').read_text()
+    assert 'PASSED' not in card and 'stored clip' in card.lower()
+
+
+def test_failed_rescore_carries_the_same_boundary(results):
+    verify = dict(results['frozen']['verify'], exit_code=1, assertions_failed=1)
+    text = _contract.render_verify_text(verify)
+    assert _contract._STORED_EVIDENCE_CAVEAT in text
+    assert 'These contracts pin known failures' not in text
+
+
+def test_job_summary_handles_bad_count_without_claiming_pass(results):
+    doc = dict(results['frozen']['verify'], count='?')
+    md, status = _summary.render(doc, 0, {})
+    assert status in ('error', 'inconclusive') or 'agent not run' in md
+
+
+def test_summary_missing_reader_never_claims_pass(results, monkeypatch):
+    monkeypatch.setattr(_summary, '_em', None)
+    md, _ = _summary.render(results['frozen']['verify'], 0, {})
+    assert 'PASS' not in md and 'evidence mode unavailable' in md.lower()

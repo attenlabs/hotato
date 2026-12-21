@@ -309,3 +309,9 @@ def test_demo_report_no_audio_has_zero_players(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _r, html = A.run_autopsy(_demo_wav(), embed_audio=False)
     assert html.count("<audio") == 0 and 'class="play"' not in html
+
+
+def test_stopped_barge_in_never_says_did_not_stop():
+    incident = barge(5, 0.4, crit=False, stopped=True)
+    assert 'did not stop' not in A.display_kind(incident).lower()
+    assert 'did not stop' not in V._smallprint(V.merge_problems([incident])[0], set())

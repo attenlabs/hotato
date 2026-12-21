@@ -847,6 +847,8 @@ _PLAIN_KIND = {
 
 
 def display_kind(inc: dict) -> str:
+    if inc.get("kind_key") == "barge-in" and (inc.get("agent_reaction") or {}).get("went_silent_within_search"):
+        return "Stopped after the caller cut in (barge-in)"
     return _PLAIN_KIND.get(inc.get("kind_key"), inc["kind"])
 
 

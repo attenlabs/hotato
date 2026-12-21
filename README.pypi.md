@@ -20,8 +20,8 @@ uvx hotato check --demo --brief
 </div>
 
 ```text
-[CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
-  change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s
+[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
+  first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
 report: hotato-output/autopsy-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
@@ -74,7 +74,7 @@ Run the demo in an empty directory so its contract stays separate from yours.
    ```
 
    Open the HTML file on the `report:` line. The shaded region is where both voices are active.
-   The `change` line is a suggestion. It doesn't edit the agent.
+   The `first setting to check` line is a suggestion. It doesn't edit the agent.
 
    <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/report-two-track.png" alt="Caller and agent tracks with 2.48 seconds of overlap shaded after the interruption at 2.00 seconds" width="900">
 

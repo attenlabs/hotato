@@ -464,7 +464,7 @@ def _title(p: dict) -> str:
         return (f'The agent went quiet for '
                 f'{_sec(float(m.get("trailing_silence_sec") or 0))} and nobody spoke')
     if sk == "echo_correlated_activity":
-        return "The caller channel carries the agent's own voice"
+        return "The caller channel may carry an echo of the agent's voice"
     return f'Nobody spoke for {_sec(float(m.get("silence_sec") or 0))}'
 
 
@@ -492,7 +492,8 @@ def _smallprint(p: dict, seen: Optional[set] = None) -> str:
         t = clock(m["t_sec"])
         if sk == "overlap_while_agent_talking":
             r = m.get("agent_reaction") or {}
-            s = f'{term("barge-in")} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
+            name = "barge-in" if r.get("went_silent_within_search") else term("barge-in")
+            s = f'{name} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
             if r.get("went_silent_within_search"):
                 s += f', agent stopped after {r.get("after_sec", 0):.2f} s'
             else:

@@ -501,7 +501,7 @@ def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
     # 3+ recurrence, and the 2-call eligible sample is under 20, so the
     # state is RECURRING, LOW SAMPLE. Dates come from the stored
     # recorded_at.
-    expected = ("RECURRING, LOW SAMPLE: BARGE-IN in 2 of 2 calls this run "
+    expected = ("RECURRING, LOW SAMPLE: Caller cut in while the agent was talking (barge-in) in 2 of 2 calls this run "
                 "(4 in the stored window). Also present in 1 prior run(s): "
                 "2026-07-20T09:00:00Z. Eligible sample: 2 dual-channel "
                 "calls, under 20.")
@@ -552,7 +552,7 @@ def test_recurrence_line_in_the_health_command_output(monkeypatch, tmp_path,
     _install(monkeypatch, _vapi_routes(fleet))
     assert cli._dispatch(["vapi", "health"]) == 0
     out2 = capsys.readouterr().out
-    assert ("RECURRING, LOW SAMPLE: BARGE-IN in 2 of 2 calls this run "
+    assert ("RECURRING, LOW SAMPLE: Caller cut in while the agent was talking (barge-in) in 2 of 2 calls this run "
             "(3 in the stored window). Also present in 1 prior run(s): "
             ) in out2
 

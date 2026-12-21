@@ -278,7 +278,7 @@ def _why(kind: str, inc: dict) -> str:
         o = float(m.get("overlap_sec") or 0)
         after = float(r.get("after_sec") or 0)
         return (f"stopped {after:.2f} s into a {o:.2f} s caller sound, so a "
-                "short \"mhm\" can stop it")
+                "short \"mhm\" may stop it")
     if kind == SLOW_REPLY:
         g = float(m.get("gap_sec") or 0)
         return (f"took {g:.2f} s to reply after the caller finished, so the "
@@ -290,7 +290,7 @@ def _why(kind: str, inc: dict) -> str:
         s = float(m.get("trailing_silence_sec") or 0)
         return (f"nobody spoke for {s:.2f} s after the agent finished, so "
                 "re-prompt the caller sooner")
-    return "the caller channel carries the agent's own voice; the audio path is the first thing to check"
+    return "the caller channel may carry an echo of the agent's voice; the audio path is the first thing to check"
 
 
 _DEAD_AIR_CAUSE = ("which points to LLM, tool or TTS time rather than a turn setting, though audio alone cannot confirm it")

@@ -28,8 +28,13 @@ jobs:
         run: python -m pip install "hotato==2.9.1" pytest
       - name: Re-score recorded calls (stored evidence; does not run your agent)
         run: python -m pytest -q tests/test_hotato_turn_taking.py
+      - name: Report empty contract directory
+        if: hashFiles('contracts/*.hotato/contract.json') == ''
+        run: |
+          echo '::notice::No contracts pinned; agent not run.'
+          echo "No contracts pinned; agent not run." >> "$GITHUB_STEP_SUMMARY"
       - name: Re-score pinned clips (stored evidence; add replay-agent to test the agent)
-        if: hashFiles('contracts/**') != ''
+        if: hashFiles('contracts/*.hotato/contract.json') != ''
         uses: attenlabs/hotato@v2.9.1
         with:
           contracts: contracts/

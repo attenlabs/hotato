@@ -46,12 +46,12 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "self-contained HTML report. Start with demo=true to see a finding on a "
         "bundled call. Needs a two-channel recording (caller on one channel, "
         "agent on the other) for talk-over; mono gets dead air and gaps only. "
-        "With platform set, each incident carries the setting to change. " + _EXITS,
+        "With platform set, each incident carries the setting to check. " + _EXITS,
         {
             "recording": ("", "string", "path to a call recording (WAV; FLAC, MP3 and "
                           "others through ffmpeg) or a folder of them"),
             "demo": ("--demo", "boolean", "check the call bundled with hotato instead"),
-            "platform": ("--platform", "string", "name the setting to change on this "
+            "platform": ("--platform", "string", "name the setting to check on this "
                          "voice platform for each incident"),
             "fail_on": ("--fail-on", "string", "exit 1 when an incident is at or above "
                         "this level"),

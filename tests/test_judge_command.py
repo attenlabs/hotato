@@ -63,7 +63,7 @@ def _run(argv, capsys):
 
 def test_registered_and_listed(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["--help"])
+        cli.main(["--help-all"])
     assert "judge" in capsys.readouterr().out
 
 
