@@ -986,10 +986,7 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         parts.append(f'<div class="row fixline" data-platform="{_esc(f["platform"])}">'
                      f'<b>First setting to check ({_esc(name)}).</b> {_esc(line[0].upper() + line[1:])}.'
                      + (f' <a href="{_esc(f["doc"])}" rel="noopener">Docs</a>' if f.get("doc") else "")
-                     + f' <span class="small">Applies if the agent runs on {_esc(name)}. '
-                       'After changing it, rerun the same caller against the agent: '
-                       '<code>hotato prove --contracts contracts --replay-agent ...</code></span>'
-                     + '</div>')
+                     + f' <span class="small">Applies if the agent runs on {_esc(name)}.</span></div>')
     fx = None if platform_fixes else _fix(p, stack)
     if fx:
         text, trade, generic = fx
@@ -997,6 +994,11 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         if generic:
             parts.append('<div class="small">Running on LiveKit, Pipecat, Vapi, Retell or Twilio? '
                          'Re-run with <code>--stack</code> and your platform\'s name for its exact setting name.</div>')
+    if (inc.get("eligible_actions") or {}).get("pin"):
+        # Cards can merge moments. Use the representative's rank, not the card number.
+        parts.append('<div class="row"><b>Save this moment as a test.</b> Run '
+                     f'<code>hotato pin ID#{_esc(inc["rank"])}</code> in the same folder. '
+                     'Replace ID with the ID after <code>pin:</code>, without any # suffix.</div>')
     small = _smallprint(p, seen)
     if inc.get("trace_evidence"):
         parts.append(f'<div class="small itrace">Trace: {_esc(inc["trace_evidence"])}</div>')

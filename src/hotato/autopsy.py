@@ -140,13 +140,11 @@ MONO_SCOPE_NOTE = (
     "two-channel recording (caller and agent on separate channels)."
 )
 
-# One extra line printed by `hotato check` (text output only) for a mono file: the
-# way to get talk-over from it, and what that path needs before it can run.
+# The optional separation check is a preflight, not a talk-over score.
 MONO_DIARIZE_HINT = (
-    "To score talk-over from this mono file, run: hotato check FILE --trust-only "
-    "--diarize (needs pip install 'hotato[diarize]' and a free Hugging Face "
-    "token; steps: "
-    "https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md)."
+    "To check if the voices can be separated, add --trust-only --diarize.\n"
+    "  This does not score talk-over. Setup requires a Hugging Face token and\n"
+    "  pip install 'hotato[diarize]'. See https://github.com/attenlabs/hotato/blob/main/docs/DIARIZE.md"
 )
 
 # incident kind key (the cost-config key + JSON `kind_key`) -> display label
@@ -1005,7 +1003,7 @@ def render_brief(result: dict) -> str:
     suspected channel swap still say so."""
     lines = []
     if result["mode"] == "mono":
-        lines.append("mono call: findings are indicative only")
+        lines.append("mono: silence only. For talk-over, export caller and agent on separate channels.")
     swap = (result.get("channel_mapping") or {}).get("swap_check") or {}
     if swap.get("suspected"):
         lines.append(f"WARNING: {swap['reason']}")

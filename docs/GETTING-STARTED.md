@@ -53,10 +53,12 @@ hotato check path/to/your-call.wav --platform vapi
 
 A two-channel recording has the caller on one track and the agent on the other.
 That is what lets hotato tell who was speaking, so talk-over and missed
-barge-in need it. A mono file (one track) still runs: it measures dead air and
-slow replies, and those findings cannot be pinned. A stereo file whose two
-tracks carry the same audio is refused as NOT SCORABLE (exit 2), because caller
-and agent cannot be told apart. Check a file before you score it with
+barge-in need it. A mono file (one track) still runs, but measures silence
+only. It cannot tell who replied late, and those gaps cannot be pinned.
+If you only have mono, [check whether the voices can be separated](DIARIZE.md).
+
+A stereo file with identical tracks is refused as NOT SCORABLE (exit 2):
+the two voices cannot be told apart. Check a file before you score it with
 `hotato check call.wav --trust-only`.
 
 WAV and RF64 read natively; MP3, M4A, FLAC and Ogg are converted with `ffmpeg`,

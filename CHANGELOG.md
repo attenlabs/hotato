@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- A mono recording no longer reads as cleared for talk-over: the brief line says mono measures silence only and how to export separate channels, and `--trust-only --diarize` is described as a separation check, not a talk-over score.
+- The report's next step for a pinnable moment is `hotato pin`, before any replay; it no longer suggests replay for moments that cannot be pinned.
+- An unknown `--platform` says to omit the flag to check the recording anyway, instead of suggesting a different platform.
 - The GitHub Action no longer passes `HOTATO_APP_TOKEN` to the `hotato` replay it runs, and it escapes the values in its `::error` and `::warning` lines, so a message with a newline, `%`, `:` or `,` prints as one intact annotation.
 - `hotato report` shows `n/a` for a timing that is not a number instead of stopping with an error.
 - The GitHub Action fails a run that breaches a project limit (it used to report a pass), keeps the transcript by running `contract verify` when one is given, and still posts its pull request comment after a failed gate, so a stale passing comment is replaced.
