@@ -3219,10 +3219,11 @@ def build_parser(include_registered: bool = True,
     cn.add_argument("--no-verify", action="store_true",
                     help="skip the live auth check; just store the credentials")
     # documented here, run by retire.fold(): `connect --setup STACK` prints the
-    # stack's two-channel capture setup (livekit, pipecat and the vendor stacks)
+    # stack's capture setup for every stack in SETUP_STACKS
     cn.add_argument("--setup", metavar="STACK", default=argparse.SUPPRESS,
-                    help="instead of connecting, print STACK's two-channel capture "
-                         "setup (the one a LiveKit or Pipecat deployment needs)")
+                    help="instead of connecting, print STACK's capture setup; "
+                         "STACK is one of: "
+                         + ", ".join(_capture.SETUP_STACKS))
     _add_format_arg(cn)
     cn.set_defaults(func=_cmd_connect)
 
