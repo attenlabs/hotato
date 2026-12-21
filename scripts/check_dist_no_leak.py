@@ -78,7 +78,8 @@ def _is_allowlisted_generated(rel: str) -> bool:
 # a public artifact. Matched case-insensitively against the full member path
 # before stripping any sdist wrapper.
 _FORBIDDEN = [
-    (re.compile(r"(^|/)HANDOFF", re.I), "internal handoff note"),
+    # A handoff NOTE (HANDOFF.md, HANDOFF-notes/...); the public handoff.py module is code, not a note.
+    (re.compile(r"(^|/)HANDOFF(?![^/]*\.py$)", re.I), "internal handoff note"),
     # A real env secret (.env, .env.local, .env.production) but NOT a public
     # template (.env.example / .sample / .template / .dist / .schema).
     (re.compile(r"(^|/)\.env(\.(?!(example|sample|template|dist|schema)$)|/|$)", re.I),

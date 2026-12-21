@@ -99,6 +99,8 @@ def test_banlisted_name_paths_are_flagged(path, canary_banlist):
 
 @pytest.mark.parametrize("path", [
     "src/hotato/cli.py",
+    "src/hotato/handoff.py",   # the public share-file module, not a note
+    "hotato/handoff.py",
     "tests/test_scan.py",
     "docs/OBSERVE.md",
     "corpus/classes/build_classes.py",
