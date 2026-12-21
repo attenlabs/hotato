@@ -1106,7 +1106,6 @@ def scan_tracks(
             kept_u.append(u)
     unlisted = sorted(kept_u, key=lambda c: c["t_sec"])
     from . import incident_actions as _rule
-
     from .autopsy import echo_covered
 
     rows = candidates + unlisted

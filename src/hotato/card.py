@@ -740,7 +740,7 @@ def _render_saydo(result: dict, *, font_css: str = "") -> str:
     if not isinstance(results, list):
         raise ValueError(
             "this test-run result carries no evaluated assertions envelope; "
-            "the say-do card renders a hotato test run result saved with "
+            "the say-do card renders a test-run result saved with "
             "--format json"
         )
     fails = [r for r in results

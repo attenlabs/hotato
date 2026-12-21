@@ -218,6 +218,7 @@ def test_vapi_skew_does_not_recommend_unsupported_flag(pair, tmp_path, monkeypat
 
 def test_vapi_unreadable_pair_falls_back(tmp_path, monkeypatch):
     import wave
+
     from hotato import audioin
 
     monkeypatch.setattr(capture, '_download', lambda *args, **kwargs: None)

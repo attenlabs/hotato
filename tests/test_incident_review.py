@@ -157,6 +157,8 @@ def test_rank_help(capsys):
         cli.main(shlex.split('check --rank --help'))
     assert stop.value.code == 0
     text = capsys.readouterr().out
+    # Old names appear only in the generated migration table at the end.
+    text = text.split('Replaces commands removed in')[0]
     for old in ('investigate', 'fixture promote', 'pull', 'trust'):
         assert f'hotato {old}' not in text
     parser = cli.build_parser()
@@ -297,7 +299,7 @@ def test_call_view_refusal_survives_direct_add():
 
 
 def test_platform_hints_use_real_pin_refs(tmp_path):
-    from hotato import initcmd, initwire, healthcmd
+    from hotato import healthcmd, initcmd, initwire
     res = initcmd.scaffold_starter('vapi', str(tmp_path))
     for text in (initcmd.render_starter_text(res), (tmp_path / 'HOTATO.md').read_text()):
         assert 'hotato-scan.json#1' not in text

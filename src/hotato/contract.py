@@ -797,7 +797,8 @@ def _gate_moment(candidate_kind, fx_kwargs, onset, recording_type,
                  caller_channel, agent_channel, expect, confirm_channels=False,
                  require_eligible=True) -> None:
     """Rescan the actual source, including prompt yields below the listing bar."""
-    from . import autopsy, incident_actions as rule, scan
+    from . import autopsy, scan
+    from . import incident_actions as rule
 
     selected = rule.normalize({"kind": candidate_kind, "t_sec": onset})
     if candidate_kind:

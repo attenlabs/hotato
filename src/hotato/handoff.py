@@ -65,10 +65,15 @@ def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Op
         return None, ("measured best-effort on a one-channel recording; a "
                       "retest needs a two-channel recording (caller and agent "
                       "on separate channels)")
-    if inc["scan_kind"] not in _pincmd.EXPECT_BY_SCAN_KIND:
-        return None, _pincmd._UNPINNABLE_REASON.get(
-            inc.get("kind_key"), "this kind of incident has no retest")
-    expect = _pincmd.EXPECT_BY_SCAN_KIND[inc["scan_kind"]]
+    from . import incident_actions as _rule
+    actions = inc.get("eligible_actions")
+    if actions is None:
+        actions = _rule.eligible_actions_json(_rule.normalize(inc))
+    pin = actions.get("pin")
+    if not pin:
+        line = _rule.not_pinnable_line(_rule.normalize(inc))
+        return None, line.replace("not pinnable: ", "no retest: ", 1)
+    expect = pin["default_expect"]
     cmd = (f"hotato check <recording> --onset {float(inc['t_sec']):.2f} "
            f"--expect {expect} "
            f"--max-talk-over {_pincmd.DEFAULT_MAX_TALK_OVER_SEC:g}")
