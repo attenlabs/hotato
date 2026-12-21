@@ -237,6 +237,8 @@ def render_text(gate: dict) -> str:
                          ("only in the earlier run",
                           gate["unmatched"]["only_in_previous"])):
         if names:
-            lines.append(f"  unmatched, {label}: {', '.join(names)}")
+            shown = [("a call whose name is hashed (" + n[len(MATCH_PREFIX):][:12] + ")")
+                     if n.startswith(MATCH_PREFIX) else n for n in names]
+            lines.append(f"  unmatched, {label}: {', '.join(shown)}")
     lines.append(f"  gate: {gate['result'].upper()}")
     return "\n".join(lines)

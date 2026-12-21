@@ -105,7 +105,9 @@ def test_handoff_refusal_exits_2(work, capsys, monkeypatch):
 def test_include_audio_is_labelled(work, capsys, flag):
     code, out, err = _run(["check", DEMO, flag], capsys)
     assert code == 0
-    files = list((work / "hotato-output").glob("*contains-audio*.html"))
+    # the view with audio sits under local/, never beside the handoff pair
+    assert list((work / "hotato-output").glob("*contains-audio*")) == []
+    files = list((work / "hotato-output" / "local").glob("*contains-audio*.html"))
     assert len(files) == 1
     page = files[0].read_bytes()
     assert b"Contains a recording of the call. Do not forward." in page
@@ -351,10 +353,10 @@ def test_mcp_check_rejects_audio_without_include_audio(work):
     shutil.copy(DEMO, work / "call.wav")
     out = server.tools["check"](recording="call.wav", extra_args=["--include-audio"])
     assert out["exit_code"] == 2 and "unsupported extra_args" in out["stderr"]
-    assert list((work / "hotato-output").glob("*contains-audio*")) == [] \
+    assert list((work / "hotato-output").rglob("*contains-audio*")) == [] \
         if (work / "hotato-output").exists() else True
     out = server.tools["check"](recording="call.wav", include_audio=True)
-    assert list((work / "hotato-output").glob("*contains-audio*"))
+    assert list((work / "hotato-output").rglob("*contains-audio*"))
 
 
 def test_mcp_check_out_names_the_handoff(work):

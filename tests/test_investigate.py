@@ -586,7 +586,9 @@ def test_investigate_label_without_signing_key_floors_asserted_never_crashes(
     assert c["identity"]["reviewer"] == "qa-dana"
 
     # the plain text no longer prints the signing-detail line; JSON keeps it
-    _investigate.render_label_text(label_result)
+    text = _investigate.render_label_text(label_result)
+    assert "no signing key configured" not in text
+    assert c["identity"]["reviewer"] in str(label_result)
 
 
 def test_investigate_label_explicit_reviewer_overrides_env_default(

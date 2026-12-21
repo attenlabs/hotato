@@ -2220,7 +2220,8 @@ def _cmd_autopsy(args) -> int:
         result["report_path"] = out_copy
         print(f"check: report written to {out_copy}", file=sys.stderr)
     elif include_audio:
-        path = os.path.join(out_base, f"listen-contains-audio-{result['id']}.html")
+        path = os.path.join(out_base, "local", f"listen-contains-audio-{result['id']}.html")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         _atomic_write_text(path, _handoff.label_audio_view(html_str))
         result["report_path"] = path
     else:
