@@ -1,14 +1,10 @@
 """The promote copy-command actions on the analyze/sweep HTML dashboard.
 
-Every candidate card carries three actions: 'Promote as yield fixture' and
-'Promote as hold fixture' copy the exact ``hotato fixture promote
-REPORT_JSON#RANK --expect yield|hold --id SUGGESTED --out tests/hotato``
-command from their ``data-cmd`` attribute; 'Ignore' hides the card on the
-page only, client side, no state. Pinned here at the DOM level (attributes
-parsed with the stdlib HTML parser, never substring-matched):
+Eligible cards copy the exact ``hotato pin --promote REPORT_JSON#RANK``
+command for yield or hold. All cards have a client-side Ignore action.
+Check the rendered DOM, including:
 
-  * three actions per shown candidate, in order, with the exact copied
-    payload in ``data-cmd``;
+  * two pin commands and Ignore on eligible cards; only Ignore elsewhere;
   * the ref number is the card's own #N rank chip and parses with
     ``fixture.parse_candidate_ref``;
   * the suggested id is call id + kind + rank, kebab-cased, and passes the
@@ -21,6 +17,7 @@ parsed with the stdlib HTML parser, never substring-matched):
   * one copied command runs verbatim against the json file it names.
 """
 
+import json
 import shlex
 import shutil
 from html.parser import HTMLParser
@@ -122,6 +119,7 @@ def test_promote_buttons_copy_the_exact_command(folder):
         cand = agg["candidates"][rank - 1]
         sid = analyze_mod.suggest_fixture_id(cand["source"], cand["kind"],
                                              rank)
+        assert fixture_mod._SLUG_RE.fullmatch(sid)
         if len(card["buttons"]) == 1:  # not pinnable: no command at all
             assert card["buttons"][0]["data-cmd"] is None
             continue
@@ -144,6 +142,11 @@ def test_refs_parse_and_ids_pass_the_fixture_slug_rule(folder):
     agg, per_file = analyze_mod.analyze_folder(folder)
     html = analyze_mod.build_dashboard_html(agg, per_file)
     for rank, card in enumerate(_parse(html), 1):
+        if not agg["candidates"][rank - 1]["eligible_actions"]:
+            assert [b["label"] for b in card["buttons"]] == ["Ignore"]
+            assert card["buttons"][0]["data-cmd"] is None
+            continue
+        assert len(card["buttons"]) == 3
         for btn in card["buttons"][:2]:
             argv = shlex.split(btn["data-cmd"])
             assert argv[:3] == ["hotato", "pin", "--promote"]
@@ -185,10 +188,15 @@ def test_sweep_demo_dashboard_names_its_own_default_json(tmp_path, monkeypatch):
     assert cli._dispatch(["sweep", "--demo", "--no-open", "--out", str(out)]) == 0
     cards = _parse(out.read_text(encoding="utf-8"))
     assert cards
-    for card in cards:
+    agg = json.loads((tmp_path / "hotato-sweep-demo.json").read_text(encoding="utf-8"))
+    assert len(cards) == len(agg["candidates"])
+    for rank, card in enumerate(cards, 1):
+        if not agg["candidates"][rank - 1]["eligible_actions"]:
+            assert [b["label"] for b in card["buttons"]] == ["Ignore"]
+            assert card["buttons"][0]["data-cmd"] is None
+            continue
+        assert len(card["buttons"]) == 3
         for btn in card["buttons"][:2]:
-            if btn["data-cmd"] is None:
-                continue
             assert btn["data-cmd"].startswith(
                 "hotato pin --promote 'hotato-sweep-demo.json#")
 

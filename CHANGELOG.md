@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- JSON: `check --rank` keeps the original rank and ref in `next[]`, but `command` is now nullable. A refused row has `command: null`, `not_pinnable` and empty `eligible_actions`. `candidates[]` in rank state, analyze and demo reports and `scan.unlisted[]` also carry `eligible_actions`. Overlaps can carry `echo_covered` or `verdict_eligible`; folder calls list `pin_refs`. Analyze config records channel indices. Single-recording CLI scans add `folder_path` (the local absolute directory). Monitor and cloud incidents can carry `verdict_eligible` and `two_channel`.
+- Candidate promotion verifies kind and time against the source. A stereo or paired-track onset must match an overlap within 0.02 seconds. Fixture provenance names `hotato pin` or `hotato pin --promote`.
+
 - One shared rule for which moments can become a yield/hold test: only a barge-in or a talk-over. Dead air, a slow reply and a suspected echo are refused, with the same message in `hotato pin` (by id, by `--promote` ref, by `--onset`), `contract create` and the MCP tools, and the refusal names the rows that can be pinned. A refused pin writes no file.
 - `hotato check --rank` and `hotato scan` show no pin command for a row that cannot be pinned; they print `not pinnable: <why>` instead. Check and scan JSON carry an `eligible_actions` field per row.
 - The scan demo page shows pin commands only on rows that can be pinned, using the current `hotato pin --promote` command, and writes the JSON file the commands name beside the page.

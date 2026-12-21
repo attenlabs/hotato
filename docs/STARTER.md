@@ -135,7 +135,7 @@ deployment.
 # auto-pull stacks
 hotato connect vapi --api-key <key>
 hotato check --rank --stack vapi --call-id CALL_ID
-# replace CALL_ID above, then choose a candidate number from the ranking:
+# replace CALL_ID above, then replace #1 with a rank that shows a pin command:
 hotato pin --promote .hotato/investigate-state.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 

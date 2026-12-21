@@ -390,7 +390,7 @@ through the same contract machinery (`hotato contract create` on the
 recording at the incident's onset):
 
 ```bash
-hotato pin apx-cc33f46fad58        # the call's top critical incident
+hotato pin apx-cc33f46fad58        # the first eligible critical incident
 hotato pin apx-cc33f46fad58#2      # one specific incident
 ```
 
@@ -461,6 +461,7 @@ The labeled-review path does the same through `hotato check --rank`:
 
 ```bash
 hotato check call.wav --rank                  # ranked candidates + the label command
+# Use #1 only if that row shows a pin command.
 hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 hotato contract verify contracts/ --junit hotato.xml   # the CI gate
 ```

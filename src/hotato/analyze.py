@@ -47,9 +47,9 @@ from typing import List, Optional, Tuple
 
 from ._engine.score import ScoreConfig
 from .attribution import footer_html as _attribution_footer
-from .errors import ChannelRangeError
+from .errors import ChannelRangeError, open_regular
 from .errors import wav_read as _wav_read
-from .scan import SCAN_NOTE, activity_tracks, scan_recording
+from .scan import SCAN_NOTE, activity_tracks, scan_recording, visible_note
 
 __all__ = [
     "analyze_folder",
@@ -215,11 +215,29 @@ def write_report_json(aggregate: dict, html_path: str, *, name: str,
         capped["candidates"] = aggregate["candidates"][:top]
     capped["shown"] = len(capped["candidates"])
     path = os.path.join(os.path.dirname(os.path.abspath(html_path)), name)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(capped, indent=2, sort_keys=False) + "\n")
-    os.replace(tmp, path)
-    return path
+    # A second page in the same directory must not retarget the first
+    # page's #N. Publish complete JSON without replacing an existing file.
+    import hashlib
+    import tempfile
+
+    capped["note"] = visible_note(capped.get("note", ""), capped["candidates"])
+    data = (json.dumps(capped, indent=2, sort_keys=False) + "\n").encode()
+    stem, ext = os.path.splitext(path)
+    suffix = hashlib.sha256(data).hexdigest()[:16]
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(path)) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        for target in (path, f"{stem}-{suffix}{ext}"):
+            if target == os.path.abspath(html_path):
+                continue
+            try:
+                os.link(tmp.name, target)
+            except FileExistsError:
+                with open_regular(target, "rb") as old:
+                    if old.read(len(data) + 1) != data:
+                        continue
+            return target
+    raise ValueError("Cannot write ranked moments without replacing an existing report")
 
 
 # --- discover WAVs deterministically ---------------------------------------
@@ -349,6 +367,7 @@ def analyze_folder(
                 "salience": round(_salience(c), 3),
                 "durations": c["durations"],
                 "agent_reaction": c["agent_reaction"],
+                **{k: c[k] for k in ("echo_covered", "verdict_eligible") if k in c},
                 "eligible_actions": c.get("eligible_actions", {}),
                 "window": {"start_sec": w0, "end_sec": w1},
             })
@@ -366,8 +385,10 @@ def analyze_folder(
         # stdout redirect). Machine-local by construction, like every path in
         # a result envelope.
         "folder_path": os.path.abspath(folder),
-        "note": SCAN_NOTE,
+        "note": (SCAN_NOTE if any(c["eligible_actions"] for c in ranked) else
+                 "No pinnable barge-in or talk-over was found."),
         "config": {
+            "caller_channel": caller_channel, "agent_channel": agent_channel,
             "min_gap_sec": min_gap_sec,
             "pre_sec": pre_sec,
             "post_sec": post_sec,
@@ -714,7 +735,7 @@ def build_dashboard_html(
     + a playhead synced to it); the rest show the timeline only. Every clip is
     embedded as a base64 WAV data URI, so the page has zero external requests.
 
-    Every card also carries the promote actions: two copy buttons with the
+    Every pinnable card also carries the promote actions: two copy buttons with the
     exact ``hotato pin --promote REPORT_JSON#RANK`` command for a yield or a
     hold label, and Ignore, which hides the card client side only.
     ``report_json`` is the result-file name those commands read -- the
@@ -739,7 +760,7 @@ def build_dashboard_html(
         '<h1 class="h1">hotato scan</h1>',
         '<div class="tagline">Ranked candidate turn-taking moments across '
         f'{esc(aggregate["folder"])}.</div>',
-        f'<div class="subtle">{esc(aggregate["note"])}</div>',
+        f'<div class="subtle">{esc(visible_note(aggregate["note"], shown))}</div>',
         '<div class="metarow">'
         f'<span class="pill"><b>{n_calls}</b> calls scanned</span>'
         f'<span class="pill"><b>{total}</b> candidate moment'
@@ -777,15 +798,18 @@ def build_dashboard_html(
             'measured overlap or gap. These are timing candidates you review and '
             'label, never a decided outcome.</div>'
         )
-        body.append(
-            '<div class="hearcap">The pin buttons copy a '
-            '<span class="mono">hotato pin --promote</span> command that '
-            f'reads <span class="mono">{esc(report_json)}</span>, written next '
-            'to this page by the same run, so the number after # is the card\'s '
-            'own. Only a barge-in or talk-over can be pinned as a yield/hold '
-            'test; the other rows say so. You pick the label. Ignore hides '
-            'the card on this page only; nothing is saved.</div>'
-        )
+        from . import incident_actions as _rule
+
+        if any(_rule.eligible_actions(_rule.normalize(c)) for c in shown):
+            body.append(
+                '<div class="hearcap">The pin buttons copy a '
+                '<span class="mono">hotato pin --promote</span> command that '
+                f'reads <span class="mono">{esc(report_json)}</span>, written next '
+                'to this page. Run it from this directory. The number after # is the card\'s '
+                'own. Only a barge-in or talk-over can be pinned as a yield/hold '
+                'test; the other rows say so. You pick the label. Ignore hides '
+                'the card on this page only; nothing is saved.</div>'
+            )
         spent = 0
         for i, cand in enumerate(shown, 1):
             pf = per_file.get(cand["source"])
@@ -838,11 +862,6 @@ def build_dashboard_html(
             + rows + '</section>'
         )
 
-    body.append(
-        '<div class="hearcap">Promote a moment that matters to a permanent '
-        'regression test with the pin button on its card (barge-in and '
-        'talk-over rows only).</div>'
-    )
     body.append(_report._footer())
     body.append('</main>')
 

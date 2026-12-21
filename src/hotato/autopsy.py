@@ -674,7 +674,8 @@ def run_autopsy(
             shared: dict = {}
             trust_rep = _trust.trust_report(
                 wav_path, cfg=cfg, caller_channel=caller_channel,
-                agent_channel=agent_channel, frames_out=shared)
+                agent_channel=agent_channel, frames_out=shared,
+                mode=_trust.VERDICT_MODE_CONTRACT)
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))
@@ -694,7 +695,8 @@ def run_autopsy(
             incidents = incidents_from_candidates(scan_result["candidates"])
             rms_c, rms_a, _hop, _sr, _dur = frames
             tracks = [("caller", rms_c), ("agent", rms_a)]
-            scope_note = _scan.SCAN_NOTE
+            scope_note = (scan_result["note"] if trust_rep.get("verdict_eligible", True)
+                          else "Advisory timing only; the channel verdict was refused.")
             act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
             act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
             speech = {"caller": _view.speech_spans(act_c, _hop),
@@ -767,8 +769,10 @@ def run_autopsy(
     from . import incident_actions as _rule
 
     for inc in incidents:
+        if mode == "stereo" and not trust_rep.get("verdict_eligible", True):
+            inc["verdict_eligible"] = False
         inc["eligible_actions"] = _rule.eligible_actions_json(_rule.normalize(
-            inc, two_channel=bool(mode == "stereo" and inc.get("scan_kind"))))
+            inc, two_channel=bool(mode == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind"))))
 
     n_crit = sum(1 for i in incidents if i["severity"] == "CRITICAL")
     n_warn = len(incidents) - n_crit
@@ -919,20 +923,19 @@ def pin_line(result: dict, brief: bool = False) -> str:
     for inc in incs:
         i = _rule.normalize(
             inc, two_channel=bool(result.get("mode") == "stereo"
-                                  and inc.get("scan_kind")))
+                                  and inc.get("two_channel", True) and inc.get("scan_kind")))
         ref = f"{apx}#{inc['rank']}"
         if _rule.eligible_actions(i):
             ok.append(f"{ref} ({inc['kind_key']})")
         else:
-            no.append(f"#{inc['rank']} {_rule.kind_label(i.kind).lower()}: "
-                      "not pinnable")
-    if not no:
+            no.append(f"#{inc['rank']} {_rule.not_pinnable_line(i)}")
+    if not no and any(i.get("severity") == "CRITICAL" for i in incs):
         if brief:
             return f"pin: {apx}"
         return f"pin: {apx}  (incidents {apx}#1..#{len(incs)})"
     if not ok:
         return f"pin: {apx}  (nothing to pin; {'; '.join(no)})"
-    return f"pin: {', '.join(ok)}; {'; '.join(no)}"
+    return "pin: " + "; ".join([", ".join(ok), *no])
 
 
 def render_brief(result: dict) -> str:
@@ -1117,8 +1120,10 @@ def _next_step(result: dict) -> Optional[Tuple[str, str, str]]:
     if not incidents:
         return None
     top = incidents[0]
-    if (result["mode"] == "stereo"
-            and top["kind_key"] in ("barge-in", "talk-over")):
+    from . import incident_actions as rule
+
+    if (result["mode"] == "stereo" and top.get("scan_kind")
+            and rule.eligible_actions(rule.normalize(top))):
         return ("Next", f'hotato pin {top["id"]}',
                 f'Pins incident #{top["rank"]} as a failure contract that '
                 'expects the agent to yield.')

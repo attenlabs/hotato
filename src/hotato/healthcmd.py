@@ -107,7 +107,7 @@ def missing_key_message(stack: str) -> str:
 def retell_ids_message() -> str:
     """How to name explicit Retell calls to check."""
     return ("pass the call ids to check, e.g. "
-            "hotato retell health --call-id CALL_ID (repeat --call-id for "
+            "hotato scan --from retell --call-id CALL_ID (repeat --call-id for "
             "more), or omit them to list recent calls.")
 
 
@@ -236,7 +236,7 @@ def run_health(
         print(_errors.safe_json_dumps(payload, indent=2))
         return 0
 
-    print(f"hotato {stack} health: pulled {len(res['pulled'])} of "
+    print(f"hotato scan --from {stack}: pulled {len(res['pulled'])} of "
           f"{res['listed']} listed call{'s' if res['listed'] != 1 else ''} "
           f"({len(res['skipped'])} skipped, last {last}) -> {out_dir}")
     if allow_mono:

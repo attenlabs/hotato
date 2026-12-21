@@ -109,18 +109,20 @@ def moment(db: DbSession, settings, item: m.ReviewItem) -> Dict[str, Any]:
     if call is not None:
         tl = call.timeline if isinstance(call.timeline, dict) else {}
         rel = call.audio_path
-        target = turns.pin_target(tl.get("incidents") or [])
+        from . import callview, testset
+        target = testset.pick_incident(callview.incidents_for(call, tl), tl.get("onset"))
         onset = target.get("at_s") if target else None
     elif sc is not None:
         tl = sc.timeline if isinstance(sc.timeline, dict) else {}
         rel = sc.audio_path
-        target = turns.pin_target(tl.get("incidents") or [], tl.get("onset"))
-        onset = tl.get("onset")
-        if onset is None and target:
-            onset = target.get("at_s")
+        target = (turns.timeline_pin(tl) if tl.get("pin") else
+                  turns.pin_target(tl.get("incidents") or [], tl.get("onset"))
+                  if tl.get("onset") is not None else None)
+        onset = target.get("at_s") if target else None
     else:
         return {"audio": None, "onset": None, "ref": None}
     return {"audio": simrun.audio_file(settings, rel), "onset": onset,
+            "kind": target.get("type") if target else None,
             "ref": target.get("ref") if target else None}
 
 
@@ -157,7 +159,7 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
     mo = moment(db, settings, item)
     if mo["audio"] is None:
         item.fixture_detail = ("No recording is kept for this call, so no fixture was "
-                               "written; pin it from the CLI with `hotato pin`.")
+                               "written. Check the original recording locally.")
         return
     if mo["onset"] is None:
         item.fixture_detail = "The recording has no barge-in or talk-over moment to cut."
@@ -170,6 +172,9 @@ def label(db: DbSession, settings, item: m.ReviewItem, user: m.User, *,
         item.fixture_detail = "Invalid fixture directory."
         return
     try:
+        from ..contract import _gate_moment
+        _gate_moment(mo["kind"], {"stereo": mo["audio"]}, float(mo["onset"]),
+                     "stereo", 0, 1, item.expected)
         _fixture.create_fixture(
             stereo=mo["audio"], fixture_id=fid, title=item.title[:200],
             onset_sec=float(mo["onset"]), expect=item.expected,

@@ -221,7 +221,8 @@ def test_json_format_has_a_stable_shape(corpus_folder, capsys):
         "window",
     }
     # the note is the honest label contract, never a verdict
-    assert "hotato pin --stereo WAV --onset" in doc["note"]
+    # no pinnable row among the top 5 here: the note never teaches pin for a gap
+    assert "No pinnable barge-in or talk-over is shown" in doc["note"]
 
 
 # --- salience ordering: echo caveat never outranks a real overlap ----------

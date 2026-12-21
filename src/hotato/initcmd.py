@@ -349,8 +349,8 @@ def _starter_contracts_readme() -> str:
         "    hotato pin --stereo bad-call.wav --onset 42.18 "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
-        "    # or, from a scan candidate:\n"
-        "    hotato pin --promote hotato-scan.json#1 "
+        "    # or, replace N with an eligible rank from a single-recording scan:\n"
+        "    hotato pin --promote hotato-scan.json#N "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
         "Verify the battery (the CI gate):\n"
@@ -432,8 +432,8 @@ def _starter_hotato_md(stack: str) -> str:
             "    # (stored once, locally, mode 0600)\n"
             f"    hotato scan --from {stack} --since 7d --format json "
             "> hotato-scan.json\n"
-            "    # pick a real candidate moment, then:\n"
-            "    hotato pin --promote hotato-scan.json#1 --expect yield "
+            "    # replace REF with a barge-in or talk-over from calls[].pin_refs:\n"
+            "    hotato pin REF --expect yield "
             "--id refund-cutoff-001 --out contracts\n"
         )
         capture_note = ""
@@ -588,7 +588,8 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
             cd,
             f"hotato connect {stack} --api-key YOUR_API_KEY",
             f"hotato scan --from {stack} --since 7d --format json > hotato-scan.json",
-            "hotato pin --promote hotato-scan.json#1 --expect yield "
+            "# replace REF with an eligible entry from calls[].pin_refs",
+            "hotato pin REF --expect yield "
             "--id refund-cutoff-001 --out contracts",
         ]
     elif stack in _STARTER_GENERIC:

@@ -551,7 +551,8 @@ def _event_incidents(result: dict) -> Tuple[List[dict], Dict[str, Optional[float
             latency = max(latency, gap)
         if kind in ("barge-in", "talk-over") and over is not None:
             talk_over = max(talk_over, over)
-        out.append({"type": kind, "severity": inc["severity"].lower(),
+        out.append({**{k: inc[k] for k in ("two_channel", "verdict_eligible") if k in inc},
+                    "type": kind, "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]),
                     "detail": str(inc.get("detail") or "")})
     extra: Dict[str, Optional[float]] = {"dead_air_s": dead_air, "latency_gap_s": latency,

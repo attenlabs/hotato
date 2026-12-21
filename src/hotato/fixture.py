@@ -55,8 +55,8 @@ __all__ = [
     "PROMOTED_BY",
 ]
 
-CREATED_BY = "hotato fixture create"
-PROMOTED_BY = "hotato fixture promote"
+CREATED_BY = "hotato pin"
+PROMOTED_BY = "hotato pin --promote"
 
 # Same slug rule as the corpus label schema (corpus/label.schema.json).
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -468,7 +468,7 @@ def _load_result(path: str, *, allow_scan: bool = False) -> dict:
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{path!r} is not JSON ({exc}); pass the file written by "
-                "hotato analyze FOLDER --format json --out FILE"
+                "hotato check WAV --rank --state FILE"
             ) from exc
     if allow_scan and isinstance(doc, dict) and doc.get("kind") == "scan":
         # A single scan names its recording once, not on every candidate.
@@ -537,6 +537,18 @@ def _resolve_candidate(doc: dict, *, path: str, call, number: int) -> dict:
     return pool[number - 1]
 
 
+def candidate_channels(doc: dict, caller: int, agent: int) -> tuple:
+    """A ref names the original role mapping as well as the recording."""
+    mapping = doc.get("channel_mapping", doc.get("config", {}))
+    if not isinstance(mapping, dict):
+        raise ValueError("invalid channel mapping in candidate report")
+    if "channel_mapping" in doc or "caller_channel" in mapping or "agent_channel" in mapping:
+        caller, agent = mapping.get("caller_channel"), mapping.get("agent_channel")
+        if type(caller) is not int or type(agent) is not int or caller == agent:
+            raise ValueError("invalid channel mapping in candidate report")
+    return caller, agent
+
+
 def gate_candidate(doc: dict, cand: dict, *, path: str, call, expect=None) -> str:
     """The one rule (:mod:`hotato.incident_actions`) for a ``FILE#N`` ref:
     returns the expect decision or raises ``ActionRefused`` (a ValueError)
@@ -545,10 +557,19 @@ def gate_candidate(doc: dict, cand: dict, *, path: str, call, expect=None) -> st
 
     pool = [c for c in doc["candidates"]
             if call is None or call in _call_names(str(c.get("source", "")))]
+    def incident(c):
+        status = doc.get("verdict_status") or {}
+        return _rule.normalize(
+            c, two_channel=bool(c.get("two_channel", True) and doc.get("two_channel", True)),
+            verdict_eligible=bool(c.get("verdict_eligible", True)
+                                  and status.get("mode") != "transcript"
+                                  and status.get("eligible", True)
+                                  and doc.get("verdict_eligible", True)))
+
     prefix = f"{path}#" + (f"{call}:" if call is not None else "")
     alts = [f"{prefix}{i}" for i, c in enumerate(pool, 1)
-            if _rule.eligible_actions(_rule.normalize(c))]
-    return _rule.check_action(_rule.normalize(cand), "pin", expect, alts[:3])
+            if _rule.eligible_actions(incident(c))]
+    return _rule.check_action(incident(cand), "pin", expect, alts)
 
 
 def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
@@ -574,6 +595,11 @@ def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
         )
     ref_dir = os.path.dirname(os.path.abspath(ref_path))
     roots = [doc.get("folder_path")]
+    if doc.get("kind") == "scan" and roots[0]:
+        original = os.path.join(roots[0], source)
+        if not os.path.isfile(original):
+            raise ValueError(f"the source recording {original!r} was not found; pass --folder DIR")
+        return original
     fname = doc.get("folder")
     if fname:
         roots += [fname, os.path.join(ref_dir, fname)]
@@ -622,7 +648,7 @@ def promote_candidate(
     file that is not a sweep/analyze result, a source recording that does
     not resolve, or a candidate whose fixture is not scorable."""
     path, call, number = parse_candidate_ref(ref)
-    doc = _load_result(path)
+    doc = _load_result(path, allow_scan=True)
     cand = _resolve_candidate(doc, path=path, call=call, number=number)
     gate_candidate(doc, cand, path=path, call=call, expect=expect)
     audio = _resolve_source_audio(doc, cand, ref_path=path, folder=folder)
@@ -631,6 +657,12 @@ def promote_candidate(
             f"the candidate at {ref!r} has no 't_sec' (onset position); "
             f"{path!r} does not look like a hotato scan result"
         )
+    from .contract import _gate_moment
+
+    caller_channel, agent_channel = candidate_channels(doc, caller_channel, agent_channel)
+    _gate_moment(cand.get("kind"), {"stereo": audio}, float(cand["t_sec"]),
+                 "stereo", caller_channel, agent_channel, expect,
+                 bool((doc.get("trust") or {}).get("channel_map_confirmed")))
     result = create_fixture(
         stereo=audio,
         fixture_id=fixture_id,

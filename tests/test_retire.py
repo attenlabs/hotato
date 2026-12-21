@@ -245,7 +245,7 @@ PROBES = {
     "capture": (None, "scan --from vapi --demo", "runs"),
     "pull": (None, "scan --from vapi --api-key k --limit 1", "runs"),
     "sweep": ("sweep --stack vapi --api-key k --limit 1", "scan --from vapi --api-key k --limit 1", "runs"),
-    "fixture": (None, "pin --stereo {W} --onset 3 --expect yield --id f1 --out fx", "runs"),
+    "fixture": (None, "pin --stereo {W} --onset 2.79 --expect yield --id f1 --out fx", "runs"),
     "regression": (None, "pin --promote {CAND}#2 --expect yield --id f2 --out fx2", "runs"),
     "contract inspect": ("contract inspect {CT1}", "pin --inspect {CT1}", "same"),
     "contract pack": ("contract pack {CT1} --out p.zip", "pin --pack {CT1} --out p.zip", "same"),

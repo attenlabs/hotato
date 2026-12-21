@@ -765,14 +765,15 @@ def _case_page(request, ctx, user, db, run_pk, case_pk, status=200, **extra):
     has_audio = bool(sc and simrun.audio_file(request.app.state.settings, sc.audio_path))
     tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
     pin = tl.get("pin") or {}
-    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if has_audio else None
+    selected = turns.timeline_pin(tl) if has_audio else None
+    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if selected else None
     pinned = testset.item_for_case(db, r, c)
     extra.setdefault("testset_error", None)
     return render(request, "case.html", status, **_base(
         request, ctx, user, db, "tests", run=r, case=c, sim_case=sc, has_audio=has_audio,
         reason=turns.reason(_verdicts(c)), pin_cmd=pin_cmd,
         incidents=tl.get("incidents") or [], summary=turns.recording_summary(tl),
-        can_pin=bool(has_audio and pin.get("ref") and ctx.can_run), pinned=pinned,
+        can_pin=bool(selected and ctx.can_run), pinned=pinned,
         pinned_href=testset.source_href(pinned) if pinned else None,
         pinned_cmd=testset.verify_command(pinned) if pinned else None,
         pinned_bundle=bool(pinned and testset.bundle_dir(request.app.state.settings, pinned)),
@@ -2045,14 +2046,14 @@ def _call_page(request, ctx, user, db, c: m.Call, status: int = 200, **extra):
     tl = c.timeline if isinstance(c.timeline, dict) else None
     # a call is offered as a CI test when it carries a critical barge-in or
     # talk-over: the moment `hotato pin` turns into a yield contract
-    target = turns.pin_target((tl or {}).get("incidents") or [])
+    target = turns.pin_target((tl or {}).get("incidents") or [], (tl or {}).get("onset"))
     critical = any(turns.is_pinnable(i) and i.get("severity") == "critical"
                    for i in c.incidents or [])
     pin_cmd = None
     if critical and audio and target and target.get("ref") \
             and target.get("severity") == "critical":
         pin_cmd = turns.pin_commands(target["ref"], "yield", filename=f"{c.call_id}.wav")
-    elif critical:
+    elif critical and not tl:
         pin_cmd = turns.monitor_pin_command(c.call_id, c.report_path)
     n_warn = sum(1 for i in c.incidents or [] if i.get("severity") != "critical")
     pk = callview.peaks(audio)
@@ -2210,7 +2211,10 @@ def call_to_testset(call_pk: str, request: Request, expect: str = Form("yield"),
                     user=Depends(require_user), db: DbSession = Depends(get_db)):
     c = _call(db, ctx, call_pk)
     try:
-        _item, created = _pin_call(request, ctx, user, db, c, expect, _float_or_none(at_s))
+        onset = _float_or_none(at_s)
+        if at_s.strip() and onset is None:
+            raise testset.TestSetError("Invalid incident time; no moment was pinned.")
+        _item, created = _pin_call(request, ctx, user, db, c, expect, onset)
     except testset.TestSetError as exc:
         db.rollback()
         return _call_page(request, ctx, user, db, c, 400, testset_error=str(exc))
@@ -2308,10 +2312,7 @@ def case_to_testset(run_pk: str, case_pk: str, request: Request,
     sc = db.get(m.SimCase, c.id)
     tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
     pin = tl.get("pin") or {}
-    incident = None
-    if pin.get("ref"):
-        incident = next((i for i in tl.get("incidents") or [] if i.get("ref") == pin["ref"]),
-                        None)
+    incident = turns.timeline_pin(tl)
     try:
         _item, created = testset.add(
             request.app.state.settings, db, ctx.project, user, source_kind="case",

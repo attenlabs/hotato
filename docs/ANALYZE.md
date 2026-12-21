@@ -1,16 +1,18 @@
-# `hotato analyze <folder>`: drop a folder, hear the bug
+# `hotato check FOLDER --out FILE`: drop a folder, hear the bug
 
 Point it at a folder of dual-channel call recordings and it finds the
 worst turn-taking moments across all of them, ranks them, and lets you
 hear each one.
 
 ```bash
-hotato analyze ./recordings
+hotato check ./recordings --out hotato-analyze.html
 ```
 
-Writes one self-contained, offline HTML dashboard (`hotato-analyze.html`
-by default) and opens it. A bare folder as the first argument routes here
-too: `hotato ./recordings`.
+Writes an offline HTML dashboard and the ranked candidates beside it
+(`hotato-analyze.json`, with a content suffix if necessary to protect an
+existing report). Pin buttons use that file and the displayed rank. Run the
+copied command in the report directory. Only a barge-in or talk-over with
+confirmed channel roles can be pinned, never a gap or suspected echo.
 
 ## What it does
 

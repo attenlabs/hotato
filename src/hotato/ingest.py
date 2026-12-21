@@ -447,7 +447,7 @@ def render_candidates_html(scan: dict, *, top: int = 0) -> str:
         "<h1 class='h1'>hotato ingest - candidate moments</h1>",
         f"<div class='tagline'>{esc(scan.get('source', ''))} &middot; "
         f"{esc(dur)}s &middot; {total} candidate moment{plural}</div>",
-        f"<div class='subtle'>{esc(scan.get('note', ''))}</div>",
+        f"<div class='subtle'>{esc(_scan.visible_note(scan.get('note', ''), shown))}</div>",
         "</div></header>",
     ]
     if total == 0:
@@ -473,12 +473,6 @@ def render_candidates_html(scan: dict, *, top: int = 0) -> str:
                 f"<td>{esc(detail)}</td></tr>"
             )
         body.append("</tbody></table>")
-    body.append(
-        "<p class='subtle'>These are timing candidates, not verdicts. Review one, "
-        "then promote it to a permanent regression test with "
-        "<span class='mono'>hotato pin --stereo WAV --onset &lt;t&gt; "
-        "--expect yield|hold --id ID --out DIR</span>.</p>"
-    )
     body.append(_report._footer())
     body.append("</main>")
 
@@ -645,16 +639,12 @@ def _scan_and_report(stack: str, path: str, *, caller_channel: int,
         capped = dict(result)
         if top > 0:
             capped["candidates"] = result["candidates"][:top]
+        from .scan import visible_note
+        capped["note"] = visible_note(capped["note"], capped["candidates"])
         capped["shown"] = len(capped["candidates"])
         if record is not None:
             capped["call_record"] = record
         print(_errors.safe_json_dumps(capped, indent=2))
     else:
         print(_scan.render_text(result, top=top))
-        print(
-            "\nNext: review a candidate, then promote it with "
-            "`hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR` (use "
-            "--expect hold when the agent was right to keep talking). "
-            "ingest never labels for you."
-        )
     return 0

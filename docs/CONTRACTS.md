@@ -83,10 +83,11 @@ hotato pin --promote candidates.json#1 \
 `agent_start_during_caller`). A yield/hold contract measures what the agent
 does when the caller cuts in, so `pin` refuses a dead-air, slow-reply or echo
 row and lists the rows it can pin. `--onset` is held to the same rule: a time
-that lands on one of those rows is refused.
+must match an overlap onset within 0.02 seconds. Promotion checks the
+kind and time again on the source recording.
 
-The scan stores the recording’s basename. Run `pin` from the recording
-directory, keep the WAV beside the JSON, or pass `--folder DIR` to `pin`.
+The scan stores the recording’s basename and local folder. If you move the
+recording, pass `--folder DIR` to `pin`.
 
 From a raw two-channel recording you already have:
 

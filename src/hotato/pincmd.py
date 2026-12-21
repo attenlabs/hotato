@@ -10,7 +10,7 @@ pin route delegates to the fleet machinery.
 Ref forms:
 
   apx-<12hex>#<rank>   one specific incident (the rank the autopsy printed)
-  apx-<12hex>          the call's top critical incident
+  apx-<12hex>          the call's top critical barge-in or talk-over
 
 Resolution is offline, from the autopsy envelope ``hotato check`` /
 ``hotato scan`` persisted (``autopsy-<id>.json`` under ``./hotato-output/``,
@@ -82,12 +82,12 @@ _REF_RE = re.compile(r"^(apx-[0-9a-f]{12})(?:#([0-9]+))?$")
 def parse_pin_ref(ref: str):
     """Split an autopsy ref into ``(autopsy_id, rank_or_None)``. ``rank`` is
     1-based (the rank the autopsy output printed); ``None`` selects the
-    call's top critical incident. A malformed ref raises ValueError."""
+    call's top critical barge-in or talk-over. A malformed ref raises ValueError."""
     m = _REF_RE.match((ref or "").strip())
     if not m:
         raise ValueError(
             f"{ref!r} is not an autopsy ref; use apx-<12hex>#<rank> for one "
-            "incident or apx-<12hex> for the call's top critical incident "
+            "incident or apx-<12hex> for the call's top critical barge-in or talk-over "
             "(the ids hotato check prints on its pin: line)"
         )
     rank = int(m.group(2)) if m.group(2) else None
@@ -134,7 +134,7 @@ def _incident_of(doc: dict, inc: dict) -> "_rule.Incident":
         caller_channel=mapping.get("caller_channel"),
         agent_channel=mapping.get("agent_channel"),
         source_digest=str(doc.get("id") or ""),
-        two_channel=bool(doc.get("mode") == "stereo" and inc.get("scan_kind")),
+        two_channel=bool(doc.get("mode") == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind")),
     )
 
 
@@ -161,28 +161,18 @@ def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
             raise ValueError(
                 f"{apx} has no critical barge-in or talk-over to pin; the "
                 f"rows that can be pinned are: {', '.join(refs)}")
-        if crit:
-            # nothing pinnable at all: say why for the top critical row
-            sel = _incident_of(doc, crit[0])
-            if not sel.two_channel:
-                raise ValueError(
-                    f"{apx}: this was measured best-effort on a mono "
-                    "(one-channel) recording; a contract requires the "
-                    "two-channel deterministic path (caller and agent on "
-                    "separate channels). Export a two-channel recording, "
-                    "re-run hotato check, and pin from that output.")
-            raise ValueError(f"{apx}: " + _rule.refusal_message(sel))
-        raise ValueError(
-            f"{apx} has no critical incidents; name one explicitly: "
-            f"{apx}#1..#{len(incidents)}"
-        )
+        # No eligible row: give the same refusal as an explicit selection.
+        _rule.check_action(_incident_of(doc, (crit or incidents)[0]))
     if rank > len(incidents):
         raise ValueError(
             f"incident rank {rank} is out of range: {apx} recorded "
             f"{len(incidents)} incident{'s' if len(incidents) != 1 else ''}, "
             f"numbered 1..{len(incidents)} in rank order"
         )
-    return incidents[rank - 1]
+    matches = [i for i in incidents if i.get("rank") == rank]
+    if len(matches) != 1:
+        raise ValueError(f"missing or duplicate incident rank {rank}; re-run hotato check")
+    return matches[0]
 
 
 def run_pin(
@@ -211,14 +201,6 @@ def run_pin(
     rank = int(inc["rank"])
 
     sel = _incident_of(doc, inc)
-    if not sel.two_channel:
-        raise ValueError(
-            f"{apx}#{rank} was measured best-effort on a mono (one-channel) "
-            "recording; a contract requires the two-channel deterministic "
-            "path (caller and agent on separate channels). Export a "
-            "two-channel recording, re-run hotato check, and pin from "
-            "that output."
-        )
     # the one rule: a barge-in or talk-over only (a refusal names the rows
     # that can be pinned)
     chosen = _rule.check_action(sel, "pin", expect,

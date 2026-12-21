@@ -328,7 +328,8 @@ def test_cli_investigate_demo_help_lists_the_example():
     for action in parser._actions:
         if isinstance(action, __import__("argparse")._SubParsersAction):
             help_text = action.choices["investigate"].format_help()
-            assert "hotato investigate --demo" in help_text
+            assert "hotato check --rank --demo" in help_text
+            assert "hotato investigate --demo" not in help_text
 
 
 # --- the label step: a real signed, CI-ready contract ----------------------
@@ -645,7 +646,7 @@ def test_investigate_label_capture_origin_is_none_for_a_non_investigate_ref(
             "kind": "analyze",
             "folder": os.path.basename(str(audio_dir)),
             "folder_path": str(audio_dir),
-            "candidates": [{"source": "call.wav", "t_sec": 2.40,
+            "candidates": [{"source": "call.wav", "t_sec": 2.19,
                             "kind": "overlap_while_agent_talking"}],
         }, fh)
     ref = f"{out_path}#1"

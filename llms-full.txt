@@ -1094,7 +1094,7 @@ through the same contract machinery (`hotato contract create` on the
 recording at the incident's onset):
 
 ```bash
-hotato pin apx-cc33f46fad58        # the call's top critical incident
+hotato pin apx-cc33f46fad58        # the first eligible critical incident
 hotato pin apx-cc33f46fad58#2      # one specific incident
 ```
 
@@ -1165,6 +1165,7 @@ The labeled-review path does the same through `hotato check --rank`:
 
 ```bash
 hotato check call.wav --rank                  # ranked candidates + the label command
+# Use #1 only if that row shows a pin command.
 hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 hotato contract verify contracts/ --junit hotato.xml   # the CI gate
 ```
@@ -1345,10 +1346,11 @@ hotato pin --promote candidates.json#1 \
 `agent_start_during_caller`). A yield/hold contract measures what the agent
 does when the caller cuts in, so `pin` refuses a dead-air, slow-reply or echo
 row and lists the rows it can pin. `--onset` is held to the same rule: a time
-that lands on one of those rows is refused.
+must match an overlap onset within 0.02 seconds. Promotion checks the
+kind and time again on the source recording.
 
-The scan stores the recording’s basename. Run `pin` from the recording
-directory, keep the WAV beside the JSON, or pass `--folder DIR` to `pin`.
+The scan stores the recording’s basename and local folder. If you move the
+recording, pass `--folder DIR` to `pin`.
 
 From a raw two-channel recording you already have:
 
@@ -4673,19 +4675,21 @@ No model is called and nothing leaves your machine except the replay itself.
 FILE: docs/ANALYZE.md
 ================================================================================
 
-# `hotato analyze <folder>`: drop a folder, hear the bug
+# `hotato check FOLDER --out FILE`: drop a folder, hear the bug
 
 Point it at a folder of dual-channel call recordings and it finds the
 worst turn-taking moments across all of them, ranks them, and lets you
 hear each one.
 
 ```bash
-hotato analyze ./recordings
+hotato check ./recordings --out hotato-analyze.html
 ```
 
-Writes one self-contained, offline HTML dashboard (`hotato-analyze.html`
-by default) and opens it. A bare folder as the first argument routes here
-too: `hotato ./recordings`.
+Writes an offline HTML dashboard and the ranked candidates beside it
+(`hotato-analyze.json`, with a content suffix if necessary to protect an
+existing report). Pin buttons use that file and the displayed rank. Run the
+copied command in the report directory. Only a barge-in or talk-over with
+confirmed channel roles can be pinned, never a gap or suspected echo.
 
 ## What it does
 
@@ -4791,11 +4795,11 @@ hotato check --rank --stack vapi --call-id <id>
 hotato pin --promote .hotato/investigate-state.json#<n> --expect yield --reviewer you --out contracts
 ```
 
-`check --rank` prints a ranked candidate for each timing moment. A barge-in
+`check --rank --all --top 0` lists every candidate. An eligible barge-in
 or talk-over row carries the exact label command; a dead-air or slow-reply
 row says `not pinnable` (a yield/hold test measures what the agent does when
 the caller cuts in, so it would test a different moment), so pick the
-number of a barge-in or talk-over row. `pin` writes a signed contract bundle to
+number of a barge-in or talk-over row. `pin` writes a contract bundle (signed only with a key and human review) to
 `contracts/<contract-id>.hotato/`. Commit it, and CI gates on
 `hotato prove --contracts contracts/`, which exits non-zero when a contract
 regresses.
@@ -5161,7 +5165,7 @@ hotato check --demo --platform vapi
 
 ## hotato pin
 
-Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato check prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical incident. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
+Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato check prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical barge-in or talk-over. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
 
 Arguments: `ref`.
 
@@ -8273,7 +8277,8 @@ Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
 turn each barge-in or talk-over into a CI-ready contract (signed only with a signing key).
-A dead-air or slow-reply row prints `not pinnable: dead air (silence timing)`
+Dead air prints `not pinnable: dead air (silence timing)` and a slow reply
+prints `not pinnable: latency spike (silence timing)`
 instead: a yield/hold test measures what the agent does when the caller cuts
 in, so it cannot stand in for a silence.
 
@@ -8310,7 +8315,7 @@ Flags: `--min-gap` (min. gap in seconds to surface, default `2.0`), `--top`
 
 ### What it reports
 
-The text report highlights one candidate and prints its `pin` command,
+The text report highlights one candidate and prints its `pin` command if eligible,
 capture origin, input health and verdict status. Use the rank in that
 command: the highlighted moment need not be `#1`. `--all` shows the
 other candidates up to `--top`. JSON output also respects `--top`;
@@ -8346,7 +8351,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato check FOLDER` writes, so it's a
+written) with a ranked `candidates` list. Unlike a folder health summary, it is a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract
@@ -8366,8 +8371,9 @@ hotato pin --promote .hotato/investigate-state.json#1 \
 Writes `contracts/<id>.hotato/`. The id defaults to a slug from the source,
 onset, and label; `--id` names it, `--force` overwrites. `--pre`/`--post`
 (defaults `2.0`/`6.0`) set the clip window before/after the onset;
-`--no-clip` keeps the full recording. If the verdict path was refused, add
-`--confirm-channels` to carry it through `contract verify`. Source
+`--no-clip` keeps the full recording. If the mapping was refused, verify it and rerun `check --rank` with
+`--confirm-channels` before pinning. The state carries the confirmed mapping.
+Confirmation does not clear crosstalk. Source
 basenames are redacted by default; `--include-identifiers` keeps them.
 
 A contract, not a bare fixture, is the point: it carries the trust block,
@@ -12663,7 +12669,7 @@ deployment.
 # auto-pull stacks
 hotato connect vapi --api-key <key>
 hotato check --rank --stack vapi --call-id CALL_ID
-# replace CALL_ID above, then choose a candidate number from the ranking:
+# replace CALL_ID above, then replace #1 with a rank that shows a pin command:
 hotato pin --promote .hotato/investigate-state.json#1 \
     --expect yield --id refund-cutoff-001 --out contracts
 

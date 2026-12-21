@@ -344,6 +344,8 @@ def run_scan_folder(
         calls.append({
             "source": rel,
             "autopsy_id": call_result["id"],
+            "pin_refs": [i["id"] for i in call_result["incidents"]
+                         if i.get("eligible_actions", {}).get("pin")],
             "mode": call_result["mode"],
             "duration_sec": call_result["duration_sec"],
             "channel_swap_suspected": bool(
@@ -879,11 +881,9 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
         )
     lines.append(f"  report:   {result['report_path']}")
     lines.append(f"  envelope: {result['envelope_path']}")
-    if result["calls"]:
-        lines.append(
-            "  pin: hotato pin <autopsy-id> pins a call's top critical "
-            "incident as a contract (each call's id is listed above)"
-        )
+    example = next((ref for c in result["calls"][:10] for ref in c.get("pin_refs", [])), None)
+    if example:
+        lines.append(f"  pin a barge-in or talk-over, e.g. hotato pin {example}")
     return "\n".join(lines)
 
 

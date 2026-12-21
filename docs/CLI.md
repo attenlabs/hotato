@@ -132,7 +132,7 @@ hotato check --demo --platform vapi
 
 ## hotato pin
 
-Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato check prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical incident. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
+Turn one autopsy incident into a portable .hotato failure contract through the existing contract machinery. The ref is the id hotato check prints: apx-<12hex>#<rank> for one incident, or apx-<12hex> for the call's top critical barge-in or talk-over. Resolution is offline, from the persisted autopsy envelope (autopsy-<id>.json under ./hotato-output/, or --from DIR), and the source recording's CURRENT bytes must still hash to the pinned id -- a changed file refuses rather than pinning a different call. BARGE-IN and TALK-OVER incidents pin (default --expect yield: the caller held the floor; pass --expect hold when the agent was right to keep talking); a mono-derived incident refuses because contracts require the two-channel deterministic path. Every refusal exits 2 with the reason and leaves no artifact.
 
 Arguments: `ref`.
 

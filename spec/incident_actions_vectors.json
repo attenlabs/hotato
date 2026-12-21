@@ -169,7 +169,7 @@
       "eligible_actions": {},
       "refusal": {
         "code": "not-pinnable",
-        "message": "This is a ECHO SUSPECTED moment (the caller channel may carry the agent's own audio at 3.30 s). A yield/hold test measures what the agent does when the caller cuts in, so pinning it would test a different moment and could pass. Pin a BARGE-IN or TALK-OVER row instead, or fix the echo suspected and run hotato check again."
+        "message": "This is an ECHO SUSPECTED moment (the caller channel may carry the agent's own audio at 3.30 s). A yield/hold test measures what the agent does when the caller cuts in, so pinning it would test a different moment and could pass. Pin a BARGE-IN or TALK-OVER row instead, or fix the suspected echo and run hotato check again."
       },
       "not_pinnable_line": "not pinnable: echo suspected (a caveat about leaked audio, not a turn)"
     }

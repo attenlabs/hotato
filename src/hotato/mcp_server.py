@@ -70,7 +70,7 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
     "scan": (
         "Pull recent calls from a voice platform (Vapi, Retell, Twilio) and check "
         "each one, or check a folder of recordings and get its health report: the "
-        "worst calls, per-category counts and each call's autopsy id for `pin`. "
+        "worst calls, per-category counts and each call's eligible `pin_refs`. "
         "demo=true with from=vapi runs on bundled calls with no key and no network. "
         "Platform pulls read the API key from the environment (VAPI_API_KEY, "
         "RETELL_API_KEY, TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN). " + _EXITS,
@@ -95,8 +95,8 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "Pin one incident from `check` or `scan` as a failure contract in the repo "
         "(contracts/<id>.hotato: the audio clip, the measured frames and the "
         "limits), so `prove` holds it red in CI until the agent is fixed. ref is "
-        "the autopsy id `check` returned (apx-<id> for the top critical incident, "
-        "apx-<id>#<rank> for one). Run it in the same directory as the check, or "
+        "the autopsy id `check` returned (apx-<id> for the top critical barge-in or talk-over, "
+        "apx-<id>#<rank> for a row with eligible_actions.pin). Run it in the same directory as the check, or "
         "pass from. " + _EXITS,
         {
             "ref": ("", "string", "apx-<id> or apx-<id>#<rank>, as check printed it"),
@@ -177,7 +177,7 @@ _OUTPUT_SCHEMA = {
 
 _CORE_INSTRUCTIONS = (
     "hotato tests voice agents on this machine. Find and fix: check (demo=true first, then a recording) or "
-    "scan -> pin the autopsy id -> prove contracts=contracts; init wires prove into CI.")
+    "scan -> pin an eligible ref -> prove contracts=contracts; init wires prove into CI.")
 
 
 def available_tools() -> Tuple[str, ...]:

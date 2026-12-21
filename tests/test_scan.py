@@ -156,8 +156,9 @@ def test_header_states_the_labeling_contract(long_call, capsys):
     path, _ = long_call
     assert cli.main(["scan", "--stereo", path]) == 0
     out = capsys.readouterr().out
-    assert "Candidates are timing events. You decide the expected behavior." in out
-    assert "label it with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR" in out
+    # long_call has only a slow reply: the header never teaches pin for a gap
+    assert "Candidates are timing events. No pinnable barge-in or talk-over was found." in out
+    assert "hotato pin --stereo WAV --onset" not in out
 
 
 # --- agent self-truncation with a silent caller ---------------------------

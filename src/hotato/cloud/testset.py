@@ -266,10 +266,7 @@ def pick_incident(incidents: Sequence[Dict[str, Any]], at_s: Optional[float] = N
         return None
     if at_s is None:
         norm = [i for i in norm if i.get("fault", True)]
-    target = turns.pin_target(norm, at_s)
-    if target is None or (at_s is not None and abs(float(target.get("at_s") or 0) - at_s) >= 0.02):
-        return None
-    return target
+    return turns.pin_target(norm, at_s)
 
 
 def add(settings, db: DbSession, project: m.Project, user: m.User, *, source_kind: str,
@@ -291,6 +288,8 @@ def add(settings, db: DbSession, project: m.Project, user: m.User, *, source_kin
     kind = str(incident.get("type") or "").replace("_", "-")
     try:
         _rule.check_action(_rule.normalize(incident), "pin", expect)
+        if not turns.is_pinnable(incident):
+            _rule.check_action(_rule.normalize(incident, verdict_eligible=False), "pin", expect)
     except _rule.ActionRefused as exc:
         raise TestSetError(exc.message) from exc
     audio = simrun.audio_file(settings, audio_rel)

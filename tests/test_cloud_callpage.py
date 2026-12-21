@@ -535,10 +535,9 @@ def test_nan_moment_and_corrupt_recording_are_refused(app, alice):
     out = keep_recording(app, "nan-1")
     page = f"/p/{alice.pid}/calls/{call_pk(app, 'nan-1')}"
     r = alice.post(f"{page}/testset", {"expect": "yield", "at_s": "nan"}, form_page=page)
-    assert r.status_code == 303      # nan is no moment: the first critical incident is pinned
+    assert r.status_code == 400 and "Invalid incident time" in r.text
     with app.state.sessions() as db:
-        (item,) = db.scalars(select(m.TestSetItem)).all()
-        assert item.onset_s == 2.0
+        assert db.scalars(select(m.TestSetItem)).all() == []
     assert testset.pick_incident([BARGE], float("nan")) is None
     # a stored recording that is not a WAV: the reason, not a server error
     with open(out.audio_path, "wb") as fh:

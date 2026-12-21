@@ -138,8 +138,9 @@ def test_pin_commands_use_the_cli_and_quote_names():
                                 "hotato prove --contracts contracts"]
     assert turns.pin_commands(None, "yield") is None
     assert "hotato check 'a b.wav'" in turns.pin_commands("apx-0#1", None, filename="a b.wav")
-    assert turns.monitor_pin_command("c 1", "/srv/mon/autopsy/autopsy-apx-1.html").splitlines()[0] \
-        == "hotato monitor pin 'c 1' --store /srv/mon"
+    cmd = turns.monitor_pin_command("c 1", "/srv/my mon/autopsy/autopsy-apx-0123456789ab.html")
+    assert cmd.splitlines()[0] == "hotato pin apx-0123456789ab --from '/srv/my mon/autopsy'"
+    assert turns.monitor_pin_command("c 1", "/srv/mon/autopsy/autopsy-apx-1.html") is None
     assert turns.monitor_pin_command("c1", "https://example.com/r.html") is None
     incs = [{"type": "dead-air", "severity": "critical", "at_s": 1.0},
             {"type": "barge-in", "severity": "warning", "at_s": 2.0},

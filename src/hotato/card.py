@@ -551,7 +551,7 @@ def _render_verify(v: dict) -> str:
         raise ValueError(
             "this verify result does not support a claim (too few "
             "previously-failing fixtures, or nothing now passes); no card. "
-            "Run hotato verify with enough paired fixtures first."
+            "Use enough paired fixtures with hotato prove --before before.json --after after.json."
         )
     if (hold.get("regressed") or 0) > 0:
         raise ValueError(

@@ -155,7 +155,8 @@ def test_vapi_health_pull_scan_score_composition(monkeypatch, capsys):
     _install(monkeypatch, _vapi_routes(_mixed_fleet()), seen)
     assert cli._dispatch(["vapi", "health"]) == 0
     out = capsys.readouterr().out
-    assert "hotato vapi health: pulled 4 of 4 listed calls" in out
+    assert "hotato vapi health" not in out
+    assert "hotato scan --from vapi: pulled 4 of 4 listed calls" in out
     # the score headline: sample size + policy sha beside it, the
     # small-sample label (4 < 20 eligible calls), then the measured share
     # line as the formula
@@ -202,7 +203,8 @@ def test_retell_health_with_call_ids_composes(monkeypatch, capsys):
     _install(monkeypatch, routes)
     assert cli._dispatch(["retell", "health", "--call-id", "c1"]) == 0
     out = capsys.readouterr().out
-    assert "hotato retell health: pulled 1 of 1 listed call" in out
+    assert "hotato retell health" not in out
+    assert "hotato scan --from retell: pulled 1 of 1 listed call" in out
     assert "Voice Stability Score: 100/100" in out
     assert os.path.isfile(os.path.join(
         "hotato-output", "retell-calls", "retell__c1.wav"))
@@ -700,7 +702,8 @@ def test_synthflow_and_millis_health_are_thin_mono_aliases(
         out = capsys.readouterr().out
         # the pull layer got the stack and the mono routing, like bland
         assert seen == {"stack": stack, "allow_mono": True}
-        assert f"hotato {stack} health: pulled 1 of 1 listed call" in out
+        assert f"hotato {stack} health" not in out
+        assert f"hotato scan --from {stack}: pulled 1 of 1 listed call" in out
         assert "Mono scope:" in out
         assert "Best-effort mono observations: 1 call" in out
         assert "Voice Stability Score" not in out

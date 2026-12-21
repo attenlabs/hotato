@@ -82,7 +82,7 @@ _SUITE_ENERGY_ONLY_NOTE = (
 _SELF_TEST_NOTE = (
     "note: --suite is Hotato's SELF-TEST on synthetic fixtures -- it checks the "
     "tool itself, not your agent. To score YOUR agent, bring a real dual-channel "
-    "call: hotato capture --stack vapi --call-id CALL_ID  (see: hotato)"
+    "call: hotato scan --from vapi --call-id CALL_ID  (see: hotato)"
 )
 
 # The label contract, stated wherever yield/hold appears (canonical wording;
@@ -1548,6 +1548,7 @@ def _cmd_contract_create(args) -> int:
         agent_channel=args.agent_channel,
         include_identifiers=args.include_identifiers,
         confirm_channels=args.confirm_channels,
+        require_eligible=getattr(args, "require_eligible", False),
         reviewer_principal=args.reviewer,
         human_review_attested=args.i_attest_human_review,
     )
@@ -2381,6 +2382,9 @@ def _cmd_scan(args) -> int:
         agent_channel=args.agent_channel,
         min_gap_sec=args.min_gap,
     )
+    # A saved scan must resolve its own recording even when the result is
+    # written to another directory or a namesake exists in the working dir.
+    result["folder_path"] = os.path.dirname(os.path.abspath(args.stereo))
     if args.out:
         # The file gets EVERY candidate; --top caps only the stdout listing.
         _atomic_write_json(args.out, result)
@@ -2392,6 +2396,8 @@ def _cmd_scan(args) -> int:
         capped = dict(result)
         if args.top > 0:
             capped["candidates"] = result["candidates"][:args.top]
+        from .scan import visible_note
+        capped["note"] = visible_note(capped["note"], capped["candidates"])
         capped["shown"] = len(capped["candidates"])
         print(_errors.safe_json_dumps(capped, indent=2))
     else:
@@ -2436,6 +2442,8 @@ def _cmd_analyze(args) -> int:
         capped = dict(aggregate)
         if args.top > 0:
             capped["candidates"] = aggregate["candidates"][:args.top]
+        from .scan import visible_note
+        capped["note"] = visible_note(capped["note"], capped["candidates"])
         capped["shown"] = len(capped["candidates"])
         text = _errors.safe_json_dumps(capped, indent=2)
         if args.out:
@@ -2445,12 +2453,13 @@ def _cmd_analyze(args) -> int:
         return 0
     # Default: the self-contained HTML dashboard with the hear-the-bug player.
     out = args.out or "hotato-analyze.html"
+    sidecar = _analyze.write_report_json(aggregate, out, name=_analyze.DEFAULT_REPORT_JSON,
+                                         top=args.top)
     html_str = _analyze.build_dashboard_html(
         aggregate, per_file, top=args.top, audio_top=args.audio_top,
+        report_json=os.path.basename(sidecar),
     )
     _atomic_write_text(out, html_str)
-    _analyze.write_report_json(aggregate, out, name=_analyze.DEFAULT_REPORT_JSON,
-                               top=args.top)
     size = os.path.getsize(out)
     print(
         f"wrote analyze dashboard ({aggregate['total_candidates']} candidate "
@@ -3251,11 +3260,11 @@ def build_parser(include_registered: bool = True,
         epilog=(
             _exit_codes_epilog("sweep") + "\n\n"
             "Examples:\n"
-            "  hotato sweep --demo\n"
-            "  hotato sweep --stack vapi --since 7d\n"
-            "  hotato sweep\n"
-            "  hotato sweep --stack twilio --limit 100 --out calls.html\n"
-            "  hotato sweep --stack retell --call-id c1 --call-id c2\n"
+            "  hotato scan --from vapi --demo\n"
+            "  hotato scan --from vapi --since 7d\n"
+            "  hotato scan ./calls\n"
+            "  hotato scan --from twilio --limit 100 --out calls.html\n"
+            "  hotato scan --from retell --call-id c1 --call-id c2\n"
             "\n"
             "--demo uses bundled real calls (zero setup); --stack pulls then "
             "builds the dashboard; with no --stack, sweep uses your only "
@@ -3714,7 +3723,8 @@ def build_parser(include_registered: bool = True,
             + "\n\n"
             "Examples:\n"
             "  hotato scan --from vapi --demo --format json > hotato-sweep.json\n"
-            "  hotato contract create --from-candidate hotato-sweep.json#1 "
+            "  # Replace N with a barge-in or talk-over rank.\n"
+            "  hotato contract create --from-candidate hotato-sweep.json#N "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
             "  hotato contract create --stereo bad-call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
@@ -4400,7 +4410,7 @@ def build_parser(include_registered: bool = True,
             "Turn one autopsy incident into a portable .hotato failure "
             "contract through the existing contract machinery. The ref is "
             "the id hotato check prints: apx-<12hex>#<rank> for one "
-            "incident, or apx-<12hex> for the call's top critical incident. "
+            "incident, or apx-<12hex> for the call's top critical barge-in or talk-over. "
             "Resolution is offline, from the persisted autopsy envelope "
             "(autopsy-<id>.json under ./hotato-output/, or --from DIR), and "
             "the source recording's CURRENT bytes must still hash to the "
@@ -4414,7 +4424,7 @@ def build_parser(include_registered: bool = True,
         ),
         epilog=(
             _exit_codes_epilog("pin") + "\n\n"
-            "Examples (the bare ref pins the top critical incident; #N pins "
+            "Examples (the bare ref pins the top critical barge-in or talk-over; #N pins "
             "one specific incident; prove is the CI gate on the result):\n"
             "  hotato pin apx-cc33f46fad58\n"
             "  hotato pin apx-cc33f46fad58#1\n"
@@ -4425,7 +4435,7 @@ def build_parser(include_registered: bool = True,
     )
     pn.add_argument("ref", metavar="AUTOPSY_REF",
                     help="apx-<12hex>#<rank> for one incident, or apx-<12hex> "
-                         "for the call's top critical incident (the ids "
+                         "for the call's top critical barge-in or talk-over (the ids "
                          "hotato check prints on its pin: line)")
     pn.add_argument("--from", dest="from_dir", default="hotato-output",
                     metavar="DIR",
@@ -4868,9 +4878,9 @@ def build_parser(include_registered: bool = True,
         epilog=(
             _exit_codes_epilog("trust") + "\n\n"
             "Examples:\n"
-            "  hotato trust --stereo call.wav\n"
-            "  hotato trust --stereo call.wav --format json\n"
-            "  hotato trust --stereo call.wav && hotato scan --stereo call.wav"
+            "  hotato check call.wav --trust-only\n"
+            "  hotato check call.wav --trust-only --format json\n"
+            "  hotato check call.wav --trust-only && hotato scan --stereo call.wav"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -4925,9 +4935,9 @@ def build_parser(include_registered: bool = True,
         epilog=(
             _exit_codes_epilog("analyze") + "\n\n"
             "Examples:\n"
-            "  hotato analyze ./recordings\n"
-            "  hotato analyze ./recordings --out calls.html --audio-top 12\n"
-            "  hotato analyze ./recordings --format json\n"
+            "  hotato check ./recordings\n"
+            "  hotato check ./recordings --out calls.html --audio-top 12\n"
+            "  hotato check ./recordings --format json --out calls.json\n"
             "  hotato ./recordings\n"
             "  plain analyze writes the hotato-analyze.html dashboard; --format "
             "json gives ranked candidates for an agent; a bare folder routes "
@@ -5253,28 +5263,28 @@ def build_parser(include_registered: bool = True,
             "One recording in, ranked candidate turn-taking moments out: "
             "opens a local dual-channel WAV, or pulls one live from a "
             "connected stack (--stack/--call-id, reusing the same fetch "
-            "`hotato pull` uses), authenticates its capture origin (a "
+            "`hotato scan --from` uses), authenticates its capture origin (a "
             "previously-frozen fixture clip, a fetch from the stack's own "
             "API for a named call id, or an operator-asserted local file), "
             "runs the input-health / K6 verdict-eligibility gate (`hotato "
-            "trust`, contract mode), and scans it for candidate moments "
+            "check WAV --trust-only`, contract mode), and scans it for candidate moments "
             "(`hotato scan`). Discovery only: no intent is inferred and no "
             "verdict or label is ever fabricated here -- a suspected channel "
             "swap or crosstalk REFUSES the verdict path (advisory candidates "
             "are still shown) until you confirm the mapping or fix it. State "
             "persists to .hotato/investigate-state.json (also a valid "
-            "FILE#N candidate ref for `hotato fixture promote` / `hotato "
+            "FILE#N candidate ref for `hotato pin --promote` / `hotato "
             "contract create --from-candidate`)."
         ),
         epilog=(
             _exit_codes_epilog("investigate") + "\n\n" + _LABEL_NOTE + "\n\n"
             "Examples:\n"
-            "  hotato investigate --demo\n"
-            "  hotato investigate call.wav\n"
-            "  hotato investigate --stack vapi --call-id abc123\n"
-            "  hotato investigate --transcript chat.json   (score a text "
+            "  hotato check --rank --demo\n"
+            "  hotato check --rank call.wav\n"
+            "  hotato check --rank --stack vapi --call-id abc123\n"
+            "  hotato check --rank --transcript chat.json   (score a text "
             "transcript, no audio)\n"
-            "  hotato investigate label .hotato/investigate-state.json#1 "
+            "  hotato pin --promote .hotato/investigate-state.json#N "
             "--expect yield"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -5694,7 +5704,6 @@ def build_parser(include_registered: bool = True,
     p._hidden_help = dict(sub.hidden_help)
     _retire.add_fold_flags(p)
     _retire.hide_from_help(p)
-    _retire.add_fold_epilogs(p)
 
     return p
 
@@ -5772,6 +5781,7 @@ def _dispatch(raw) -> int:
     """Parse and run an argv without the removed-command gate: the internal
     entry for the code paths the public commands fold into (and their tests)."""
     parser = build_parser()
+    pin_request = raw[:1] == ["pin"]
     folded = _retire.fold(parser, raw)
     if folded is not None:
         # the replacement's own spelling, run through the existing code path:
@@ -5784,6 +5794,8 @@ def _dispatch(raw) -> int:
     parsed_argv = rerouted if rerouted is not None else raw
     args = _parse_args_json_aware(parser, parsed_argv)
     _settle_channels(args, parsed_argv)
+    if pin_request and folded and folded[:2] == ["contract", "create"]:
+        args.require_eligible = True
     # Bare `hotato` (no subcommand): the first-run screen (logo + the one
     # command to try). See hotato/intro.py.
     if getattr(args, "func", None) is None:

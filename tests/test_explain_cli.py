@@ -101,7 +101,8 @@ def test_html_writes_a_self_contained_report(tmp_path):
     assert rc == 1
     text = out_html.read_text(encoding="utf-8")
     assert "<html" in text
-    assert "hotato explain" in text
+    assert "hotato check --explain" in text
+    assert "hotato explain" not in text
 
 
 def test_dispatches_to_a_contract_bundle(tmp_path, capsys):
