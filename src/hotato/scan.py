@@ -257,6 +257,8 @@ def _rms(seg: List[float]) -> float:
 
 def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
     """Fold one decoded chunk of the two selected channels into ``stats``."""
+    if "correlation" in stats:
+        stats["correlation"].update(cs, as_)
     lin = stats["clip_lin"]
     for tag, ch in (("caller", cs), ("agent", as_)):
         if not ch:
@@ -580,6 +582,7 @@ def scan_recording(
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
     frames: Optional[tuple] = None,
     channel_map_confirmed: bool = False,
+    channel_explicit: bool = False,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
@@ -635,19 +638,12 @@ def scan_recording(
                 candidate.update(verdict_eligible=False, eligible_actions={})
         result["note"] = "Advisory timing only; the channel verdict was refused."
     from . import channels as _channels
-    from .trust import SPEECH_MIN_RUN_SEC, first_active_sec
 
-    fc = first_active_sec(caller, hop, SPEECH_MIN_RUN_SEC)
-    fa = first_active_sec(agent, hop, SPEECH_MIN_RUN_SEC)
     result["channel_mapping"] = _channels.mapping_block(
         caller_channel, agent_channel,
-        (caller_channel, agent_channel) != (0, 1),
-        _channels.swap_check(
-            fc if fc >= 0 else None, fa if fa >= 0 else None,
-            sum(caller) * hop, sum(agent) * hop,
-            _channels.turn_stats(caller, hop, SPEECH_MIN_RUN_SEC),
-            _channels.turn_stats(agent, hop, SPEECH_MIN_RUN_SEC),
-            caller_channel, agent_channel))
+        channel_explicit or (caller_channel, agent_channel) != (0, 1),
+        _channels.assess_mapping(
+            caller, agent, hop, caller_channel, agent_channel))
     return result
 
 

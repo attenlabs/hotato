@@ -16,6 +16,17 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The scan demo page shows pin commands only on rows that can be pinned, using the current `hotato pin --promote` command, and writes the JSON file the commands name beside the page.
 - Removed retired command names (`start`, `analyze`, `fixture promote`, `investigate`) from output text, the failure-record demo line and the docs.
 - `spec/incident_actions_vectors.json` holds shared test vectors for the rule, so a second implementation can be checked against the same cases.
+### Added
+
+- `spec/swap_check_vectors.json` holds golden cases (including the 1.0 s, 1.5 times and two-turn edges and missing first speech) for the channel-swap check. These cases are also available for browser parity checks.
+- `check` and `pin` accept `--aligned` with `--caller`/`--agent` (`aligned=True` in Python). This attests a common start, required when lengths differ by more than 0.5 s. Direct pair scores include `pair_alignment`. The same guard applies to mono pairs in `prove` and Deepgram ingest.
+- `hotato check` and `hotato check --trust-only` warn when the two channels are almost the same signal (a mono call copied to both, then re-encoded or given a different gain). Exactly equal channels were already refused; this only warns.
+- `channel_mapping.source` may be `browser-toggle`, and `swap_check` may carry `suspected_under_default`, in reports made on the hotato.dev/try page. See `docs/CHANNELS.md`.
+
+### Changed
+
+- `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
+- Short mono gaps are labeled SILENCE, not LATENCY SPIKE. Mono findings no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
 
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 

@@ -283,7 +283,7 @@ def call_record_from_events(entries: List[dict], *, call_id: Optional[str] = Non
 
 def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
                     caller: Optional[str] = None,
-                    agent: Optional[str] = None) -> str:
+                    agent: Optional[str] = None, aligned: bool = False) -> str:
     """Produce the two-channel WAV at ``dest``: copy a 2-channel ``stereo``
     file, or interleave two mono WAVs (``caller`` -> channel 0, ``agent`` ->
     channel 1). The mono files must share a sample rate (no resampling); the
@@ -326,6 +326,9 @@ def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
             f"the caller WAV is {sigs[0].sample_rate} Hz and the agent WAV is "
             f"{sigs[1].sample_rate} Hz; record both at one sample rate")
     a, b = sigs[0].channels[0], sigs[1].channels[0]
+    from ..channels import pair_alignment
+
+    pair_alignment(len(a) / sigs[0].sample_rate, len(b) / sigs[1].sample_rate, aligned)
     n = max(len(a), len(b))
     a = list(a) + [0.0] * (n - len(a))
     b = list(b) + [0.0] * (n - len(b))
@@ -336,7 +339,7 @@ def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
 def import_session(events_path: str, *, stereo: Optional[str] = None,
                    caller: Optional[str] = None, agent: Optional[str] = None,
                    keep: Optional[str] = None, wav_out: Optional[str] = None,
-                   call_id: Optional[str] = None) -> dict:
+                   call_id: Optional[str] = None, aligned: bool = False) -> dict:
     """Import one Deepgram Voice Agent session. Returns ``{"record", "wav",
     "record_path"}``. With ``keep`` the WAV and record are written into that
     directory as ``deepgram__<id>.wav`` / ``deepgram__<id>.call.json``;
@@ -355,7 +358,7 @@ def import_session(events_path: str, *, stereo: Optional[str] = None,
         fd, wav = tempfile.mkstemp(prefix="hotato-deepgram-", suffix=".wav")
         os.close(fd)
         try:
-            two_channel_wav(dest=wav, stereo=stereo, caller=caller, agent=agent)
+            two_channel_wav(dest=wav, stereo=stereo, caller=caller, agent=agent, aligned=aligned)
         except BaseException:
             try:
                 os.unlink(wav)
@@ -363,7 +366,7 @@ def import_session(events_path: str, *, stereo: Optional[str] = None,
                 pass
             raise
     if keep or wav_out:
-        two_channel_wav(dest=wav, stereo=stereo, caller=caller, agent=agent)
+        two_channel_wav(dest=wav, stereo=stereo, caller=caller, agent=agent, aligned=aligned)
     record["audio"].update({"path": wav, "channels": "dual",
                             "caller_channel": 0, "agent_channel": 1})
     record_path = None

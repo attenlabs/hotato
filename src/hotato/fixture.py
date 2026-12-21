@@ -34,6 +34,7 @@ import sys
 import tempfile
 from typing import Optional
 
+from . import channels as _channels
 from . import labelrecord as _labelrecord
 from ._engine.audio import write_wav
 from .core import (
@@ -67,7 +68,8 @@ _WHY_HOLD = ("Created from a real call moment. The label says the agent "
              "should hold.")
 
 
-def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel):
+def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel,
+                   aligned=False):
     """Resolve the input form into (caller_samples, agent_samples,
     sample_rate, source_name). Malformed input raises ValueError (exit 2)."""
     if stereo and (caller or agent):
@@ -97,6 +99,9 @@ def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel):
                 f"sample-rate mismatch (caller {c.sample_rate} Hz, agent "
                 f"{a.sample_rate} Hz); resample so both match."
             )
+        _channels.pair_alignment(
+            c.num_samples / c.sample_rate, a.num_samples / a.sample_rate,
+            aligned)
         n = min(c.num_samples, a.num_samples)
         return (c.get(0)[:n], a.get(0)[:n], c.sample_rate,
                 f"{os.path.basename(caller)}+{os.path.basename(agent)}")
@@ -205,6 +210,7 @@ def create_fixture(
     force: bool = False,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
     created_by: str = CREATED_BY,
     provenance_extra: Optional[dict] = None,
     reviewer_principal: Optional[str] = None,
@@ -261,6 +267,7 @@ def create_fixture(
     caller_samples, agent_samples, sample_rate, source = _load_channels(
         stereo=stereo, caller=caller, agent=agent,
         caller_channel=caller_channel, agent_channel=agent_channel,
+        aligned=aligned,
     )
     n = min(len(caller_samples), len(agent_samples))
     duration = n / sample_rate

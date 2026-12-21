@@ -929,7 +929,7 @@ def _tile(kind: str, sev: str, key: str, val: str, note: str) -> str:
             f'<div class="n">{_esc(note)}</div></div>')
 
 
-def _tiles(card: dict) -> str:
+def _tiles(card: dict, *, mono: bool = False) -> str:
     out = []
     rt = card.get("reply_time")
     if rt:
@@ -958,9 +958,10 @@ def _tiles(card: dict) -> str:
     sl = card.get("silence")
     if sl:
         n = sl["gaps"]
+        label = "no activity" if mono else "agent quiet, nobody speaking"
         out.append(_tile("silence", sl["severity"], "Silence",
                          f'{n} gap{"" if n == 1 else "s"}',
-                         f'agent quiet, nobody speaking, over {sl["threshold_sec"]:g}\u00a0s'))
+                         f'{label}, over {sl["threshold_sec"]:g}\u00a0s'))
     return f'<div class="tiles">{"".join(out)}</div>'
 
 
@@ -1227,7 +1228,9 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                 words=None) -> str:
     dur = result["duration_sec"] or 1.0
     n = len(problems)
-    if n:
+    if result["mode"] == "mono":
+        verdict = (f'{n} long silence{"s" if n != 1 else ""}' if n else "No long silences found")
+    elif n:
         verdict = f'{n} problem{"" if n == 1 else "s"} a caller would notice'
     else:
         verdict = "No turn-taking problems found"
@@ -1242,7 +1245,7 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         sub = (f'{crit} serious, {n - crit} smaller' if crit else
                f'{n} smaller, none serious')
         body.append(f'<p class="sub">{_esc(sub)}. Worst first.</p>')
-    else:
+    elif result["mode"] != "mono":
         body.append(f'<p class="sub">Checked {clock(dur)} of the call for slow replies, '
                     'interruptions, talk-over and silence.</p>')
     if result["mode"] == "mono":
@@ -1255,7 +1258,9 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         if swap.get("suspected"):
             body.append('<p class="note"><b>Check the channels.</b> '
                         f'{_esc(swap["reason"])}.</p>')
-    body.append(_tiles(scorecard))
+    for warning in result.get("input_warnings") or []:
+        body.append(f'<p class="note"><b>Warning:</b> {_esc(warning)}</p>')
+    body.append(_tiles(scorecard, mono=result["mode"] == "mono"))
     body.append(_incident_list(problems))
     # timeline
     legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
@@ -1306,14 +1311,16 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                          f'{mapping["agent_side"]} (channel '
                          f'{mapping["agent_channel"]}); {mapping["why"]}'))
     rows = "".join(f'<tr><th>{_esc(k)}</th><td>{_esc(v)}</td></tr>' for k, v in facts)
+    method = ("and silence timing on one mixed track." if result["mode"] == "mono" else
+              "and the timing walk between the two tracks. Timing and who is talking, "
+              "not intent or transcription.")
     body.append(
         '<details class="more"><summary>Recording and method</summary>'
         f'<table class="facts">{rows}</table>'
         '<div class="note">Waveforms are the measured energy per frame that the analysis walked. '
         'Each numbered pin is one problem; several nearby findings of the same kind are shown as one.</div>'
         '<div class="note"><b>Method.</b> Deterministic energy measurement over time: per-frame RMS, '
-        'a transparent activity threshold, and the timing walk between the two tracks. Timing and '
-        'who is talking, not intent or transcription. Offline; nothing leaves this file.</div>'
+        f'a transparent activity threshold, {method} Offline; nothing leaves this file.</div>'
         '</details>')
     body.append("</main>")
     title = f'hotato: {result["source"]}, {verdict}'

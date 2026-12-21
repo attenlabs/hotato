@@ -501,6 +501,18 @@ _FIX_FLAGS = ("--platform", "--from", "--call-id")
 
 
 def _fold_check(a, vf):
+    if _has(a, "--caller") or _has(a, "--agent"):
+        # Pair inputs have no positional WAV. Use the same scoring paths as
+        # check WAV --onset / --out; never silently drop a positional input.
+        if not _has(a, "--out"):
+            return ["run"] + a
+        fmt, rest = _take(a, "--format")
+        if fmt == ["csv"]:
+            return ["export"] + rest
+        out = _peek(a, "--out")
+        if not fmt and out and out.lower().endswith((".md", ".markdown")):
+            a = a + ["--format", "md"]
+        return ["report"] + a
     for flag, old in (("--explain", "explain"), ("--diagnose", "diagnose"),
                       ("--fix-plan", "plan")):
         if _has(a, flag):
@@ -646,6 +658,9 @@ def _fold_prove(a):
         b, r = _take(r, "--before")
         c, r = _take(r, "--after")
         return ["baseline", "check"] + (t or []) + (b or []) + (c or []) + r
+    if any(_has(a, flag) for flag in ("--before-caller", "--before-agent",
+                                     "--after-caller", "--after-agent")):
+        return ["compare"] + a
     for flag in ("--before", "--after"):
         v = _peek(a, flag)
         if v and v.lower().endswith(".wav"):
@@ -697,8 +712,15 @@ def add_fold_epilogs(parser) -> None:
 NO_FAIL_HELP = ("exit 0 after scoring, even for failures or recordings not judged "
                 "(named on stderr); bad options and unreadable files still exit 2")
 
+_PAIR_FLAGS = [
+    ("--caller", dict(metavar="WAV", help="mono caller channel (with --agent)")),
+    ("--agent", dict(metavar="WAV", help="mono agent channel (with --caller)")),
+    ("--aligned", dict(action="store_true", help="attest both mono files start together (required if lengths differ by >0.5 s)")),
+]
+
 _FOLDED_FLAGS = {
     "check": [
+        *_PAIR_FLAGS,
         ("--onset", dict(metavar="SECONDS", help="score the moment at SECONDS (with --expect)")),
         ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
         ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
@@ -739,8 +761,7 @@ _FOLDED_FLAGS = {
     ],
     "pin": [
         ("--stereo", dict(metavar="WAV", help="pin a moment of a two-channel recording (with --onset, --expect, --id, --out)")),
-        ("--caller", dict(metavar="WAV", help="mono caller channel (with --agent)")),
-        ("--agent", dict(metavar="WAV", help="mono agent channel (with --caller)")),
+        *_PAIR_FLAGS,
         ("--onset", dict(metavar="SECONDS", help="when the caller took the floor")),
         ("--promote", dict(metavar="FILE#N", help="pin candidate N from a scan or analyze --format json file")),
         ("--inspect", dict(metavar="PATH", help="show a saved check")),
@@ -748,6 +769,11 @@ _FOLDED_FLAGS = {
         ("--unpack", dict(metavar="ARCHIVE", help="unpack an archive of saved checks (with --out)")),
     ],
     "prove": [
+        ("--before-caller", dict(metavar="WAV", help="mono caller WAV of the before take")),
+        ("--before-agent", dict(metavar="WAV", help="mono agent WAV of the before take")),
+        ("--after-caller", dict(metavar="WAV", help="mono caller WAV of the after take")),
+        ("--after-agent", dict(metavar="WAV", help="mono agent WAV of the after take")),
+        ("--aligned", dict(action="store_true", help="attest a shared start within each mono pair")),
         ("--badge", dict(metavar="RESULT", help="write the README badge JSON for a result (with --url)")),
         ("--url", dict(metavar="URL", help="with --badge: the public raw URL of the badge file")),
         ("--candidate", dict(metavar="hash|verify", help="hash or verify the candidate's identity")),

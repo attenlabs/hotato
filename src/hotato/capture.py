@@ -313,11 +313,15 @@ def score_two_channel(
     stack: str = "generic",
     onset_sec: Optional[float] = None,
     expect: str = "yield",
+    aligned: bool = False,
 ) -> dict:
-    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses."""
+    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses.
+    Pass ``aligned=True`` only when both start at the same instant; recordings
+    whose lengths differ by more than 0.5 s are refused without it."""
     return run_single(
         caller=caller_wav,
         agent=agent_wav,
+        aligned=aligned,
         stack=stack,
         onset_sec=onset_sec,
         expect=expect,
@@ -1036,8 +1040,11 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
     the fallback and its reason go to stderr as one line (query strings, which
     carry the presigned credentials, are left out)."""
     import shutil
+    import struct
+    import wave
 
     from . import audioin as _audioin
+    from .channels import PairAlignmentError
 
     tmpdir = tempfile.mkdtemp(prefix="hotato-vapi-")
     try:
@@ -1050,8 +1057,9 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
         _audioin.interleave_mono_pair(paths[0], paths[1], dest)
         _require_two_channels(dest, "Vapi (customer + assistant recordings)")
         return True
-    except (ValueError, OSError) as exc:
-        why = " ".join(str(exc).split()) or type(exc).__name__
+    except (ValueError, OSError, wave.Error, EOFError, struct.error, RuntimeError) as exc:
+        reason = exc.reason if isinstance(exc, PairAlignmentError) else str(exc)
+        why = " ".join(reason.split()) or type(exc).__name__
         why = re.sub(r"\?[^\s'\"]*", "?...", why)
         print("hotato: could not build stereo from Vapi's separate customer "
               f"and assistant recordings ({why}); using Vapi's stereo file "
@@ -1081,8 +1089,8 @@ def capture_vapi(
       ``artifact.presignedCustomerUrl`` and ``presignedAssistantUrl``), hotato
       downloads both and builds the stereo file itself with the customer
       (caller) on channel 0 and the assistant (agent) on channel 1, so the
-      order is known, not guessed. Only when a call has no separate recordings
-      does it use the vendor's stereo file (``artifact.recording.stereoUrl``,
+      order is known, not guessed. When the separate recordings are absent or cannot
+      be merged safely, it uses the vendor's stereo file (``artifact.recording.stereoUrl``,
       else ``artifact.presignedStereoUrl``, then the deprecated
       ``artifact.stereoRecordingUrl`` / ``call.stereoRecordingUrl``), whose
       order the report's swap check then watches. No SDK required; the only
@@ -1580,6 +1588,7 @@ def run_capture(
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
+    aligned: bool = False,
     onset: Optional[float] = None,
     expect: str = "yield",
     caller_channel: int = 0,
@@ -1620,7 +1629,8 @@ def run_capture(
         return report(env, fmt)
 
     if caller and agent:
-        env = score_two_channel(caller, agent, stack=stack, onset_sec=onset, expect=expect)
+        env = score_two_channel(caller, agent, stack=stack, onset_sec=onset,
+                                expect=expect, aligned=aligned)
         return report(env, fmt)
 
     allow_mono = allow_mono or _env_allow_mono()
