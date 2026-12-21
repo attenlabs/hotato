@@ -119,8 +119,8 @@ def test_golden_contract_report_content():
     assert "| NOT_SCORABLE | `callback-yield` |" in body
     # red to green against the base
     assert "Fixed: **1** · Newly failing: **1** · Still failing: **0**" in body
-    assert "| newly failing | `greeting-hold` | PASS | **FAIL** |" in body
-    assert "| fixed | `refund-yield` | FAIL | PASS |" in body
+    assert "| newly failing | `greeting-hold` | RE-SCORED | **FAIL** |" in body
+    assert "| fixed | `refund-yield` | FAIL | RE-SCORED |" in body
     assert "| now inconclusive | `callback-yield` | not on base |" in body
     assert "1 case(s) on the base are not in this run." in body
     # evidence files, linked through the run

@@ -143,7 +143,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     apx = _autopsy(src, capsys)
     assert cli._dispatch(["pin", f"{apx}#1"]) == 0
     out = capsys.readouterr().out
-    assert f"hotato pin: {apx}#1 -> BARGE-IN" in out
+    assert f"hotato pin: {apx}#1 -> Stopped after the caller cut in (barge-in)" in out
     assert "expect: yield (from the incident kind" in out
     assert "created hotato contract:" in out
     m = re.search(r"dir:\s+(\S+\.hotato)", out)
@@ -152,7 +152,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     # the existing verify logic passes the minted bundle
     assert cli._dispatch(["contract", "verify", "contracts"]) == 0
     verify_out = capsys.readouterr().out
-    assert "[PASS]" in verify_out
+    assert "[RE-SCORED]" in verify_out
 
 
 def test_bare_ref_pins_the_top_critical_incident(tmp_path, monkeypatch, capsys):
@@ -408,3 +408,19 @@ def test_limit_boundary_at_limit_passes_just_over_fails(measure):
 
     assert verdict(limit).passed
     assert not verdict(limit + 0.01).passed
+
+
+def test_pinning_an_observed_stop_does_not_claim_a_failure(tmp_path, monkeypatch, capsys):
+    from tests.test_contract_replay import _write_stereo
+
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / 'call.wav'
+    _write_stereo(src, [(2, 4)], [(0.3, 3)])
+    apx = _autopsy(src, capsys)
+    assert cli.main(['pin', apx + '#1']) == 0
+    out = capsys.readouterr().out
+    assert 'Stopped after the caller cut in' in out and 'stays red' not in out
+    assert 'stored clip within limits: True' in out and 'passed:   True' not in out
+    assert cli.main(['pin', apx + '#1', '--brief', '--force']) == 0
+    brief = capsys.readouterr().out
+    assert 'clip' in brief and 'passes now' not in brief

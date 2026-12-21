@@ -197,7 +197,7 @@ def test_prove_green_contracts_lane_is_a_plain_testcase(tmp_path):
     assert root.tag == "testsuites"
     assert int(root.get("failures")) == 0
     assert int(root.get("errors")) == 0
-    lane_suite = _suite_by_name(root, "contracts")
+    lane_suite = _suite_by_name(root, "contracts (stored clips, agent not run)")
     tc = _case_by_name(lane_suite, "contracts")
     assert tc.find("failure") is None and tc.find("error") is None
 

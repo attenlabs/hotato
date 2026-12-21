@@ -99,7 +99,7 @@ def test_report_states_the_mapping_in_json_text_and_html():
     assert (m["caller_channel"], m["agent_channel"]) == (0, 1)
     assert (m["caller_side"], m["agent_side"], m["source"]) == ("left", "right", "default")
     assert "no voice platform documents the order" in m["why"]
-    assert "channels: caller = left (channel 0), agent = right (channel 1)" in autopsy.render_text(res)
+    assert "channels: caller = left (channel 0), agent = right (channel 1)" in autopsy.render_text(res, verbose=True)
     assert "channel map" in html and "caller = left" in html
 
 
@@ -290,7 +290,7 @@ def test_folder_scan_carries_the_mapping_and_counts_swapped_calls(tmp_path, call
 def test_scan_stereo_result_carries_the_mapping():
     r = scan.scan_recording(os.path.join(AUDIO, CALLS[0]))
     assert r["channel_mapping"]["caller_side"] == "left"
-    assert "channels: caller = left" in scan.render_text(r)
+    assert "channel_mapping" in r  # the default line prints only when it matters
     r = scan.scan_recording(os.path.join(AUDIO, CALLS[0]),
                             caller_channel=1, agent_channel=0)
     assert r["channel_mapping"]["source"] == "flag"

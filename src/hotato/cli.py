@@ -2136,7 +2136,7 @@ def _cmd_autopsy(args) -> int:
     elif getattr(args, "brief", False):
         print(_autopsy.render_brief(result))
     else:
-        print(_autopsy.render_text(result))
+        print(_autopsy.render_text(result, verbose=getattr(args, "verbose", False)))
     if otel_export:
         _otel_export_result(result, args)
     return _fail_on_exit(args, result["summary"])
@@ -2920,23 +2920,28 @@ _CORE_LOOP_STEPS = (
     ("hotato check ./call.wav", "score your own two-channel recording"),
     ("hotato pin apx-<id>", "commit the caught moment as a regression"),
     ("hotato init ci", "add the CI gate to your repository"),
-    ("hotato prove --contracts contracts/", "the gate re-runs the stored evidence"),
+    ("hotato prove --contracts contracts/", "re-score the stored clips; add --replay-agent to test the agent"),
 )
 
 # The first run rendered atop `hotato --help`, in lockstep with the README
 # quickstart and docs/GETTING-STARTED.md: a finding on the bundled call, your
 # own call (or pull one), pin it, prove it in CI.
 _START_HERE_STEPS = (
-    ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to change"),
+    ("hotato check --demo --platform vapi", "a finding on a bundled call and the setting to check"),
     ("hotato check ./call.wav", "your own two-channel call recording"),
     ("hotato scan --from vapi", "or pull recent calls from Vapi, Retell or Twilio"),
     ("hotato pin apx-<id>", "pin the finding as a contract in your repo"),
-    ("hotato prove --contracts contracts", "the CI check; the GitHub Action runs it on every pull request"),
+    ("hotato prove --contracts contracts", "re-score the stored clips; add --replay-agent to test the agent"),
 )
 
-#: The commands of the first run, in the order `hotato --help` lists them first;
-#: every other public command is listed under "more".
-_FIRST_RUN_COMMANDS = ("check", "scan", "pin", "prove", "init")
+# One line per first-run command, in display order.
+_FIRST_RUN_COMMANDS = {
+    "check": "Find timing problems in a call recording.",
+    "scan": "Look for incidents across recordings.",
+    "pin": "Save one incident as a contract.",
+    "prove": "Re-score clips; add --replay-agent to run an agent.",
+    "init": "Set up checks in this project.",
+}
 
 
 def _get_started_block() -> str:
@@ -2947,27 +2952,15 @@ def _get_started_block() -> str:
     return "\n".join(lines)
 
 
-class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
-    """Lists the first-run commands first, then every other public command
-    under "more:"."""
+class _CompactHelpFormatter(argparse.RawDescriptionHelpFormatter):
+    """Keep the first screen short without changing parser registrations."""
 
     def _format_action(self, action):
         if not isinstance(action, argparse._SubParsersAction):
             return super()._format_action(action)
-        subs = list(action._choices_actions)
-        rank = {n: i for i, n in enumerate(_FIRST_RUN_COMMANDS)}
-        first = sorted((a for a in subs if a.dest in rank), key=lambda a: rank[a.dest])
-        rest = [a for a in subs if a.dest not in rank]
-        try:
-            action._choices_actions[:] = first
-            head = super()._format_action(action)
-            if not rest:
-                return head
-            action._choices_actions[:] = rest
-            tail = super()._format_action(action).split("\n", 1)[1]
-            return head + " " * self._current_indent + "more:\n" + tail
-        finally:
-            action._choices_actions[:] = subs
+        return "  <command>\n" + "".join(
+            f"    {name:<12}{description}\n"
+            for name, description in _FIRST_RUN_COMMANDS.items())
 
 
 # --- the public surface (2.0) -----------------------------------------------
@@ -2980,7 +2973,7 @@ class _TopHelpFormatter(argparse.RawDescriptionHelpFormatter):
 # connect, describe, contract, analyze, pr comment, record render) or the
 # internal code paths a public command folds into (retire.fold); typing an
 # internal name prints its retire.REMOVED line and exits 2.
-_PUBLIC_SURFACE = frozenset({"check", "scan", "pin", "prove", "init"})
+_PUBLIC_SURFACE = frozenset(_FIRST_RUN_COMMANDS)
 
 #: Hidden commands that still run as typed (not in --help).
 _HIDDEN_COMMANDS = frozenset({"connect", "describe", "contract", "analyze", "pr", "record"})
@@ -3003,13 +2996,17 @@ class _SurfaceRouter:
     to decide for itself. Everything else delegates to the wrapped action.
     """
 
-    def __init__(self, action: argparse._SubParsersAction):
+    def __init__(self, action: argparse._SubParsersAction, *, full_help: bool):
         self._action = action
-        self.hidden_help = {}  # hidden top-level name -> its one-line help (never listed)
+        self.full_help = full_help
+        self.hidden_help = {}
 
     def add_parser(self, name: str, *, listed=None, **kwargs) -> argparse.ArgumentParser:
         if listed is None:
-            listed = name in _PUBLIC_SURFACE
+            listed = name in _PUBLIC_SURFACE or (self.full_help and name in _HIDDEN_COMMANDS)
+        elif self.full_help:
+            # All registered commands, including those normally unlisted.
+            listed = True
         if not listed:
             help_line = kwargs.pop("help", None) or ""
             self.hidden_help[name] = " ".join(help_line.split())
@@ -3020,7 +3017,7 @@ class _SurfaceRouter:
 
 
 def build_parser(include_registered: bool = True,
-                 entry_points: bool = True) -> argparse.ArgumentParser:
+                 entry_points: bool = True, *, full_help: bool = False) -> argparse.ArgumentParser:
     """The whole CLI. ``include_registered=False`` leaves out the commands
     packages register through hotato.commands (the built-ins only);
     ``entry_points=False`` keeps this package's own commands and leaves out
@@ -3029,8 +3026,8 @@ def build_parser(include_registered: bool = True,
         prog="hotato",
         description=(
             "Your voice agent talks over people. hotato has the timestamps.\n"
-            "It finds where on your real calls, names the setting to change, "
-            "and proves the fix in CI.\n\n"
+            "It finds where on your real calls, names the setting to check, "
+            "and replays the caller against your agent in CI.\n\n"
             + _get_started_block()
             + "\n\n"
             "Reads call recordings on your machine. Scoring runs offline; hotato connects\n"
@@ -3046,8 +3043,12 @@ def build_parser(include_registered: bool = True,
             + _STABILITY_STATEMENT + "\n"
             "Exit codes: 0 pass, 1 regression, 2 refuse."
         ),
-        formatter_class=_TopHelpFormatter,
+        formatter_class=argparse.RawDescriptionHelpFormatter if full_help else _CompactHelpFormatter,
     )
+    if not full_help:
+        p.description = ("Your voice agent talks over people. hotato has the timestamps.\n"
+                         "Measured timings, no accuracy percentage.")
+        p.epilog = "All commands: hotato --help-all"
     p.add_argument("--version", action="version", version=f"hotato {__version__}")
     p.add_argument("--no-attribution", action="store_true",
                    help="leave the one \"made with hotato\" footer line off "
@@ -3061,7 +3062,8 @@ def build_parser(include_registered: bool = True,
     # every other command registers unlisted and stays callable (see
     # _SurfaceRouter above).
     sub = _SurfaceRouter(
-        p.add_subparsers(dest="command", required=False, metavar="<command>")
+        p.add_subparsers(dest="command", required=False, metavar="<command>"),
+        full_help=full_help,
     )
 
     r = sub.add_parser(
@@ -3514,8 +3516,8 @@ def build_parser(include_registered: bool = True,
         help="write a README badge (shields.io endpoint JSON) from a contract "
              "verify, suite run, or test run result, and print its Markdown",
         description=(
-            "Write a shields.io endpoint JSON (label \"voice tested\", message "
-            "\"hotato N/M pass\", green when every check passed, else red) "
+            "Write a shields.io endpoint JSON (voice tested after replay; "
+            "stored clip in grey or red after a re-score) "
             "into your repository from a result hotato already wrote, and "
             "print the README Markdown that shows it. shields.io reads the "
             "committed file from your repository's raw URL, so nothing is "
@@ -4393,7 +4395,7 @@ def build_parser(include_registered: bool = True,
                          "fix (default: the generic setting).")
     au.add_argument("--platform", action="append", default=None,
                     metavar="vapi|retell|livekit|pipecat",
-                    help="print one 'change this' line per incident for this "
+                    help="print one 'first setting to check' line per incident for this "
                          "platform: the setting, the direction, a suggested "
                          "value and why. Repeat it (or comma-separate) for "
                          "several. Default: the --from platform. See "
@@ -4417,8 +4419,11 @@ def build_parser(include_registered: bool = True,
                          "writes the research export (CSV files) into the "
                          "--out folder and md writes a Markdown report to "
                          "the --out file.")
-    _add_brief_arg(au, "each incident, the setting to change, the report "
+    _add_brief_arg(au, "each incident, the setting to check, the report "
                        "and the pin id")
+    au.add_argument("--verbose", action="store_true",
+                    help="also print the channel mapping line (caller left, "
+                         "agent right) even when the default mapping looks right")
     au.set_defaults(func=_cmd_autopsy)
 
     # --- pin: one autopsy incident -> the portable contract -----------------
@@ -5724,6 +5729,10 @@ def build_parser(include_registered: bool = True,
     p._hidden_help = dict(sub.hidden_help)
     _retire.add_fold_flags(p)
     _retire.hide_from_help(p)
+    _retire.add_fold_epilogs(p)
+    if full_help:
+        rank = {name: i for i, name in enumerate(_FIRST_RUN_COMMANDS)}
+        sub._choices_actions.sort(key=lambda a: (rank.get(a.dest, len(rank)), a.dest))
 
     return p
 
@@ -5800,6 +5809,8 @@ def _parse_args_json_aware(parser, argv):
 def _dispatch(raw) -> int:
     """Parse and run an argv without the removed-command gate: the internal
     entry for the code paths the public commands fold into (and their tests)."""
+    if raw[:1] == ["--help-all"]:
+        build_parser(full_help=True).parse_args(["--help"])
     parser = build_parser()
     pin_request = raw[:1] == ["pin"]
     folded = _retire.fold(parser, raw)

@@ -15,7 +15,7 @@ def run(argv, capsys):
 
 def test_simulate_is_listed_and_not_retired(capsys):
     with pytest.raises(SystemExit):
-        cli.main(["--help"])
+        cli.main(["--help-all"])
     assert "simulate" in capsys.readouterr().out
 
 

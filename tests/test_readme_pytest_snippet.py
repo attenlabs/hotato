@@ -66,7 +66,7 @@ def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
     r = _run(cmds[0][1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     # the demo shows a finding AND its "change this" line, as the README pastes it
-    assert "change vapi: " in r.stdout, r.stdout
+    assert "first setting to check (vapi): " in r.stdout, r.stdout
 
 
 def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):

@@ -274,6 +274,19 @@ def mapping_block(caller_channel: Optional[int], agent_channel: Optional[int],
     }
 
 
+def mapping_needs_line(m: dict, verbose: bool = False) -> bool:
+    """Whether the terminal shows the channel line. The default mapping
+    (caller left, agent right) is the common case and the caveat is noise on
+    every run, so it prints only when the swap check suspects the channels, or
+    with ``--verbose``; a mapping set by ``--caller-channel`` and a
+    one-channel file always say so. The JSON ``channel_mapping`` is
+    unchanged."""
+    if verbose or m.get("source") == "flag" or m.get("caller_channel") is None:
+        return True
+    return bool((m.get("swap_check") or {}).get("suspected")
+                or m.get("swap_suspected_calls"))
+
+
 def mapping_line(m: dict) -> str:
     """One terminal line for a ``channel_mapping`` block."""
     if m.get("caller_channel") is None:

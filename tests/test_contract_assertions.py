@@ -227,7 +227,7 @@ def test_failing_phrase_assertion_fails_verify_but_timing_stays_separate(tmp_pat
     rc = cli._dispatch(["contract", "verify", str(bundle_dir), "--transcript", transcript])
     assert rc == 1
     text = _contract.render_verify_text(v)
-    assert "[PASS] ct-assert-phrase-fail" in text
+    assert "[RE-SCORED] ct-assert-phrase-fail" in text
     assert "[ASSERTIONS FAIL] ct-assert-phrase-fail" in text
 
 

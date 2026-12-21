@@ -84,7 +84,7 @@ def test_a_dropped_module_is_a_command(drop_module):
     rc, out, _ = _run(["greet", "ana", "--format", "json"])
     assert rc == 0 and json.loads(out) == {"hello": "ana"}
     assert _run(["greet", "ana", "--fail"])[0] == 1
-    rc, out, _ = _run(["--help"])
+    rc, out, _ = _run(["--help-all"])
     assert rc == 0 and "greet" in out and "say hello to someone" in out
     rc, out, _ = _run(["greet", "--help"])
     assert rc == 0 and "Exit codes: 0 = pass, 1 = a check failed" in out

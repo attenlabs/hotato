@@ -67,7 +67,7 @@ def test_offline_path_runs(stack, tmp_path):
 
     # the bundled call carries one barge-in incident and a report file
     assert autopsy.returncode in (0, 1), autopsy.stderr
-    assert "BARGE-IN" in autopsy.stdout
+    assert "Did not stop when interrupted" in autopsy.stdout
     assert any((tmp_path / "hotato-output").glob("autopsy-*.html"))
 
     assert pin.returncode == 0, pin.stderr + pin.stdout

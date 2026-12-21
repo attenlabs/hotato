@@ -758,9 +758,14 @@ def fleet_alerts(result: dict, prior_runs: List[dict]) -> List[dict]:
     return alerts
 
 
+def _category_label(kind: str) -> str:
+    return {"BARGE-IN": "Caller cut in while the agent was talking (barge-in)",
+            "TALK-OVER": "Started before the caller finished (talk-over)"}.get(kind, kind)
+
+
 def fleet_alert_text(alert: dict) -> str:
     dates = ", ".join(alert["prior_dates"])
-    line = (f"{alert['state']}: {alert['kind']} in "
+    line = (f"{alert['state']}: {_category_label(alert['kind'])} in "
             f"{alert['calls_this_run']} of {alert['calls_analyzed']} calls "
             f"this run ({alert['occurrences']} in the stored window). Also "
             f"present in {alert['prior_runs']} prior run(s): {dates}.")
@@ -807,7 +812,8 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
     lines.append(f"  {SCAN_FOLDER_NOTE}")
     cm = result.get("channel_mapping")
     if cm:
-        lines.append(_channels.mapping_line(cm))
+        if _channels.mapping_needs_line(cm):
+            lines.append(_channels.mapping_line(cm))
         if cm.get("swap_suspected_calls"):
             lines.append(
                 f"  WARNING: {cm['swap_suspected_calls']} call"
@@ -841,7 +847,7 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
         for cat in result["categories"]:
             worst = _magnitude_text(cat["worst"])
             lines.append(
-                f"    {cat['kind']:<14} {cat['count']:>3}"
+                f"    {_category_label(cat['kind']):<14} {cat['count']:>3}"
                 f"  ({cat['critical']} critical)"
                 + (f"  worst {worst}" if worst else "")
             )
@@ -1064,7 +1070,7 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
     if result["categories"]:
         rows = "".join(
             '<div class="catrow">'
-            f'<span class="catk">{esc(cat["kind"])}</span>'
+            f'<span class="catk">{esc(_category_label(cat["kind"]))}</span>'
             f'<span class="catn">{cat["count"]} incident'
             f'{"" if cat["count"] == 1 else "s"} &middot; '
             f'{cat["critical"]} critical</span>'

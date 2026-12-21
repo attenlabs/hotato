@@ -847,7 +847,23 @@ def envelope_dict(result: dict) -> dict:
 
 # --- CLI text ----------------------------------------------------------------
 
-def render_text(result: dict) -> str:
+# What a text report calls each incident kind (the JSON `kind` stays the
+# machine label above). One meaning per word: a barge-in is the agent NOT
+# stopping when the caller cut in; a talk-over is the agent starting before
+# the caller had finished.
+_PLAIN_KIND = {
+    "barge-in": "Did not stop when interrupted (barge-in)",
+    "talk-over": "Started before the caller finished (talk-over)",
+}
+
+
+def display_kind(inc: dict) -> str:
+    if inc.get("kind_key") == "barge-in" and (inc.get("agent_reaction") or {}).get("went_silent_within_search"):
+        return "Stopped after the caller cut in (barge-in)"
+    return _PLAIN_KIND.get(inc.get("kind_key"), inc["kind"])
+
+
+def render_text(result: dict, verbose: bool = False) -> str:
     lines = [
         f"hotato check: {result['source']}  "
         f"({result['duration_sec']:.1f}s, {result['channels']} channel"
@@ -858,7 +874,8 @@ def render_text(result: dict) -> str:
         lines.append(f"  {MONO_DIARIZE_HINT}")
     mapping = result.get("channel_mapping")
     if mapping and mapping["caller_channel"] is not None:
-        lines.append(_channels.mapping_line(mapping))
+        if _channels.mapping_needs_line(mapping, verbose):
+            lines.append(_channels.mapping_line(mapping))
         swap = mapping.get("swap_check") or {}
         if swap.get("suspected"):
             lines.append(f"  WARNING: {swap['reason']}")
@@ -866,7 +883,7 @@ def render_text(result: dict) -> str:
         lines.append(f"  WARNING: {w}")
     for inc in result["incidents"]:
         lines.append(
-            f"  {'[' + inc['severity'] + ']':<10} {inc['kind']:<14} "
+            f"  {'[' + inc['severity'] + ']':<10} {display_kind(inc)}  "
             f"t={inc['t_sec']:.2f}s  {inc['detail']}"
         )
         lines.append(f"      {inc['plain_english']}")
@@ -890,7 +907,9 @@ def render_text(result: dict) -> str:
     s = result["summary"]
     total = result["total_incidents"]
     if total == 0 and result["mode"] == "mono":
-        lines.append("  0 incidents: no long silence gaps found")
+        lines.append("  0 incidents: silence only was measured (one mixed "
+                     "channel); no silence gap over 2.0s crossed the bar, and "
+                     "overlaps were not measured")
     elif total == 0:
         lines.append("  0 incidents: no overlap onsets and no silence gaps "
                      "over 2.0s crossed the bar")
@@ -956,8 +975,9 @@ def render_brief(result: dict) -> str:
     for w in result.get("input_warnings") or []:
         lines.append(f"WARNING: {w}")
     for inc in result["incidents"]:
-        lines.append(f"[{inc['severity']}] {inc['kind']}  "
-                     f"t={inc['t_sec']:.2f}s  {inc['detail']}")
+        short = display_kind(inc).split(" (", 1)[0]
+        lines.append(f"[{inc['severity']}] {short}  "
+                     f"t={inc['t_sec']:.2f}s  {inc['detail'].split('  ', 1)[0]}")
         for fx in inc.get("fix") or []:
             lines.append(f"  {fx['text'].split('; ', 1)[0]}")
     if not result["incidents"]:

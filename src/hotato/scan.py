@@ -1254,7 +1254,14 @@ def candidate_plain_english(c: dict) -> str:
 
 
 def _line(i: int, c: dict) -> str:
-    return (f"  [{i:>2}] t={c['t_sec']:.2f}s  {c['kind']:<28} "
+    label = c["kind"]
+    if label == "overlap_while_agent_talking":
+        stopped = (c.get("agent_reaction") or {}).get("went_silent_within_search")
+        label = ("Stopped after the caller cut in (barge-in)" if stopped
+                 else "Did not stop when interrupted (barge-in)")
+    elif label == "agent_start_during_caller":
+        label = "Started before the caller finished (talk-over)"
+    return (f"  [{i:>2}] t={c['t_sec']:.2f}s  {label:<28} "
             f"{candidate_detail(c)}")
 
 
@@ -1270,7 +1277,8 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
     if cm:
         from . import channels as _channels
 
-        lines.append(_channels.mapping_line(cm))
+        if _channels.mapping_needs_line(cm):
+            lines.append(_channels.mapping_line(cm))
         if (cm.get("swap_check") or {}).get("suspected"):
             lines.append(f"  WARNING: {cm['swap_check']['reason']}")
     if total == 0:

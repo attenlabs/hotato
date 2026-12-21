@@ -27,6 +27,15 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 - `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
 - Short mono gaps are labeled SILENCE, not LATENCY SPIKE. Mono findings no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
+- `contract verify` JSON adds `evidence_mode` (replay, frozen, none). Proof JSON still uses the contracts lane's `mode`. Machine verdicts and exit codes are unchanged. Frozen successes display as RE-SCORED.
+- A replay with no recording due to replay errors reports `none` in verify and proof. Badge JSON also distinguishes mock suites and unsuccessful replay attempts. Verify notification `text` includes evidence; `describe` help strings reflect the new wording.
+- JUnit: contract create, contract verify and prove now qualify the contracts `testsuite` name by evidence and add the `hotato.evidence` property. Testcase IDs are unchanged.
+- Badge endpoint JSON changes `label`, `message` and `color` for frozen and empty results. Incident JSON keeps `kind` but updates `fix` strings `why` and `text`. `pin` text and unsigned label output are shorter; `prove` omits the text content ID.
+
+- Every result now carries one evidence mode: replay, frozen or none. A pass from a stored clip says the agent was not run in prove, contract verify, the PR comment, the job summary, JUnit and the README badge. The badge reads "stored clip | hotato N/M re-scored" in grey for a stored-clip pass, "voice tested" in green only after a replay, and "no contracts" when nothing is pinned.
+- The starter CI step is named "Re-score pinned clips (stored evidence; does not run your agent)", prints a notice when no contracts are pinned, and ships a commented replay step.
+- `check`, `scan` and `pin` use plain incident names ("Did not stop when interrupted", "Started before the caller finished"), say "first setting to check", and hedge the cause. The default channel-mapping line only prints when the swap check is suspected or with `--verbose`. The pin output drops the `next:` block.
+- Tagline: names the setting to check, and replays the caller against your agent in CI.
 
 ## [2.9.1](https://github.com/attenlabs/hotato/compare/v2.8.0...v2.9.1) (2026-12-19)
 

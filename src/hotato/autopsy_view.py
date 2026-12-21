@@ -464,13 +464,13 @@ def _title(p: dict) -> str:
         return (f'The agent went quiet for '
                 f'{_sec(float(m.get("trailing_silence_sec") or 0))} and nobody spoke')
     if sk == "echo_correlated_activity":
-        return "The caller channel carries the agent's own voice"
+        return "The caller channel may carry an echo of the agent's voice"
     return f'Nobody spoke for {_sec(float(m.get("silence_sec") or 0))}'
 
 
 _GLOSS = {
-    "barge-in": "barge-in (the caller speaks while the agent is talking)",
-    "talk-over": "talk-over (the agent starts while the caller is talking)",
+    "barge-in": "barge-in (did not stop when interrupted: the caller cut in while the agent was talking)",
+    "talk-over": "talk-over (started before the caller finished: the agent began speaking while the caller was still talking)",
     "response gap": "response gap (silence between the caller finishing and the agent answering)",
     "agent silence": "agent silence (the agent stops and nobody speaks)",
     "echo": "echo (the agent's own voice comes back on the caller channel)",
@@ -492,7 +492,8 @@ def _smallprint(p: dict, seen: Optional[set] = None) -> str:
         t = clock(m["t_sec"])
         if sk == "overlap_while_agent_talking":
             r = m.get("agent_reaction") or {}
-            s = f'{term("barge-in")} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
+            name = "barge-in" if r.get("went_silent_within_search") else term("barge-in")
+            s = f'{name} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
             if r.get("went_silent_within_search"):
                 s += f', agent stopped after {r.get("after_sec", 0):.2f} s'
             else:
@@ -983,13 +984,16 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         name = _PLATFORM_NAMES.get(f["platform"], f["platform"])
         line = f["text"].split(": ", 1)[1] if ": " in f["text"] else f["text"]
         parts.append(f'<div class="row fixline" data-platform="{_esc(f["platform"])}">'
-                     f'<b>Change this ({_esc(name)}).</b> {_esc(line[0].upper() + line[1:])}.'
+                     f'<b>First setting to check ({_esc(name)}).</b> {_esc(line[0].upper() + line[1:])}.'
                      + (f' <a href="{_esc(f["doc"])}" rel="noopener">Docs</a>' if f.get("doc") else "")
+                     + f' <span class="small">Applies if the agent runs on {_esc(name)}. '
+                       'After changing it, rerun the same caller against the agent: '
+                       '<code>hotato prove --contracts contracts --replay-agent ...</code></span>'
                      + '</div>')
     fx = None if platform_fixes else _fix(p, stack)
     if fx:
         text, trade, generic = fx
-        parts.append(f'<div class="row"><b>What to change.</b> {_esc(text)} {_esc(trade[0].upper() + trade[1:])}</div>')
+        parts.append(f'<div class="row"><b>First setting to check.</b> {_esc(text)} {_esc(trade[0].upper() + trade[1:])}</div>')
         if generic:
             parts.append('<div class="small">Running on LiveKit, Pipecat, Vapi, Retell or Twilio? '
                          'Re-run with <code>--stack</code> and your platform\'s name for its exact setting name.</div>')
@@ -1158,7 +1162,7 @@ def _fix_slot(p: dict) -> str:
     else:
         line = str(fx)
     return ('<!-- SLOT change-this-setting -->'
-            f'<div class="fixslot" data-slot="change-this-setting"><b>Change this setting:</b> {_esc(line)}</div>')
+            f'<div class="fixslot" data-slot="change-this-setting"><b>First setting to check:</b> {_esc(line)}</div>')
 
 
 def _drawer(p, tracks, hop_by_track, duration, speech, words, clip=None) -> str:
@@ -1245,9 +1249,13 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         sub = (f'{crit} serious, {n - crit} smaller' if crit else
                f'{n} smaller, none serious')
         body.append(f'<p class="sub">{_esc(sub)}. Worst first.</p>')
-    elif result["mode"] != "mono":
-        body.append(f'<p class="sub">Checked {clock(dur)} of the call for slow replies, '
-                    'interruptions, talk-over and silence.</p>')
+    else:
+        if result["mode"] == "mono":
+            body.append(f'<p class="sub">Checked {clock(dur)} of the call: silence only '
+                        '(one mixed channel, so interruptions and talk-over were not measured).</p>')
+        else:
+            body.append(f'<p class="sub">Checked {clock(dur)} of the call for slow replies, '
+                        'interruptions, talk-over and silence.</p>')
     if result["mode"] == "mono":
         body.append('<p class="note">One mixed channel can measure silence only. '
                     'Telling who talked over whom needs a two-channel recording '

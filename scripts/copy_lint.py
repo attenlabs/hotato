@@ -174,11 +174,10 @@ def _scan_dashes(label: str, text: str) -> list[str]:
 
 
 # The pitch line (voice and copy deck, 11 Dec 2026), held word for word on every surface. Its
-# "proves the fix in CI" names the `hotato prove` CI gate re-checking a pinned
-# contract (with --replay-agent, against the changed agent), so the pitch line
-# itself is exempt; the phrase anywhere else is still an unqualified overclaim.
-PITCH_LINE = ("it finds where on your real calls, names the setting to change, "
-              "and proves the fix in ci.")
+# The pitch line is held word for word; "proves the fix" anywhere is still an
+# unqualified overclaim (a stored-clip re-score does not test the agent).
+PITCH_LINE = ("it finds where on your real calls, names the setting to check, "
+              "and replays the caller against your agent in ci.")
 
 
 def _scan_text(label: str, text: str) -> list[str]:

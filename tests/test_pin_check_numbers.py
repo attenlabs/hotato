@@ -53,11 +53,11 @@ def test_pin_text_explains_a_differing_number(demo):
     text = pincmd.render_text(result)
     lines = text.splitlines()
     measured = next(i for i, ln in enumerate(lines) if ln.startswith("  measured:"))
-    if round(check, 2) == round(talk, 2):
-        assert "vs check:" not in text
+    if abs(check - talk) < 0.1:
+        assert "note:" not in text
     else:
         note = lines[measured + 1]
-        assert note.startswith("  vs check:")
+        assert note.startswith("  note:")
         assert "overlap=%.2fs" % check in note
         assert "talk_over=%.2fs" % talk in note
         assert "prove re-checks" in note

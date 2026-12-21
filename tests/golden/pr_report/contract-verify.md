@@ -1,7 +1,9 @@
 <!-- hotato-pr-report -->
 ## hotato: FAIL
 
-Contract verification of `contracts`. 3 contracts: 1 pass, 1 fail, 1 not scorable. Exit code 1.
+Contract verification of `contracts`. 3 contracts: 1 within limits, 1 fail, 1 not scorable. Exit code 1.
+
+Evidence: stored clip re-scored; agent not run.
 
 ### Not passing (2)
 
@@ -28,8 +30,8 @@ Fixed: **1** · Newly failing: **1** · Still failing: **0** · Now inconclusive
 
 | Change | Case | Base | This PR |
 |---|---|---|---|
-| newly failing | `greeting-hold` | PASS | **FAIL** |
-| fixed | `refund-yield` | FAIL | PASS |
+| newly failing | `greeting-hold` | RE-SCORED | **FAIL** |
+| fixed | `refund-yield` | FAIL | RE-SCORED |
 | now inconclusive | `callback-yield` | not on base | NOT_SCORABLE |
 
 1 case(s) on the base are not in this run.

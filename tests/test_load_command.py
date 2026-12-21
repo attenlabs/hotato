@@ -143,7 +143,7 @@ def test_load_is_listed_and_not_retired(capsys):
     out = capsys.readouterr().out
     assert "telephony" in out and "caller" in out
     with pytest.raises(SystemExit):
-        cli.main(["--help"])
+        cli.main(["--help-all"])
     top = capsys.readouterr().out
     assert "load" in top
     rc, out, err = _run(capsys, "load", "telephony", "verify", "/nonexistent-dir")

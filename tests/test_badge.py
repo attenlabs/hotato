@@ -27,6 +27,7 @@ def _repo(tmp_path: Path, remote: str = "git@github.com:acme/voice-agent.git") -
 
 def _verify_doc(passing: bool) -> dict:
     doc = json.loads(_FIX.read_text())
+    doc["evidence_mode"] = "replay"
     if passing:
         for r in doc["results"]:
             r["passed"] = True
@@ -107,10 +108,10 @@ def test_cli_writes_deterministic_json_and_prints_snippet(tmp_path, monkeypatch,
     assert cli._dispatch(["badge", str(src)]) == 0
     out = capsys.readouterr().out.strip()
     written = (repo / ".github" / "badges" / "hotato.json").read_bytes()
-    assert json.loads(written) == {"color": "red", "label": "voice tested",
-                                   "message": "hotato 2/3 pass", "schemaVersion": 1}
+    assert json.loads(written) == {"color": "red", "label": "stored clip",
+                                   "message": "hotato 2/3 re-scored", "schemaVersion": 1}
     assert out == (
-        "[![voice tested with hotato](https://img.shields.io/endpoint?url="
+        "[![hotato contracts](https://img.shields.io/endpoint?url="
         "https%3A%2F%2Fraw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F"
         ".github%2Fbadges%2Fhotato.json)](https://hotato.dev/?utm_source=badge)")
     assert cli._dispatch(["badge", str(src)]) == 0
@@ -160,7 +161,7 @@ def test_action_badge_step_writes_json_and_summary(tmp_path):
     proc, gh_out, summary = _run_writer(ws, tmp_path, ".github/badges/hotato.json")
     assert proc.returncode == 0, proc.stderr
     doc = json.loads((ws / ".github" / "badges" / "hotato.json").read_text())
-    assert doc["message"] == "hotato 2/3 pass"
+    assert doc["message"] == "hotato 2/3 re-scored"
     assert gh_out.read_text() == "badge=.github/badges/hotato.json\n"
     assert ("raw.githubusercontent.com%2Facme%2Fvoice-agent%2Fmain%2F.github%2F"
             "badges%2Fhotato.json") in summary.read_text()

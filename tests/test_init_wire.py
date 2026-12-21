@@ -390,3 +390,10 @@ def test_committed_starter_agents_md_carries_the_marker(starter):
               encoding="utf-8") as fh:
         text = fh.read()
     assert initwire.SECTION_BEGIN + "\n" + initwire.AGENTS_MARKER + "\n" in text
+
+
+def test_workflow_distinguishes_empty_contracts_from_stored_clips():
+    workflow = initwire._workflow_text('hotato init')
+    assert "hashFiles('contracts/**')" not in workflow
+    assert "contracts/*.hotato/contract.json" in workflow
+    assert '::notice::' in workflow and 'GITHUB_STEP_SUMMARY' in workflow

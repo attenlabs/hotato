@@ -242,7 +242,7 @@ def test_contract_card_also_accessible(tmp_path):
     _accessible_svg_checks(svg)
     # the pass status is carried in words (monochrome-readable)
     title = minidom.parseString(svg).getElementsByTagName("title")[0]
-    assert "PASSED" in title.firstChild.data
+    assert "WITHIN LIMITS" in title.firstChild.data
 
 
 # --- (c) an injected paired-tier evidence block DOES render green -----------
