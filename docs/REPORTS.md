@@ -28,6 +28,12 @@ timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
 or posting the report shares parts of the raw recording -- treat it with the
 same care.
 
+**Do not zip `hotato-output/`.** Send only the scanned handoff HTML and
+JSON. `local/` holds pin locators and listening reports. The folder can
+also contain older exports, downloads and explicit audio reports. A
+handoff still contains fingerprints and possibly a call id (`--no-call-id`
+removes that id); it is not anonymous.
+
 ## The visual report
 
 One self-contained file -- inline CSS, inline SVG, zero external requests
@@ -71,20 +77,13 @@ one with `hotato.trace.ingest_otel` (see
 [latency-waterfall.md](latency-waterfall.md)):
 
 ```bash
-hotato check call.wav --trace voice_trace.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl
 ```
 
-The report gains one collapsed "Trace (context, not a score)" section:
-the trace's discrete voice-pipeline events -- TTS cancel/stop, ASR
-partials, tool calls -- as a mono span table. It stays scoped to context:
-`did_yield`, `talk_over_sec`, `seconds_to_yield`, and the PASS/FAIL
-verdict come from the scorer alone; the trace folds into the envelope as
-an additive `trace_context` key. The trace changes nothing else: leave
-`--trace` off and the report renders byte-identical. Redaction carries
-through: a span ingested without `include_text=True` shows `[redacted]`
-instead of its text, so a shared report carries only what the trace
-already chose to keep. Same `trace=` parameter on `build_report_html` /
-`build_report_md`.
+The local view shows trace timings and may show tool names. Handoff and
+`--out` copies without audio omit trace context and free-form live config
+values: those can contain private text. Library callers supplying `trace=`
+to the scored report builders must review their own output before sharing.
 
 ### Reliability in the scorecard (pass@1 / pass@k / pass^k)
 

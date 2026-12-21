@@ -160,7 +160,7 @@ def test_sidecar_schema_version_present_and_mismatch_refused(tmp_path):
     )
     db.commit()
     db.close()
-    with pytest.raises(ConsoleStoreError, match="--rebuild-scores"):
+    with pytest.raises(ConsoleStoreError, match="regenerate it from the production database"):
         ConsoleStore(str(path))
 
 

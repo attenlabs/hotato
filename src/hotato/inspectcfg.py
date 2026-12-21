@@ -661,7 +661,7 @@ def render_text(result: dict) -> str:
     tt = result["turn_taking"]
     prov = result["fetched_at_provenance"]
     lines = [
-        f"hotato inspect [{result['stack']}] target={result['target']}",
+        f"Config snapshot [{result['stack']}] target={result['target']}",
         f"  source: {prov['method']}  (read-only, {prov['fetched_at']})",
         "  turn_taking:",
     ]

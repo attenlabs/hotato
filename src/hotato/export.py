@@ -158,6 +158,7 @@ def _frame_row(event_id: str, f: dict) -> list:
 
 def run_export(
     *,
+    hide_source: bool = False,
     out_dir: str,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
@@ -199,7 +200,7 @@ def run_export(
             per_event_frames.append((e["event_id"], frames))
     else:
         env = _score_single(
-            stereo=stereo, caller=caller, agent=agent,
+            hide_source=hide_source, stereo=stereo, caller=caller, agent=agent,
             caller_channel=caller_channel, agent_channel=agent_channel,
             onset_sec=onset_sec, expect=expect, stack=stack,
             max_talk_over_sec=max_talk_over_sec,

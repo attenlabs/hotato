@@ -60,7 +60,7 @@ def report_dir(tmp_path_factory):
     out = d / "hotato-output"
     out.mkdir()
     (out / f"autopsy-{result['id']}.json").write_text(
-        json.dumps(autopsy.envelope_dict(result), indent=2, sort_keys=True), encoding="utf-8")
+        json.dumps(dict(autopsy.envelope_dict(result), source_path=result["source_path"]), indent=2, sort_keys=True), encoding="utf-8")
     (out / f"autopsy-{result['id']}.html").write_text(html, encoding="utf-8")
     (out / "scan-unrelated.json").write_text('{"kind": "scan"}', encoding="utf-8")
     return d, result
@@ -431,7 +431,7 @@ def test_sync_store_lists_store_calls_with_audio_and_verdicts(tmp_path):
     wav = d / "call.wav"
     shutil.copyfile(SAMPLE, wav)
     result, _html = autopsy.run_autopsy(str(wav))
-    env = autopsy.envelope_dict(result)
+    env = dict(autopsy.envelope_dict(result), source_path=result["source_path"])
     with store.open_store() as db:
         a = db.add_call(platform="local", external_id=env["id"], audio_path=str(wav),
                         agent="a1", duration_s=env["duration_sec"])

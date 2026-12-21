@@ -142,7 +142,8 @@ def test_no_audio_with_out_and_embed_audio_precedence(work, capsys):
     # the legacy report path is still reachable and still embeds without --no-audio
     code, _, _ = _run(["check", DEMO, "--out", "s.html", "--score-yield",
                        "--embed-audio"], capsys)
-    assert _count(work / "s.html", b"data:audio") >= 1
+    assert not (work / "s.html").exists()
+    assert _count(work / "s-contains-audio.html", b"data:audio") >= 1
 
 
 def _title(path):
@@ -268,7 +269,8 @@ def test_hotato_output_folder_has_no_audio_file_without_local_view(work, capsys)
     for p in (work / "hotato-output").rglob("*"):
         if p.is_file():
             assert audio_scan.scan_bytes(p.read_bytes()) == [], p
-    assert not (work / "hotato-output" / "local").exists()
+    local = list((work / "hotato-output" / "local").iterdir())
+    assert len(local) == 1 and json.loads(local[0].read_text()) == {"source_path": DEMO}
     # with the local view the audio file lives only in local/ and is labelled
     assert cli._dispatch(["check", DEMO]) == 0
     capsys.readouterr()
@@ -286,10 +288,10 @@ def test_pin_still_resolves_after_handoff(work, capsys):
 
 
 def test_demo_report_is_labelled_as_containing_audio(work, capsys):
-    code, out, _ = _run(["demo", "--no-open"], capsys) if False else (
-        cli.main(["check", "--demo", "--all", "--no-open", "--out", "d.html"]), "", "")
-    capsys.readouterr()
-    page = (work / "d.html").read_bytes()
+    assert cli.main(["check", "--demo", "--all", "--no-open", "--out", "d.html"]) == 0
+    assert not audio_scan.scan_file("d.html")
+    assert cli.main(["check", "--demo", "--all", "--no-open", "--include-audio", "--out", "d.html"]) == 0
+    page = (work / "d-contains-audio.html").read_bytes()
     assert b'<meta name="hotato-contains-audio" content="true">' in page
     assert b"Contains audio" in page
 
@@ -327,9 +329,10 @@ def test_mcp_check_default_is_audio_free(work, monkeypatch):
     out = server.tools["check"](recording="call.wav", handoff=True)
     assert out["exit_code"] == 0
     result = out["result"]
-    path = result["report_path"]
-    assert os.path.basename(path).startswith("handoff-apx-")
-    for p in (path, result["json_path"]):
+    assert result["report_path"] == "" and "json_path" not in result
+    paths = _handoff_files(work)
+    assert list(map(len, paths)) == [1, 1]
+    for p in (paths[0][0], paths[1][0]):
         assert audio_scan.scan_file(p) == []
     blob = json.dumps(out)
     assert "source_path" not in blob and "listen" not in blob
@@ -360,3 +363,252 @@ def test_mcp_check_out_names_the_handoff(work):
     out = server.tools["check"](recording="call.wav", handoff=True, out="send/h.html", no_call_id=True)
     assert out["exit_code"] == 0
     assert (work / "send" / "h.html").exists() and (work / "send" / "h.json").exists()
+
+
+@pytest.mark.parametrize('data', [
+    b'data:video/webm;base64,QQ==', b'DATA:text/plain;base64,QQ==',
+    b'data:;base64,QQ==', b'<SoUrCe>', b'<source srcset="x">',
+    b'OggS', b'ID3', b'\xff\xfb\x90\x00', b'fLaC', b'\x1f\x8b\x08',
+    b'Uk\nlG RgAAAABXQVZF', b'T2dnUw==', b'ZkxhQw==', b'SUQzBAAA',
+    b'H4sIAAAA', b'A' * 512, (b'X' * 64 + b'\r\n') * 40,
+    (b'X' * 80 + b'\\n') * 30, (b'A' * 80 + b'" + "') * 30,
+])
+def test_more_audio_signs(data):
+    assert audio_scan.scan_bytes(data)
+
+
+@pytest.fixture
+def private_call(work):
+    import wave
+
+    from ._turn_audio import bad_call
+
+    p = work / 'secret-customer-937.wav'
+    a, b = bad_call()
+    frames = bytearray(len(a) + len(b))
+    frames[::4], frames[1::4] = a[::2], a[1::2]
+    frames[2::4], frames[3::4] = b[::2], b[1::2]
+    with wave.open(str(p), 'wb') as f:
+        f.setparams((2, 2, 16000, 0, 'NONE', ''))
+        f.writeframes(frames)
+    return p
+
+
+def test_sidecar_pin_roundtrip(work, private_call):
+    assert cli.main(['check', str(private_call), '--handoff']) == 0
+    env = next(work.glob('hotato-output/autopsy-*.json'))
+    doc = json.loads(env.read_text())
+    assert 'source_path' not in doc and 'secret-customer-937' not in env.read_text()
+    sidecar = env.parent / 'local' / env.name
+    assert json.loads(sidecar.read_text()) == {'source_path': str(private_call)}
+    assert cli.main(['pin', doc['id'] + '#2']) == 0
+    sidecar.unlink()
+    assert cli.main(['pin', doc['id'] + '#2']) == 2
+
+
+@pytest.mark.parametrize('extra', [{}, {'handoff': False}, {'out': 'private/send.html'},
+                                   {'handoff': True}, {'include_audio': True}])
+def test_mcp_check_no_local_details(work, private_call, extra):
+    p = private_call
+    out = mcp_server.build_server().tools['check'](recording=str(p), **extra)
+    assert out['ok'], out
+    blob = json.dumps(out)
+    assert 'secret-customer-937' not in blob and str(work) not in blob and 'private/' not in blob
+    assert out['result']['report_path'] == ''
+    if not extra.get('include_audio'):
+        assert out['result']['audio_included'] is False
+        assert not list(work.rglob('listen-*'))
+        assert list(work.rglob('*.html'))
+
+
+def test_mcp_failure_hides_bad_path(work):
+    out = mcp_server.build_server().tools['check'](recording='secret-customer-937.wav')
+    assert not out['ok'] and 'secret-customer-937' not in json.dumps(out)
+
+
+@pytest.mark.parametrize('ext', ['md', 'html'])
+def test_private_trace_and_names_stay_local(work, private_call, ext):
+    from .test_autopsy_trace import GAP_SPANS, _write_trace
+    p = private_call
+    tr = _write_trace(work / 't', [dict(s, name='secret-customer-937 transcript') for s in GAP_SPANS],
+                      fmt='/secret-customer-937/name')
+    assert cli.main(['check', str(p), '--trace', tr, '--out', 'result.' + ext]) == 0
+    for path in [work / ('result.' + ext), *work.glob('hotato-output/*.json')]:
+        assert 'secret-customer-937' not in path.read_text()
+        assert 'hotato-output/' not in path.read_text()
+        assert not audio_scan.scan_file(path)
+
+
+def test_folder_handoff_refuses_instead_of_silently_scanning(work, private_call, capsys):
+    assert cli.main(['check', '.', '--handoff']) == 2
+    assert '--handoff' in capsys.readouterr().err
+    assert not (work / 'hotato-output').exists()
+
+
+def test_staged_handoff_scan_failure(work, private_call, monkeypatch, capsys):
+    def fail(path):
+        raise OSError('read failed')
+    monkeypatch.setattr(audio_scan, 'scan_file', fail)
+    assert cli.main(['check', str(private_call), '--handoff']) == 2
+    assert _handoff_files(work) == ([], [])
+    assert 'scan' in capsys.readouterr().err
+
+
+def test_local_warning_no_clips():
+    assert 'not for sharing' in handoff_mod.label_local_view('<body></body>').lower()
+
+
+def test_folder_out_no_clips(work, private_call):
+    assert cli.main(['check', '.', '--out', 'folder.html']) == 0
+    assert not audio_scan.scan_file('folder.html')
+    assert 'secret-customer-937' not in (work / 'folder.html').read_text()
+    for path in (work / 'hotato-output').glob('*.*'):
+        assert 'secret-customer-937' not in path.read_text()
+        assert str(work) not in path.read_text()
+
+
+def test_score_yield_audio_warning(work, private_call, capsys):
+    assert cli.main(['check', str(private_call), '--score-yield', '--onset', '2', '--embed-audio',
+                     '--out', 'ticket.html']) in (0, 1)
+    assert 'deprecated' in capsys.readouterr().err
+    assert audio_scan.labelled_as_audio('ticket-contains-audio.html')
+
+
+def test_missing_handoff_input(work, capsys):
+    assert cli.main(['check', '--handoff', 'missing.wav']) == 2
+    assert '--handoff' in capsys.readouterr().err
+
+
+def test_privacy_monitor_pin(work, private_call):
+    from .test_monitor import FakeVendor, _monitor, mon
+    vendor = FakeVendor(work)
+    vendor.add('one', 1_999_999_000.0, 'agent', str(private_call))
+    m, store = _monitor(work, vendor, [], mon.Destinations())
+    assert m.run_cycle()['scored'] == 1
+    apx = store.load_state()['index']['one']
+    assert mon.run_monitor_pin('one', store=store.root, incident=2)['pin']['autopsy_id'] == apx
+
+
+@pytest.mark.parametrize('fmt', ['md', 'html', 'csv'])
+def test_privacy_scored_copy(work, private_call, fmt):
+    dest = 'result' if fmt == 'csv' else 'result.' + fmt
+    args = ['check', str(private_call), '--onset', '2', '--out', dest]
+    if fmt == 'csv':
+        args += ['--format', 'csv']
+    assert cli.main(args) in (0, 1)
+    paths = list((work / dest).iterdir()) if fmt == 'csv' else [work / dest]
+    assert paths
+    for path in paths:
+        assert 'secret-customer-937' not in path.read_text()
+        assert not audio_scan.scan_file(path)
+
+
+def test_privacy_zip_warning(work, private_call, capsys):
+    assert cli.main(['check', str(private_call), '--handoff']) == 0
+    out = capsys.readouterr().out.lower()
+    assert 'do not zip' in out and 'local/' in out
+    assert 'do not zip' in _handoff_files(work)[0][0].read_text().lower()
+
+
+def test_privacy_explicit_scored_audio(work, private_call):
+    assert cli.main(['check', str(private_call), '--onset', '2', '--out', 'x.html',
+                     '--include-audio', '--score-yield']) in (0, 1)
+    assert audio_scan.labelled_as_audio('x-contains-audio.html')
+
+
+def test_privacy_default_mcp_contract(work, private_call):
+    from pathlib import Path
+
+    import jsonschema
+
+    from .test_agent_layer import _rpc
+
+    schema = json.loads((Path(SRC) / 'schema/output.v1.json').read_text())['$defs']['check']
+    call = _rpc({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                 'params': {'protocolVersion': '2025-06-18'}},
+                {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                 'params': {'name': 'check', 'arguments': {'recording': str(private_call),
+                                                           'platform': 'vapi'}}}, cwd=work)[2]['result']
+    doc = call['structuredContent']['result']
+    jsonschema.validate(doc, schema)
+    assert doc['schema'] == 'hotato.handoff.v1' and doc['audio_included'] is False
+    assert doc['incidents'][0]['fix'] and doc['incidents'][0]['t_sec'] == doc['incidents'][0]['start_sec']
+    assert 'secret-customer-937' not in json.dumps(call) and 'file://' not in json.dumps(call)
+    assert doc['report_path'] == '' and 'json_path' not in doc
+
+
+@pytest.mark.parametrize('data', [b'data:application/octet-stream;base64', b'data: image/png ;base64,AAA=',
+                                  b'data:text/plain; charset=utf-8,body', b'uklgr', b'//OQAA==',
+                                  (b'X'*52 + b'\\r\\n')*20])
+def test_privacy_scan_variants(data):
+    assert audio_scan.scan_bytes(data)
+
+
+def test_privacy_demo_copy(work, monkeypatch):
+    from hotato import report
+
+    def build(**kwargs):
+        audio = '<audio></audio>' if kwargs['embed_audio'] else ''
+        return f'<html><head></head><body>{audio}</body></html>', {'exit_code': 1}
+
+    monkeypatch.setattr(report, 'build_report_html', build)
+    args = ['check', '--demo', '--all', '--no-open', '--format', 'json']
+    assert cli.main([*args, '--out', 'test.html']) == 0
+    assert not audio_scan.scan_file('test.html')
+    assert cli.main([*args, '--include-audio', '--out', 'demo.html']) == 0
+    assert audio_scan.labelled_as_audio('demo-contains-audio.html')
+
+
+def test_privacy_injected_measurements_and_fixes(work, private_call):
+    from hotato import autopsy
+
+    result, _ = autopsy.run_autopsy(str(private_call), platforms=['vapi'])
+    inc = result['incidents'][0]
+    inc['measurements']['transcript'] = 'private speech'
+    inc['fix'][0]['current_source'] = '/private/secret'
+    inc['fix'][0]['current'] = {'transcript': 'private speech'}
+    doc = handoff_mod.build_handoff(result, str(private_call))
+    assert 'private' not in json.dumps(doc)
+    assert doc['incidents'][0]['platform_fix'][0]['text']
+
+
+def test_privacy_out_rejects_audio(work, private_call, monkeypatch, capsys):
+    from hotato import autopsy
+
+    monkeypatch.setattr(autopsy, 'build_report_html', lambda *a, **kw: '<source src="blob:x">')
+    assert cli.main(['check', str(private_call), '--out', 'ticket.html']) == 2
+    assert 'audio' in capsys.readouterr().err
+    assert not (work / 'ticket.html').exists()
+
+
+def test_privacy_reject_path_id(work, private_call, monkeypatch, capsys):
+    from hotato import fixline
+
+    monkeypatch.setattr(fixline, 'live_context', lambda *a, **kw: ({}, []))
+    argv = ['check', str(private_call), '--handoff', '--from', 'vapi', '--call-id', str(private_call)]
+    assert cli.main(argv) == 2
+    assert '--no-call-id' in capsys.readouterr().err
+    assert cli.main(argv + ['--no-call-id']) == 0
+    assert 'secret-customer-937' not in _handoff_files(work)[1][0].read_text()
+
+
+def test_privacy_folder_mcp(work, private_call):
+    out = mcp_server.build_server().tools['check'](recording=str(work))
+    assert out['ok'] and out['result']['kind'] == 'scan-folder'
+    assert str(work) not in json.dumps(out) and private_call.name not in json.dumps(out)
+    assert out['result']['report_path'] == '' and out['result']['calls'][0]['autopsy_id']
+
+
+def test_privacy_folder_cost(work, private_call):
+    cfg = work / 'prices-for-secret-client.json'
+    cfg.write_text(json.dumps({'currency': 'USD', 'per_incident': {'dead-air': 1}}))
+    assert cli.main(['check', '.', '--cost-config', str(cfg), '--out', 'folder.html']) == 0
+    for path in [work / 'folder.html', *work.glob('hotato-output/*.html')]:
+        assert cfg.name not in path.read_text()
+
+
+def test_privacy_handoff_redaction_on_renderer_hit(work, private_call, monkeypatch, capsys):
+    monkeypatch.setattr(handoff_mod, 'render_handoff_html', lambda doc: '<source>')
+    assert cli.main(['check', str(private_call), '--handoff']) == 2
+    assert 'refusing' in capsys.readouterr().err
+    assert _handoff_files(work) == ([], [])

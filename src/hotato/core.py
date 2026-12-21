@@ -1318,6 +1318,7 @@ def run_single(
 
 def _score_single(
     *,
+    hide_source: bool = False,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
@@ -1419,6 +1420,11 @@ def _score_single(
         resume = _resume_block(signal.get(agent_channel), signal.sample_rate, result, cfg)
         source = os.path.basename(stereo)
         audio_provenance = _audio_provenance(("stereo", stereo))
+        if hide_source:
+            # Share copies use one stable event label, including in CSV rows,
+            # titles and failure lists. Never rewrite arbitrary rendered text.
+            source = "recording"
+            audio_provenance["sides"][0]["path"] = ""
         if snr_gate_db is not None:
             snr_caller_est = estimate_channel_snr_db(
                 signal.get(caller_channel), signal.sample_rate, cfg, cfg.caller_vad

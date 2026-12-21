@@ -412,8 +412,8 @@ def _validate_custom_rubric(obj: Dict[str, Any], rid: str) -> Dict[str, Any]:
     if not spec.judged:
         raise ValueError(
             f"rubric {rid!r} (custom): metric {name!r} is deterministic; put it "
-            "in the deterministic lane (assertions.deterministic / hotato assert "
-            "run) so it is counted with the deterministic checks"
+            "in the deterministic lane (assertions.deterministic / hotato judge "
+            "assert) so it is counted with the deterministic checks"
         )
     criterion = obj.get("criterion")
     if criterion is not None and (not isinstance(criterion, str) or not criterion):
@@ -618,7 +618,7 @@ def load_rubric_pack(name: str) -> List[Dict[str, Any]]:
     if entry is None:
         raise ValueError(
             f"unknown rubric pack {name!r}; available: "
-            f"{', '.join(rubric_pack_names())}. List them with `hotato rubric packs`."
+            f"{', '.join(rubric_pack_names())}. List them with `hotato judge packs`."
         )
     # open-ok: bundled importlib resource (installed package data, not a user path)
     doc = json.loads(_rubric_pack_resource(entry["file"]).read_text(encoding="utf-8"))
@@ -2067,7 +2067,7 @@ def render_review_agreement_text(report: Dict[str, Any]) -> str:
 def render_run_text(envelope: Dict[str, Any]) -> str:
     s = envelope["summary"]
     lines = [
-        f"hotato rubric: {s['pass']} pass / {s['fail']} fail / "
+        f"hotato judge run: {s['pass']} pass / {s['fail']} fail / "
         f"{s['inconclusive']} inconclusive / {s['error']} error "
         f"({'GATED' if envelope.get('gated') else 'advisory'})",
         "model-judged (deterministic:false); never merged with deterministic "

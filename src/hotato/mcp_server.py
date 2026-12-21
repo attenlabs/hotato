@@ -40,9 +40,9 @@ _EXITS = ("Exit codes: 0 pass, 1 a failure was found (a result, not a tool error
 _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
     "check": (
         "Find where a voice agent talked over or cut off the caller in one call "
-        "recording (or every recording in a folder). Returns the incidents "
+        "recording (or a folder summary). Returns the incidents "
         "(barge-in, talk-over, dead air, slow reply) with timestamps and measured "
-        "seconds, the autopsy id `id` that `pin` takes, and `report_path`, a "
+        "seconds, the autopsy id `id` that `pin` takes, and an empty `report_path` (location withheld). Writes a "
         "self-contained HTML report. By default the output is the audio-free "
         "handoff file (no audio, file name, local path or transcript; it still "
         "holds a recording fingerprint and any call id); include_audio=true "
@@ -179,7 +179,7 @@ _OUTPUT_SCHEMA = {
     "properties": {
         "ok": {"type": "boolean", "description": "false only on exit 2 (refused or bad input)"},
         "exit_code": {"type": "integer"},
-        "command": {"type": "string", "description": "the equivalent hotato command line"},
+        "command": {"type": "string", "description": "command name (arguments withheld for check)"},
         "result": {"description": "the JSON the command printed with --format json"},
         "output": {"type": "string", "description": "printed text that was not JSON"},
         "stderr": {"type": "string"},
@@ -265,6 +265,14 @@ def to_argv(command: str, args: dict) -> List[str]:
     head: List[str] = [command]
     flags: List[str] = []
     handoff_dest = None
+    # Moment scoring already returns audio-free JSON. --handoff is only
+    # compatible with the whole-call report.
+    extra = list(args.get("extra_args") or ())
+    score_flags = {"--onset", "--expect", "--score-yield", "--max-talk-over", "--max-time-to-yield"}
+    if (command == "check" and not args.get("include_audio")
+            and not any(arg.partition("=")[0] in score_flags for arg in extra)
+            and not os.path.isdir(args.get("recording") or "")):
+        args = dict(args, handoff=True)
     if command == "check" and args.get("handoff"):
         args = dict(args)
         handoff_dest, args["out"] = args.get("out"), None
@@ -285,7 +293,7 @@ def to_argv(command: str, args: dict) -> List[str]:
             flags += [flag, str(value)]
     if command == "prove" and args.get("replay_agent") and mcp_tools._remote_allowed():
         flags.append("--replay-allow-remote")
-    return head + flags + list(args.get("extra_args") or ()) + ["--format", "json"]
+    return head + flags + extra + ["--format", "json"]
 
 
 def _parse(text: str) -> Optional[Any]:
@@ -340,6 +348,34 @@ def run_argv(argv: List[str]) -> dict:
             code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 2)
     printed = out.getvalue()
     result = _parse(printed)
+    if argv[0] == "check":
+        # Never forward raw argv, diagnostics, output locations or fallback
+        # text (including MCP resource links) for a call recording.
+        payload = {"ok": code != 2, "exit_code": int(code or 0), "command": "hotato check"}
+        # An unscorable moment exits 2 but still has a complete score.
+        if (isinstance(result, dict) and result.get("mode") == "single"
+                and "events" in result and "summary" in result):
+            payload["result"] = _drop_local_paths(result)
+        elif code == 2:
+            message = "Check failed. Use one readable recording or demo=true; check the options locally."
+            if isinstance(result, dict) and result.get("error_code"):
+                payload["result"] = dict(result, message=message)
+            payload["stderr"] = message
+        elif isinstance(result, dict) and result.get("kind") == "scan-folder":
+            # Never expose per-file errors, folder names or resource links.
+            allowed = ("tool", "kind", "schema_version", "id", "counts", "incidents", "health")
+            summary = {key: result[key] for key in allowed}
+            calls = [{k: v for k, v in c.items() if k not in ("source", "report_path")}
+                     for c in result["calls"]]
+            payload["result"] = dict(summary, calls=calls, report_path="", audio_included=False)
+        elif isinstance(result, dict) and result.get("kind") == "autopsy":
+            if result.get("schema") == "hotato.handoff.v1":
+                result.pop("json_path", None)
+            else:
+                from .autopsy import envelope_dict
+                result = envelope_dict(result)
+            payload["result"] = dict(result, report_path="")
+        return payload
     if result is not None:
         result = _drop_local_paths(result)
     payload: Dict[str, Any] = {"ok": code != 2, "exit_code": int(code or 0),

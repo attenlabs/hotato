@@ -137,7 +137,7 @@ def load_state(path: str) -> Optional[dict]:
     except (OSError, ValueError) as exc:
         raise ValueError(
             f"investigate state {path!r} is not readable JSON ({exc}). Fix "
-            "or delete it and re-run hotato investigate."
+            "or delete it and re-run hotato check CALL.wav --rank."
         ) from exc
     if not isinstance(obj, dict) or obj.get("schema") != STATE_SCHEMA_ID:
         raise ValueError(
@@ -298,19 +298,16 @@ def _capture_config_snapshot(
 
     if stack_l not in _inspect.INSPECT_STACKS:
         return _note_only(
-            f"hotato inspect has no live config reader for {stack_l!r}; run "
-            "`hotato inspect` for a supported stack and attach it by hand."
+            f"no live config reader for {stack_l!r}; attach the configuration by hand."
         )
     if stack_l in ("livekit", "pipecat"):
         return _note_only(
             f"{stack_l} turn-taking config lives in a local agent file, not a "
-            f"call pull; run `hotato inspect --stack {stack_l} --config "
-            "<file.py>` and attach it by hand."
+            "call pull; use --config <file.py> for static inspection."
         )
     if not agent_id:
         return _note_only(
-            f"no assistant/agent id given (--agent-id), so `hotato inspect "
-            f"--stack {stack_l}` could not fetch the live config; pass "
+            "no assistant/agent id given (--agent-id); pass "
             "--agent-id to auto-capture the baseline."
         )
     try:
@@ -322,7 +319,7 @@ def _capture_config_snapshot(
                 stack="retell", agent_id=agent_id, api_key=api_key)
     except Exception as exc:  # best-effort: never fail investigate on inspect
         return _note_only(
-            f"`hotato inspect --stack {stack_l}` could not run ({exc}); the "
+            f"{stack_l} configuration read could not run ({exc}); the "
             "config baseline was not captured."
         )
     prov = result.get("fetched_at_provenance") or {}
@@ -340,7 +337,7 @@ def _capture_config_snapshot(
         "captured": True,
         "inspect_method": method,
         "note": (
-            "captured live from `hotato inspect` at investigate time "
+            "captured live during the configuration read "
             "(read-only GET); a later config drift can be diffed against this "
             "baseline."
         ),
@@ -400,16 +397,16 @@ def _resolve_audio(
         return source, {}
     if not (stack and call_id):
         raise ValueError(
-            "hotato investigate needs either a local SOURCE WAV path, or "
+            "hotato check --rank needs either a local SOURCE WAV path, or "
             "--stack STACK --call-id ID to pull one from a connected stack"
         )
     stack = stack.strip().lower()
     if stack not in _capture.PULL_STACKS:
         raise ValueError(
-            f"{stack!r} has no direct fetch for hotato investigate; "
+            f"{stack!r} has no direct fetch for hotato check --rank; "
             f"connectable stacks: {', '.join(_capture.PULL_STACKS)}. "
-            "LiveKit/Pipecat are capture-in-your-infra: run `hotato setup "
-            f"--stack {stack}` and pass the resulting WAV as SOURCE instead."
+            "LiveKit/Pipecat are capture-in-your-infra: run `hotato connect "
+            f"--setup {stack}` and pass the resulting WAV as SOURCE instead."
         )
     overrides = _capture._overrides_from(
         api_key=api_key, account_sid=account_sid, auth_token=auth_token,

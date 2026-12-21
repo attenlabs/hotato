@@ -387,7 +387,7 @@ def _render_candidate(cand: dict, *, include_identifiers: bool,
     spec = _CANDIDATE_CARDS.get(kind)
     if spec is None:
         raise ValueError(
-            f"candidate kind {kind!r} has no card; hotato card renders "
+            f"candidate kind {kind!r} has no card; the card renderer supports "
             "talk-over, false-stop, and slow-response candidates"
         )
     tag, headline, dur_key, desc, mode, eyebrow = spec
@@ -551,7 +551,7 @@ def _render_verify(v: dict) -> str:
         raise ValueError(
             "this verify result does not support a claim (too few "
             "previously-failing fixtures, or nothing now passes); no card. "
-            "Run hotato verify with enough paired fixtures first."
+            "Run hotato prove --before BEFORE.json --after AFTER.json with enough paired fixtures first."
         )
     if (hold.get("regressed") or 0) > 0:
         raise ValueError(
@@ -740,9 +740,8 @@ def _render_saydo(result: dict, *, font_css: str = "") -> str:
     if not isinstance(results, list):
         raise ValueError(
             "this test-run result carries no evaluated assertions envelope; "
-            "the say-do card renders a hotato test run result saved with "
-            "--format json (hotato start --demo writes one at "
-            "saydo/test-run.json)"
+            "the say-do card renders a test-run result saved with "
+            "--format json"
         )
     fails = [r for r in results
              if isinstance(r, dict) and r.get("status") == "FAIL"
@@ -877,7 +876,7 @@ def render_plan_card(plan: dict, *, font_css: str = "") -> str:
     gallery assets are built); the runtime card leaves it empty."""
     if plan.get("decision") != "do_not_tune_single_threshold":
         raise ValueError(
-            "hotato card renders the threshold-funnel plan (decision "
+            "the card renderer supports the threshold-funnel plan (decision "
             f"do_not_tune_single_threshold); this plan's decision is "
             f"{plan.get('decision')!r}. It is not a card."
         )
@@ -908,7 +907,7 @@ def make_card(input_arg: str, *, include_identifiers: bool = False,
             doc = json.load(fh)
         except json.JSONDecodeError as exc:
             raise ValueError(
-                f"{input_arg!r} is not JSON ({exc}); pass a hotato fix plan, a "
+                f"{input_arg!r} is not JSON ({exc}); pass a fix plan, a "
                 "verify result, or a sweep/analyze candidate ref (FILE#N)"
             ) from exc
     if not isinstance(doc, dict):
@@ -928,7 +927,7 @@ def make_card(input_arg: str, *, include_identifiers: bool = False,
     if kind == "analyze":
         raise ValueError(_ANALYZE_HINT.format(p=input_arg))
     raise ValueError(
-        f"{input_arg!r} is not a card input (kind={kind!r}); pass a hotato fix "
+        f"{input_arg!r} is not a card input (kind={kind!r}); pass a fix "
         "plan (kind 'fix-plan'), a verify result (kind 'verify'), a failure "
         "contract (kind 'voice-turn-taking-contract'), a test-run result "
         "(kind 'hotato.test-run'), or a sweep/analyze candidate ref (FILE#N)"

@@ -38,7 +38,7 @@ hotato scan --from vapi
 ```
 
 ```
-hotato vapi health: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
+Vapi: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
   Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
@@ -169,7 +169,7 @@ note.
 
 ## The report
 
-One self-contained HTML file under `./hotato-output/`, in the
+One private listening file under `./hotato-output/local/`, in the
 [report](REPORTS.md) house style: the per-channel energy
 waveform with one labeled marker per incident, then a card per incident
 with the same measured numbers the CLI printed. Zero external requests
@@ -220,12 +220,15 @@ content-derived, so the same recording gets the same id on any machine,
 whatever the file is named (an mp3 hashes its own bytes, so the id is
 independent of the local ffmpeg build). Incidents are addressed as
 `<autopsy-id>#<rank>` -- the `pin:` line prints both -- and the report is
-`hotato-output/autopsy-<id>.html`.
+`hotato-output/local/listen-<id>.html` (private; may contain audio).
 
 ## The persisted envelope
 
-Every autopsy also writes `hotato-output/autopsy-<id>.json` next to the
-HTML: the machine-readable result envelope -- the source path, the mode
+Every check writes `hotato-output/autopsy-<id>.json`. Only the local sidecar
+`hotato-output/local/autopsy-<id>.json` holds `source_path`. Keep the pair
+on the machine where you pin; `--from DIR` looks under `DIR/local/` too.
+Older envelopes with an inline locator still work. The recording must
+still match the id. The top-level envelope holds the mode
 (stereo or mono), and the incidents with their onset, kind, and (on the
 stereo path) the underlying scan candidate kind. Like the report it is
 content-addressed and deterministic: the same recording writes the same

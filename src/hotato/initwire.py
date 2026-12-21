@@ -85,7 +85,7 @@ _PRIORITY = ("livekit", "pipecat", "vapi", "retell", "twilio", "telnyx",
              "deepgram", "elevenlabs")
 
 # Per stack: where its two-channel recordings land, and how they get there.
-_PULL_NOTE = ("`hotato pull --stack {s} --out recordings` fetches recent "
+_PULL_NOTE = ("`hotato scan --from {s} --dir recordings` fetches recent "
               "call recordings read-only, using your API key from the "
               "environment (never from this file).")
 _CAPTURE = {

@@ -3782,6 +3782,7 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
 
 def _score_and_model(
     *,
+    hide_source: bool = False,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
@@ -3842,7 +3843,7 @@ def _score_and_model(
             models.append(m)
     else:
         env = _score_single(
-            stereo=stereo,
+            hide_source=hide_source, stereo=stereo,
             caller=caller,
             agent=agent,
             caller_channel=caller_channel,

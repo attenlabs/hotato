@@ -31,6 +31,14 @@ __all__ = [
 SCHEMA = "hotato.handoff.v1"
 
 NO_AUDIO_BANNER = "Contains no audio"
+SHARE_WARNING = ("Share only the handoff pair. Do not zip hotato-output/: "
+                 "local/ can contain audio and private recording paths.")
+
+
+def require_audio_free(page: str) -> None:
+    if _audio_scan.scan_bytes(page.encode()):
+        raise ValueError("refusing to write --out: possible audio detected")
+
 
 OMITTED = ("audio, the file name, local paths and transcript text are "
            "left out on purpose")
@@ -113,16 +121,22 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
             "id": inc["id"], "kind": inc["kind"], "kind_key": inc["kind_key"],
             "severity": inc["severity"], "start_sec": inc["t_sec"],
             "end_sec": _incident_end(inc, problems),
-            "measurements": inc.get("measurements") or {},
+            "measurements": {k: v for k, v in (inc.get("measurements") or {}).items()
+                             if isinstance(v, (int, float))},
             "plain_english": inc.get("plain_english"),
             "retest": retest, "retest_unavailable_reason": reason,
         }
         if inc.get("fix"):
-            entry["platform_fix"] = inc["fix"]
+            # Rebuild from the static platform map. Live settings can include
+            # customer strings in current, current_source and even text.
+            from . import fixline
+            entry["platform_fix"] = fixline.fixes_for(inc, [f["platform"] for f in inc["fix"]])
         incidents.append(entry)
     stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
     use_id = None if no_call_id else (call_id or None)
+    if use_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", use_id):
+        raise ValueError("--handoff needs a short call id, not a path or free text; use --no-call-id")
     return {
         "schema": SCHEMA,
         "hotato_version": __version__,
@@ -218,7 +232,7 @@ def render_handoff_html(doc: dict) -> str:
         f'<title>hotato handoff {_e(doc["id"])}</title><style>{_CSS}</style></head><body>'
         f'<p class="banner">{_e(NO_AUDIO_BANNER)}</p>'
         f'<h1>Call handoff {_e(doc["id"])}</h1>'
-        f'<p>{_e(doc["identifiers_note"])}</p>'
+        f'<p>{_e(doc["identifiers_note"])}</p><p>{SHARE_WARNING}</p>'
         f'<table>{facts}</table><h2>Incidents</h2>{body}'
         f'<h2>Reproduce</h2><p>{_e(doc["how_to_reproduce"])}</p>'
         f'<p>Left out on purpose: {_e(doc["left_out"])}.</p>'
@@ -242,7 +256,7 @@ def write_handoff(result: dict, source_path: str, *, dest: Optional[str] = None,
                   out_dir: str = "hotato-output", call_id: Optional[str] = None,
                   no_call_id: bool = False,
                   write_text: Callable[[str, str], None],
-                  renderer: Callable[[dict], str] = render_handoff_html,
+                  renderer: Optional[Callable[[dict], str]] = None,
                   ) -> Tuple[str, str, dict]:
     """Write ``handoff-<id>.html`` and ``.json`` and scan the bytes. Any audio
     sign deletes both files and raises :class:`AudioInHandoff`."""
@@ -254,24 +268,79 @@ def write_handoff(result: dict, source_path: str, *, dest: Optional[str] = None,
     d = os.path.dirname(html_path)
     if d:
         os.makedirs(d, exist_ok=True)
-    write_text(html_path, renderer(doc))
-    write_text(json_path, _errors.safe_json_dumps(doc, indent=2) + "\n")
-    hits = []
-    for p in (html_path, json_path):
-        hits += [f"{os.path.basename(p)}: {h}" for h in _audio_scan.scan_file(p)]
-    if hits:
-        for p in (html_path, json_path):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-        raise AudioInHandoff(
-            "refusing to write an audio-bearing handoff (" + "; ".join(hits)
-            + "); the files were deleted")
+    # Only publish bytes we have actually checked. A second write failure or
+    # scan error must not strand an unchecked first file in the destination.
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir=d or '.') as staging:
+        files = [(os.path.join(staging, os.path.basename(path)), path)
+                 for path in (html_path, json_path)]
+        write_text(files[0][0], (renderer or render_handoff_html)(doc))
+        write_text(files[1][0], _errors.safe_json_dumps(doc, indent=2) + "\n")
+        try:
+            hits = [hit for tmp, _ in files for hit in _audio_scan.scan_file(tmp)]
+        except OSError as exc:
+            raise AudioInHandoff("handoff scan failed; no files published") from exc
+        if hits:
+            raise AudioInHandoff(
+                "refusing to write an audio-bearing handoff (" + "; ".join(hits)
+                + "); no new files published. Check the call id or use --no-call-id.")
+        for tmp, path in files:
+            os.replace(tmp, path)
     return html_path, json_path, doc
 
 
 # --- labels for the views that may carry audio --------------------------------
+
+_TIMING_KEYS = ("type", "name", "span_id", "parent_span_id", "start_sec", "end_sec", "time_sec")
+
+
+def _numbers_only(value):
+    """Numbers (and dicts of numbers) survive; text, which can hold speech or
+    a local path, does not. A JSON blob string is read for its numbers."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(value, dict):
+            return _numbers_only(value)
+    if isinstance(value, dict):
+        kept = {k: v for k, v in ((k, _numbers_only(v)) for k, v in value.items())
+                if v is not None}
+        return kept or None
+    return None
+
+
+def timing_only_trace(trace):
+    """The trace a shared report may carry: span kinds, names and times, and
+    numeric attributes only. Enough for per-stage latency; no transcript
+    text, file paths or source metadata."""
+    if trace is None:
+        return None
+    spans = trace.get("spans") if isinstance(trace, dict) else trace
+    out = []
+    for span in spans or ():
+        if not isinstance(span, dict):
+            continue
+        kept = {k: span[k] for k in _TIMING_KEYS
+                if k in span and (k in ("type", "name") and isinstance(span[k], str)
+                                  or k not in ("type", "name"))}
+        for k, v in span.items():
+            if k in _TIMING_KEYS or k in ("text", "detail", "redacted"):
+                continue
+            num = _numbers_only(v)
+            if num is not None:
+                kept[k] = num
+        out.append(kept)
+    schema = trace.get("schema") if isinstance(trace, dict) else None
+    return {"schema": schema, "spans": out} if schema else {"spans": out}
+
 
 def contains_audio_name(path: str) -> str:
     """``path`` with ``-contains-audio`` added before the extension unless the
@@ -301,7 +370,7 @@ def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
                 f"call to engineering: hotato check {html.escape(recording_hint)} --handoff")
         color = "#8a4b00"
     else:
-        text = ("Local view: no audio clips in this copy. Not a handoff "
+        text = ("Local view: no audio clips in this copy. Not for sharing. Not a handoff "
                 "file. To send this call to engineering: hotato check "
                 f"{html.escape(recording_hint)} --handoff")
         color = "#444"
@@ -320,5 +389,5 @@ def label_demo_view(page: str) -> str:
     """The bundled demo report: it plays the audio of the two bundled demo
     calls, so it says so (the audio is not anyone's call)."""
     banner = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">Contains audio: the '
-              "two bundled demo calls, played in this page.</div>")
+              "two bundled demo calls, played in this page. Do not forward.</div>")
     return _inject(page, banner, _audio_scan.AUDIO_META.decode())

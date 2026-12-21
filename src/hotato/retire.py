@@ -524,7 +524,7 @@ def _fold_check(a, vf):
         return ["demo"] + r
     if _has(a, "--out"):
         # Incident severity is a whole-call check, not a moment's yield verdict.
-        if (_has(a, "--fail-on") or _has(a, "--handoff") or _has(a, "--include-audio")
+        if (_has(a, "--fail-on") or _has(a, "--handoff")
                 or any(_has(a, f) for f in _FIX_FLAGS)):
             # the fix line lives in check itself, which writes --out too
             return None
@@ -536,8 +536,11 @@ def _fold_check(a, vf):
             explicit_score = explicit_score or bool(nxt and not nxt[0].startswith("-"))
         fmt0, _ = _take(a, "--format")
         pos0 = _positionals(a, vf)
-        if (not explicit_score and fmt0 != ["csv"] and pos0
-                and not os.path.isdir(pos0[0])):
+        if explicit_score and _has(a, "--include-audio"):
+            if _has(a, "--no-audio"):
+                return None
+            a = _rename(a, {"--include-audio": "--embed-audio"})
+        if not explicit_score and fmt0 != ["csv"] and pos0:
             # Plain `check WAV --out` is the whole-call check: the same report
             # as `check WAV`, written to the path. Scoring one moment (the old
             # yield report) is explicit: --score-yield or the moment flags.
@@ -567,7 +570,7 @@ def _fold_check(a, vf):
         if fmt == ["csv"]:
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
-            return ["analyze", pos[0]] + rest
+            return None
         out, _ = _take(a, "--out")
         if not fmt and out and out[0].lower().endswith((".md", ".markdown")):
             rest += ["--format", "md"]

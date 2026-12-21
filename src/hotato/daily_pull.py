@@ -119,8 +119,8 @@ def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,
     if isinstance(rec.get("tracks"), list) and rec["tracks"]:
         raise ValueError(
             f"Daily recording {ident!r} is a raw-tracks recording (one file per "
-            "participant track). Download its audio tracks and score them with "
-            "`hotato capture --stack pipecat --caller caller.wav --agent agent.wav`.")
+            "participant track). Download and combine the tracks as stereo, then use "
+            "`hotato check call.wav`.")
     link = _cap._http_get_json(
         f"{BASE_URL}/recordings/{quote(str(ident), safe='')}/access-link",
         headers=_headers(creds))

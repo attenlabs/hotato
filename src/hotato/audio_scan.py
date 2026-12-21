@@ -18,38 +18,28 @@ AUDIO_META = b'<meta name="hotato-contains-audio" content="true">'
 
 _AUDIO_EXT = r"(?:wav|wave|mp3|m4a|flac|ogg|oga|opus|aac|aiff?|webm|mp4)"
 
-_LITERALS = (
-    ("data:audio", b"data:audio"),
-    ("data:application/octet-stream;base64",
-     b"data:application/octet-stream;base64"),
-    ("<audio", b"<audio"),
-    ("base64 RIFF/WAVE header (UklGR)", b"UklGR"),
-    ("blob: url", b"blob:"),
+# A handoff needs no inline resources, media elements or compressed data.
+# Reject gzip itself rather than expanding arbitrary payloads.
+_PATTERNS = (
+    ('data URI', re.compile(rb'data\s*:[^<>"\\,]*(?:,|;base64)', re.I)),
+    ('audio resource', re.compile(rb'data\s*:\s*audio|blob:|<\s*(?:audio|source)\b', re.I)),
+    ('audio or gzip bytes', re.compile(rb'RIFF....WAVE|OggS|fLaC|ID3|\xff[\xe0-\xff]|\x1f\x8b', re.S)),
+    ('link to an audio file', re.compile(
+        rb"(?:href|src|url)\s*[=(]\s*[\"']?[^\"'\s>)]*\." + _AUDIO_EXT.encode()
+        + rb"(?![A-Za-z0-9])", re.I)),
 )
 
-_PATTERNS = (
-    ("<source media element",
-     re.compile(rb"<source\b[^>]*(?:type\s*=\s*[\"']?(?:audio|video)/|src\s*=)",
-                re.I)),
-    ("base64 run of 2000+ characters",
-     re.compile(rb"[A-Za-z0-9+/]{2000,}={0,2}")),
-    ("link to an audio file",
-     re.compile(rb"(?:href|src|url)\s*[=(]\s*[\"']?[^\"'\s>)]*\." + _AUDIO_EXT.encode()
-                + rb"(?![A-Za-z0-9])", re.I)),
-    ("RIFF/WAVE bytes", re.compile(rb"RIFF[\x00-\xff]{4}WAVE")),
-)
+# Fold line wrapping (including JSON escapes) and concatenated strings.
+_BREAK = re.compile(rb"(?:\s|\\[rnt]|[\"']\s*[+,]?\s*[\"'])+")
+_ENCODED = re.compile(rb'(?i:UklGR)|T2dnU|ZkxhQ|SUQz|H4sI|//[O-Pu-v67]|[A-Za-z0-9+/_-]{256,}')
 
 
 def scan_bytes(data: bytes) -> List[str]:
     """Names of every audio sign found in ``data`` (empty = none)."""
-    hits = []
-    low = data.lower()
-    for name, needle in _LITERALS:
-        if needle.lower() in low or (needle == b"UklGR" and needle in data):
-            hits.append(name)
-    for name, pattern in _PATTERNS:
-        if pattern.search(data):
-            hits.append(name)
+    hits = [name for name, pattern in _PATTERNS if pattern.search(data)]
+    compact = _BREAK.sub(b'', data)
+    if _ENCODED.search(compact) or re.search(rb'data:[^<>"\\,]{0,128};base64,', compact, re.I):
+        hits.append('base64 data or encoded media header')
     return hits
 
 

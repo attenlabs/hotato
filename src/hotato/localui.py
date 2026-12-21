@@ -322,8 +322,9 @@ def _recording(env: dict, json_path: Path) -> Optional[Path]:
 
     name = os.path.basename(str(env.get("source") or ""))
     candidates = []
-    if env.get("source_path"):
-        candidates.append(Path(str(env["source_path"])))
+    locator = _autopsy.local_source(env, str(json_path))
+    if locator:
+        candidates.append(Path(locator))
     if name:
         candidates += [json_path.parent / name, json_path.parent.parent / name]
     for c in candidates:

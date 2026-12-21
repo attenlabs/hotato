@@ -105,7 +105,9 @@ def test_autopsy_writes_a_deterministic_envelope(tmp_path, monkeypatch, capsys):
     env = json.loads(env1.decode("utf-8"))
     assert env["kind"] == "autopsy"
     assert env["id"] == apx
-    assert env["source_path"] == str(src)
+    assert "source_path" not in env
+    assert json.loads((tmp_path / "hotato-output" / "local" / f"autopsy-{apx}.json").read_text()) == {
+        "source_path": str(src)}
     assert env["mode"] == "stereo"
     for inc in env["incidents"]:
         assert inc["scan_kind"]

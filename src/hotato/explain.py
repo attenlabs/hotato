@@ -245,9 +245,9 @@ def _classify_diagnosis(d: dict, *, coverage: dict, funnel: bool) -> dict:
     if risk_info and coverage.get(risk_info["coverage_key"]):
         fixability, confidence = "safe_to_patch", "high"
         safe_next_action = (
-            "hotato plan result.json --stack YOUR_STACK "
+            "hotato check --fix-plan result.json --stack YOUR_STACK "
             "--assistant-id/--agent-id/--config TARGET for a bounded "
-            "one-step change, then verify with hotato compare"
+            "one-step change, then verify with hotato prove --before BEFORE.wav --after AFTER.wav"
         )
     elif risk_info:
         fixability, confidence = "insufficient_evidence", "medium"
@@ -498,7 +498,7 @@ def _explain_contract_bundle(path: str) -> dict:
                 ],
                 safe_next_action=(
                     "add a passing should-hold backchannel fixture/contract "
-                    "for the opposite-risk check, then hotato plan the run "
+                    "for the opposite-risk check, then use hotato check --fix-plan on the run "
                     "envelope this moment came from"
                 ),
             ))

@@ -267,7 +267,7 @@ def verify_from_provider(
     if not expected:
         raise ValueError(
             "candidate verify needs --expect HASH: the config hash you recorded "
-            "before the change (from `hotato candidate hash`)"
+            "before the change (from `hotato prove --candidate hash`)"
         )
     prov = _require_known_provider(provider)
     key = resolve_api_key(prov, api_key)

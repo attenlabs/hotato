@@ -29,8 +29,9 @@ your agent" or "(FROZEN CLIP)"):
 ## See a finding, then add the gate
 
 `hotato check --demo` checks a bundled call offline. It prints the finding and the
-setting to change, and writes the report under `hotato-output/`: one HTML page and the
-same result as JSON. It exits 0: the demo is no gate.
+setting to change, and writes the result as JSON. The `local/` subfolder holds
+the listening page with audio and a JSON file that tells `pin` where to find
+the recording. Don't share that folder. The demo exits 0: it is not a gate.
 
 ```bash
 hotato check --demo
@@ -38,6 +39,7 @@ hotato check --demo
 
 ```text
 hotato-output/local/listen-apx-6b6440627a76.html
+hotato-output/local/autopsy-apx-6b6440627a76.json
 hotato-output/autopsy-apx-6b6440627a76.json
 ```
 

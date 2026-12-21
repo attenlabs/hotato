@@ -150,7 +150,7 @@ def pack_path(name: str) -> str:
     if entry is None:
         raise ValueError(
             f"unknown assertion pack {name!r}; available: {', '.join(names())}. "
-            "List them with `hotato assert packs`."
+            "List them with `hotato judge assert-packs`."
         )
     return str(_pack_resource(entry["file"]))
 
@@ -165,7 +165,7 @@ def load_pack(name: str) -> Dict[str, Any]:
     if entry is None:
         raise ValueError(
             f"unknown assertion pack {name!r}; available: {', '.join(names())}. "
-            "List them with `hotato assert packs`."
+            "List them with `hotato judge assert-packs`."
         )
     # open-ok: bundled importlib resource (installed package data, not a user path)
     text = _pack_resource(entry["file"]).read_text(encoding="utf-8")

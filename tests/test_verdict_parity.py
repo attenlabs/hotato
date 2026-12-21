@@ -1,6 +1,7 @@
 """Verdict and error parity across the public scoring surfaces."""
 import csv
 import json
+import os
 import shutil
 import struct
 import sys
@@ -377,6 +378,16 @@ def test_role_played_backchannel_survives_quiet_echo_and_silence(tmp_path):
     assert json.loads(gated.stdout)['summary'] == summary
 
 
+def shared_copy(env, recording):
+    """The envelope as a shared copy writes it: the call is named "recording"
+    and the provenance side path is blank (CHANGELOG, scored copies)."""
+    shared = json.loads(json.dumps(env).replace(os.path.basename(recording), 'recording'))
+    for event in shared['events']:
+        for side in event.get('audio_provenance', {}).get('sides', []):
+            side['path'] = ''
+    return shared
+
+
 def assert_notice(stderr, *names):
     line, = [s for s in stderr.splitlines() if 'not judged' in s.lower()]
     assert '--no-fail' in line
@@ -415,7 +426,7 @@ def test_no_fail_single_keeps_the_refusal_in_output(tmp_path, problem):
     c = run(tmp_path, *args, '--format', 'csv', '--out', 'csv')
     assert c.returncode == 0, c.stderr
     assert_notice(c.stderr, wav.name)
-    assert json.loads((tmp_path / 'csv/envelope.json').read_text(encoding='utf8')) == env
+    assert json.loads((tmp_path / 'csv/envelope.json').read_text(encoding='utf8')) == shared_copy(env, wav.name)
 
 
 @pytest.mark.parametrize('cmd,extra', [('run', ['--format', 'json']),
@@ -652,7 +663,10 @@ def test_check_field(field_case, tmp_path, capsys):
     dest = tmp_path / 'export'
     assert cli.main([*args, '--format', 'csv', '--out', str(dest)]) == 0
     saved = json.loads((dest / 'envelope.json').read_text(encoding='utf8'))
-    assert saved == {**env, 'exit_code': exported}
+    # A shared copy names the call "recording" and blanks the side path
+    # (CHANGELOG: scored copies and CSV exports); nothing else may differ.
+    stereo = single['stereo']
+    assert saved == {**shared_copy(env, stereo), 'exit_code': exported}
 
 
 @pytest.mark.parametrize('suite', [False, True], ids=['single', 'suite'])

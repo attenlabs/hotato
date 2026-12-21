@@ -85,6 +85,8 @@ A portable `.hotato` archive or standalone HTML file isn't cleared for distribut
   `hotato-output/local/`; it is not for sharing. To send a call to engineering:
   `hotato check call.wav --handoff` (no audio; it still holds a recording
   fingerprint and any call id, `--no-call-id` drops the call id).
+  Send only that pair. Do not zip `hotato-output/`: `local/` contains private
+  recording paths and may contain audio. Other runs may have left audio there too.
   `--include-audio` writes a file named `contains-audio`. [Report contents](docs/REPORTS.md)
 - Keep production bundles and reports in a private repo or access-controlled
   artifact store. Use synthetic or consent-cleared, sanitized fixtures in public.

@@ -82,7 +82,7 @@ def test_downgraded_echo_is_not_pinnable(tmp_path, monkeypatch):
     import json
 
     with open(res["envelope_path"], "w", encoding="utf-8") as fh:
-        json.dump(autopsy.envelope_dict(res), fh)
+        json.dump(dict(autopsy.envelope_dict(res), source_path=res["source_path"]), fh)
     rank = next(i["rank"] for i in res["incidents"] if i.get("downgraded_from"))
     with pytest.raises(ValueError, match="ECHO SUSPECTED"):
         pincmd.run_pin(f"{res['id']}#{rank}", from_dir=autopsy.OUT_DIR,
