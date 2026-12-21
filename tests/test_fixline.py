@@ -378,6 +378,6 @@ def test_published_fix_advice_does_not_infer_a_cause():
     root = Path(__file__).resolve().parents[1]
     advice = fixline.fix_for(INCIDENTS['barge-in'], 'vapi')['text']
     for name in ('docs/FIX.md', 'docs/MIGRATE.md', 'examples/livekit-pytest/README.md', 'llms-full.txt'):
-        text = (root / name).read_text()
+        text = (root / name).read_text(encoding="utf-8")
         assert 'so the stop threshold is too high' not in text, name
         assert advice in text, name

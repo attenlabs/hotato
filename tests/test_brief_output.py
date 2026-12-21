@@ -88,7 +88,7 @@ def test_hero_tape_records_the_brief_loop():
 def test_readme_shows_brief_output_and_guide_shows_full_output():
     for name in ('README.md', 'README.pypi.md', 'llms-full.txt'):
         assert ('[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s\n'
-                '  first setting to check (vapi):') in (ROOT / name).read_text()
+                '  first setting to check (vapi):') in (ROOT / name).read_text(encoding="utf-8")
     guide = (ROOT / 'docs/GETTING-STARTED.md').read_text()
     assert 'first setting to check (vapi)' in guide and 'threshold is too high' not in guide
     assert 'proof: .hotato/proofs/proof/proof.json' in guide

@@ -8,6 +8,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- `hotato connect --setup cartesia` prints a recording scaffold for Cartesia: every agent call is already saved with a recording (unless zero data retention is on), hotato reads it as mono (scored only behind `--allow-mono`), and the `hotato scan --from cartesia --allow-mono` command (#298, thanks @kanalia7355).
+- `hotato connect --help` names every `--setup` stack, read from the same list the command accepts (#297, thanks @haseemajaz).
 - JSON: `check --rank` keeps the original rank and ref in `next[]`, but `command` is now nullable. A refused row has `command: null`, `not_pinnable` and empty `eligible_actions`. `candidates[]` in rank state, analyze and demo reports and `scan.unlisted[]` also carry `eligible_actions`. Overlaps can carry `echo_covered` or `verdict_eligible`; folder calls list `pin_refs`. Analyze config records channel indices. Single-recording CLI scans add `folder_path` (the local absolute directory). Monitor and cloud incidents can carry `verdict_eligible` and `two_channel`.
 - Candidate promotion verifies kind and time against the source. A stereo or paired-track onset must match an overlap within 0.02 seconds. Fixture provenance names `hotato pin` or `hotato pin --promote`.
 

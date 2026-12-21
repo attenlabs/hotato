@@ -433,7 +433,8 @@ def test_review_flags_by_rule_once_and_labels_write_a_fixture(tmp_path):
         assert "No recording" in manual.fixture_detail
         review.label(db, state.settings, item, u, correct=False, expected="yield",
                      note="talked over the caller", make_fixture=True)
-        assert item.fixture_id is None and "not talking at the caller onset" in item.fixture_detail
+        # 3.00 s is not a moment the recording has, so the shared pin rule refuses it
+        assert item.fixture_id is None and "No matching moment was found at 3.00 s" in item.fixture_detail
         assert "--force" not in item.fixture_detail
         assert review._files_for(state.settings, p.id, review.fixture_id(item)) == [], \
             "a refused fixture leaves no files behind"
