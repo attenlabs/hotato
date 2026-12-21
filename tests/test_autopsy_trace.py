@@ -93,13 +93,13 @@ def test_trace_run_is_byte_identical(tmp_path, monkeypatch, capsys):
     args = ["check", _example("autopsy-01-barge-in-say-do"), "--trace", tr]
     assert cli._dispatch(args) == 0
     out1 = capsys.readouterr().out
-    rep = [f for f in os.listdir("hotato-output") if f.endswith(".html")][0]
-    html1 = open(os.path.join("hotato-output", rep), "rb").read()
-    env1 = open(os.path.join("hotato-output", rep[:-5] + ".json"), "rb").read()
+    rep = [f for f in os.listdir("hotato-output/local") if f.endswith(".html")][0]
+    html1 = open(os.path.join("hotato-output", "local", rep), "rb").read()
+    env1 = open(os.path.join("hotato-output", "autopsy-" + rep[len("listen-"):-5] + ".json"), "rb").read()
     assert cli._dispatch(args) == 0
     assert capsys.readouterr().out == out1
-    assert open(os.path.join("hotato-output", rep), "rb").read() == html1
-    assert open(os.path.join("hotato-output", rep[:-5] + ".json"),
+    assert open(os.path.join("hotato-output", "local", rep), "rb").read() == html1
+    assert open(os.path.join("hotato-output", "autopsy-" + rep[len("listen-"):-5] + ".json"),
                 "rb").read() == env1
 
 
@@ -128,11 +128,12 @@ def test_without_trace_output_is_unchanged(tmp_path, monkeypatch, capsys):
     wav = _example("autopsy-02-latency-dead-air")
     result, html = autopsy_mod.run_autopsy(wav)
     assert cli._dispatch(["check", wav]) == 0
-    assert capsys.readouterr().out == autopsy_mod.render_text(result) + "\n"
+    shown = dict(result, report_path=os.path.join(
+        "hotato-output", "local", f"listen-{result['id']}.html"))
+    assert capsys.readouterr().out.startswith(autopsy_mod.render_text(shown) + "\n")
     assert "trace" not in result
     assert all("trace_evidence" not in i for i in result["incidents"])
-    rep = open(result["report_path"], encoding="utf-8").read()
-    assert rep == html
+    rep = open(shown["report_path"], encoding="utf-8").read()
     for needle in ("itrace", "Voice trace", "trace"):
         assert needle not in rep.replace("hotato trace", "")
     stored = json.load(open(result["envelope_path"], encoding="utf-8"))

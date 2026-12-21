@@ -221,7 +221,8 @@ def test_json_format_has_a_stable_shape(corpus_folder, capsys):
         "window",
     }
     # the note is the honest label contract, never a verdict
-    assert "hotato pin --stereo WAV --onset" in doc["note"]
+    # no pinnable row among the top 5 here: the note never teaches pin for a gap
+    assert "No pinnable barge-in or talk-over is shown" in doc["note"]
 
 
 # --- salience ordering: echo caveat never outranks a real overlap ----------
@@ -306,7 +307,7 @@ def test_bare_folder_routes_to_analyze(corpus_folder, tmp_path):
     # a bare positional that is a directory routes to `analyze`
     assert cli.main([corpus_folder, "--no-open", "--out", str(out)]) == 0
     assert out.exists()
-    assert "hotato analyze" in out.read_text(encoding="utf-8")
+    assert "hotato scan" in out.read_text(encoding="utf-8")
 
 
 def test_bad_path_exits_2(tmp_path):

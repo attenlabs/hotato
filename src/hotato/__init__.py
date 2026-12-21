@@ -1,5 +1,5 @@
 """hotato: your voice agent talks over people. hotato has the timestamps. It finds
-where on your real calls, names the setting to change, and proves the fix in CI.
+where on your real calls, names the setting to check, and replays the caller against your agent in CI.
 
 Five commands, one loop, on two-channel call audio:
 

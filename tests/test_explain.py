@@ -109,7 +109,8 @@ def test_missed_real_interruption_with_coverage_is_safe_to_patch(tmp_path):
     assert a["opposite_risk"]
     assert a["evidence_for"]
     assert result["refusals"] == []
-    assert "hotato plan" in result["safe_next_action"]
+    assert "hotato check --fix-plan result.json" in result["safe_next_action"]
+    assert "hotato plan" not in result["safe_next_action"]
 
 
 def test_excess_talk_over_with_coverage_is_safe_to_patch(tmp_path):
@@ -204,7 +205,7 @@ def test_sweep_candidate_ref_is_always_refused(tmp_path):
     doc = {
         "tool": "hotato", "kind": "analyze", "stack": "generic",
         "candidates": [{
-            "source": "calls/call_abc123.wav", "kind": "agent_stop_no_caller",
+            "source": "calls/call_abc123.wav", "kind": "overlap_while_agent_talking",
             "t_sec": 5.0, "salience": 1.0,
             "durations": {"trailing_silence_sec": 0.46,
                          "caller_proximity_sec": 0.5},
@@ -218,7 +219,7 @@ def test_sweep_candidate_ref_is_always_refused(tmp_path):
     assert result["attributions"] == []
     (r,) = result["refusals"]
     assert "no human label" in r["reason"]
-    assert "fixture promote" in r["safe_next_action"]
+    assert "pin --promote" in r["safe_next_action"]
     assert "--expect yield" in r["safe_next_action"]
     assert "--expect hold" in r["safe_next_action"]
 

@@ -16,5 +16,5 @@
 <line x1="56" y1="558" x2="1144" y2="558" stroke="#30363d"/>
 <text x="56" y="580" fill="#9aa4af" font-family="'Spline Sans Mono',ui-monospace,SFMono-Regular,monospace" font-size="13">sha256:a53c49db05029463aba6406a926d991c4566576661077d3e9e922dd5e2609b98</text>
 <text x="56" y="600" fill="#9aa4af" font-family="'Spline Sans Mono',ui-monospace,SFMono-Regular,monospace" font-size="13">deterministic gate: FAIL · advisory: UNAVAILABLE · origin: captured</text>
-<text x="56" y="620" fill="#9aa4af" font-family="'Spline Sans Mono',ui-monospace,SFMono-Regular,monospace" font-size="14">MIT · hotato.dev · Try it: uvx hotato start --demo</text>
+<text x="56" y="620" fill="#9aa4af" font-family="'Spline Sans Mono',ui-monospace,SFMono-Regular,monospace" font-size="14">MIT · hotato.dev · Try it: uvx hotato check --demo</text>
 </svg>

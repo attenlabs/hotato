@@ -235,14 +235,27 @@ def _starter_workflow_yaml(stack: str) -> str:
         "        # never changes a verdict until you bump it here",
         f"        run: python -m pip install hotato=={__version__}",
         "",
-        "      - name: Verify failure contracts",
+        "      - name: Re-score pinned clips (stored evidence; does not run "
+        "your agent)",
         "        run: |",
         '          if compgen -G "contracts/*.hotato" > /dev/null; then',
         "            hotato contract verify contracts --junit hotato.xml "
-        "--format json > contracts-verify.json",
+        '--step-summary "$GITHUB_STEP_SUMMARY" --format json > contracts-verify.json',
         "          else",
-        '            echo "no contracts yet -- see contracts/README.md"',
+        '            echo "::notice::no contracts pinned: nothing was checked"',
+        '            echo "Evidence: none. No contracts are pinned, so nothing '
+        'was checked." >> "$GITHUB_STEP_SUMMARY"',
         "          fi",
+        "",
+        "      # To test the agent itself, replay each pinned caller against the",
+        "      # build under test. Replace the re-score step above with this step;",
+        "      # replace the target too. A frozen failure would skip replay. See",
+        "      # docs/REPLAY.md for livekit:, pipecat:, vapi:, elevenlabs: and",
+        "      # cmd: targets):",
+        "      # - name: Replay against the PR build (runs your agent)",
+        "      #   run: >",
+        "      #     hotato prove --contracts contracts",
+        "      #     --replay-agent 'cmd:python -m your_agent'",
         "",
         "      - name: Publish JUnit",
         "        if: always()",
@@ -344,23 +357,34 @@ def _starter_contracts_readme() -> str:
         "CI\n"
         "pass/fail policy, bundled as `<id>.hotato/`.\n"
         "\n"
+        "**Each bundle contains call audio** (`audio/event.wav`): not for "
+        "sharing\n"
+        "outside your team; `hotato pin` does not redact speech. To send a "
+        "call to\n"
+        "engineering without audio: `hotato check call.wav --handoff`.\n"
+        "\n"
         "Add one:\n"
         "\n"
         "    hotato pin --stereo bad-call.wav --onset 42.18 "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
-        "    # or, from a scan candidate:\n"
-        "    hotato pin --promote hotato-scan.json#1 "
+        "    # or, replace N with an eligible rank from a single-recording scan:\n"
+        "    hotato pin --promote hotato-scan.json#N "
         "--expect yield --id refund-cutoff-001 --out contracts\n"
         "\n"
-        "Verify the battery (the CI gate):\n"
+        "Re-score the stored clips (offline; this does not run your agent):\n"
         "\n"
         "    hotato contract verify contracts --junit hotato.xml\n"
         "\n"
-        "`.github/workflows/hotato-contracts.yml` runs this on every push, "
-        "every\n"
-        "pull request, and weekly, and fails the job on a regression. "
-        "Bundle\n"
+        "To test the agent, replay each pinned caller against it:\n"
+        "\n"
+        "    hotato prove --contracts contracts --replay-agent 'cmd:...'\n"
+        "\n"
+        "`.github/workflows/hotato-contracts.yml` re-scores the stored clips "
+        "on\n"
+        "every push, every pull request, and weekly, and has a commented, "
+        "ready-to-enable\n"
+        "replay step that tests the agent. Bundle\n"
         "layout and full walkthrough: docs/CONTRACTS.md in the hotato "
         "repo, or\n"
         "https://hotato.dev.\n"
@@ -432,8 +456,8 @@ def _starter_hotato_md(stack: str) -> str:
             "    # (stored once, locally, mode 0600)\n"
             f"    hotato scan --from {stack} --since 7d --format json "
             "> hotato-scan.json\n"
-            "    # pick a real candidate moment, then:\n"
-            "    hotato pin --promote hotato-scan.json#1 --expect yield "
+            "    # replace REF with a barge-in or talk-over from calls[].pin_refs:\n"
+            "    hotato pin REF --expect yield "
             "--id refund-cutoff-001 --out contracts\n"
         )
         capture_note = ""
@@ -511,11 +535,16 @@ def _starter_hotato_md(stack: str) -> str:
         "## Next steps\n"
         "\n"
         "1. Pin your first bad call as a contract and commit it.\n"
-        "2. Push; the CI gate in `.github/workflows/hotato-contracts.yml`\n"
-        "   verifies it on every pull request from here on.\n"
-        "3. When you change a turn-taking setting, prove it: `hotato "
-        "prove\n"
-        "   --contracts contracts`.\n"
+        "2. Push; `.github/workflows/hotato-contracts.yml` re-scores the "
+        "stored\n"
+        "   clip on every pull request from here on (it does not run your "
+        "agent).\n"
+        "3. When you change a turn-taking setting, re-score the stored "
+        "clips with\n"
+        "   `hotato prove --contracts contracts`; to test the agent, add\n"
+        "   `--replay-agent` (docs/REPLAY.md). A pinned bad call stays red "
+        "until a\n"
+        "   replay passes.\n"
         "\n"
         "Hotato does not infer intent: you label `yield`/`hold`; it "
         "measures\n"
@@ -588,7 +617,8 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
             cd,
             f"hotato connect {stack} --api-key YOUR_API_KEY",
             f"hotato scan --from {stack} --since 7d --format json > hotato-scan.json",
-            "hotato pin --promote hotato-scan.json#1 --expect yield "
+            "# replace REF with an eligible entry from calls[].pin_refs",
+            "hotato pin REF --expect yield "
             "--id refund-cutoff-001 --out contracts",
         ]
     elif stack in _STARTER_GENERIC:
@@ -627,10 +657,13 @@ def render_starter_text(result: dict) -> str:
     lines += [f"  {f}" for f in result["files"]]
     lines += [
         "",
-        "CI gate: .github/workflows/hotato-contracts.yml verifies "
-        "contracts/ on",
-        "push, pull request, and weekly; a no-op until you pin your "
-        "first one.",
+        "CI: .github/workflows/hotato-contracts.yml re-scores the stored "
+        "clips in",
+        "contracts/ on push, pull request, and weekly (it does not run your "
+        "agent;",
+        "its replay step is commented out, ready to enable). Nothing is "
+        "checked",
+        "until you pin your first one.",
         "See HOTATO.md for the full next-steps walkthrough.",
         "",
         "next:",
@@ -1657,9 +1690,11 @@ def render_auto_text(result: dict) -> str:
     lines += [f"  {f}" for f in result["files"]]
     lines += [
         "",
-        "CI gate: .github/workflows/hotato-contracts.yml verifies contracts/ "
-        "on push,",
-        "pull request, and weekly; a no-op until you pin your first one.",
+        "CI: .github/workflows/hotato-contracts.yml re-scores the stored "
+        "clips in contracts/",
+        "on push, pull request, and weekly (it does not run your agent); "
+        "nothing is",
+        "checked until you pin your first one.",
         "",
         "next:",
     ]

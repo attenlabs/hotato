@@ -20,12 +20,19 @@ usage/IO error or a not-scorable recording -- meaning it lacks a moment to
 measure (the caller channel is silent, or the agent wasn't talking when
 the caller started), reported plainly instead of a verdict.
 
-**The report carries clips of your call's audio by default.** Each problem
-in the `hotato check` report carries a short clip of the scored audio (2 MB
+**To send a call to engineering: `hotato check call.wav --handoff` (no audio).
+To listen yourself: `hotato check call.wav`.** The local view
+(`hotato-output/local/listen-<id>.html`) carries a short clip of the scored audio (2 MB
 in all at most) as a base64 data URI, so hearing the moment next to its
 timeline works offline. `--no-audio` leaves the clips out. Sharing, mailing,
 or posting the report shares parts of the raw recording -- treat it with the
 same care.
+
+**Do not zip `hotato-output/`.** Send only the scanned handoff HTML and
+JSON. `local/` holds pin locators and listening reports. The folder can
+also contain older exports, downloads and explicit audio reports. A
+handoff still contains fingerprints and possibly a call id (`--no-call-id`
+removes that id); it is not anonymous.
 
 ## The visual report
 
@@ -38,8 +45,9 @@ uvx hotato check call.wav --format md --out report.md
 ```
 
 A report written with `--out` carries the timelines and numbers, not the
-audio, unless you request `--embed-audio` for HTML. Unlike plain `check`,
-these commands score a moment (default `yield`): a failed score exits 1.
+audio, unless you request `--include-audio` (the file name then says
+`contains-audio`). The exit code comes from `--fail-on` only. The older
+scored-moment report is `--score-yield` (default `yield`; a failed score exits 1).
 
 Per event it draws a to-scale caller/agent activity timeline from the
 frame data -- overlap shaded, caller-onset and yield markers, measured
@@ -69,20 +77,13 @@ one with `hotato.trace.ingest_otel` (see
 [latency-waterfall.md](latency-waterfall.md)):
 
 ```bash
-hotato check call.wav --trace voice_trace.jsonl --out report.html
+hotato check call.wav --trace voice_trace.jsonl
 ```
 
-The report gains one collapsed "Trace (context, not a score)" section:
-the trace's discrete voice-pipeline events -- TTS cancel/stop, ASR
-partials, tool calls -- as a mono span table. It stays scoped to context:
-`did_yield`, `talk_over_sec`, `seconds_to_yield`, and the PASS/FAIL
-verdict come from the scorer alone; the trace folds into the envelope as
-an additive `trace_context` key. The trace changes nothing else: leave
-`--trace` off and the report renders byte-identical. Redaction carries
-through: a span ingested without `include_text=True` shows `[redacted]`
-instead of its text, so a shared report carries only what the trace
-already chose to keep. Same `trace=` parameter on `build_report_html` /
-`build_report_md`.
+The local view shows trace timings and may show tool names. Handoff and
+`--out` copies without audio omit trace context and free-form live config
+values: those can contain private text. Library callers supplying `trace=`
+to the scored report builders must review their own output before sharing.
 
 ### Reliability in the scorecard (pass@1 / pass@k / pass^k)
 

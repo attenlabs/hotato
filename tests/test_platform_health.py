@@ -155,7 +155,8 @@ def test_vapi_health_pull_scan_score_composition(monkeypatch, capsys):
     _install(monkeypatch, _vapi_routes(_mixed_fleet()), seen)
     assert cli._dispatch(["vapi", "health"]) == 0
     out = capsys.readouterr().out
-    assert "hotato vapi health: pulled 4 of 4 listed calls" in out
+    assert "hotato vapi health" not in out
+    assert "hotato scan --from vapi: pulled 4 of 4 listed calls" in out
     # the score headline: sample size + policy sha beside it, the
     # small-sample label (4 < 20 eligible calls), then the measured share
     # line as the formula
@@ -202,7 +203,8 @@ def test_retell_health_with_call_ids_composes(monkeypatch, capsys):
     _install(monkeypatch, routes)
     assert cli._dispatch(["retell", "health", "--call-id", "c1"]) == 0
     out = capsys.readouterr().out
-    assert "hotato retell health: pulled 1 of 1 listed call" in out
+    assert "hotato retell health" not in out
+    assert "hotato scan --from retell: pulled 1 of 1 listed call" in out
     assert "Voice Stability Score: 100/100" in out
     assert os.path.isfile(os.path.join(
         "hotato-output", "retell-calls", "retell__c1.wav"))
@@ -501,7 +503,7 @@ def test_recurrence_line_prints_for_a_recurring_kind(tmp_path, capsys):
     # 3+ recurrence, and the 2-call eligible sample is under 20, so the
     # state is RECURRING, LOW SAMPLE. Dates come from the stored
     # recorded_at.
-    expected = ("RECURRING, LOW SAMPLE: BARGE-IN in 2 of 2 calls this run "
+    expected = ("RECURRING, LOW SAMPLE: Caller cut in while the agent was talking (barge-in) in 2 of 2 calls this run "
                 "(4 in the stored window). Also present in 1 prior run(s): "
                 "2026-07-20T09:00:00Z. Eligible sample: 2 dual-channel "
                 "calls, under 20.")
@@ -552,7 +554,7 @@ def test_recurrence_line_in_the_health_command_output(monkeypatch, tmp_path,
     _install(monkeypatch, _vapi_routes(fleet))
     assert cli._dispatch(["vapi", "health"]) == 0
     out2 = capsys.readouterr().out
-    assert ("RECURRING, LOW SAMPLE: BARGE-IN in 2 of 2 calls this run "
+    assert ("RECURRING, LOW SAMPLE: Caller cut in while the agent was talking (barge-in) in 2 of 2 calls this run "
             "(3 in the stored window). Also present in 1 prior run(s): "
             ) in out2
 
@@ -700,7 +702,8 @@ def test_synthflow_and_millis_health_are_thin_mono_aliases(
         out = capsys.readouterr().out
         # the pull layer got the stack and the mono routing, like bland
         assert seen == {"stack": stack, "allow_mono": True}
-        assert f"hotato {stack} health: pulled 1 of 1 listed call" in out
+        assert f"hotato {stack} health" not in out
+        assert f"hotato scan --from {stack}: pulled 1 of 1 listed call" in out
         assert "Mono scope:" in out
         assert "Best-effort mono observations: 1 call" in out
         assert "Voice Stability Score" not in out

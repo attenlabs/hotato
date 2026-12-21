@@ -30,15 +30,15 @@ hotato check --demo --platform vapi
 
 ```console
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
-  channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
-  [CRITICAL] BARGE-IN       t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping, so the stop threshold is too high
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
-  report: hotato-output/autopsy-apx-6b6440627a76.html
+  report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
 ```
 
+The block shows stdout. A notice on stderr also gives the installed demo path.
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
@@ -84,20 +84,25 @@ hotato pin apx-6b6440627a76
 ```
 
 ```text
-hotato pin: apx-6b6440627a76#1 -> BARGE-IN at t=2.00s in fd-01-missed-interruption.example.wav
+hotato pin: apx-6b6440627a76#1 -> Did not stop when interrupted (barge-in) at t=2.00s in fd-01-missed-interruption.example.wav
   expect: yield (from the incident kind; pass --expect yield|hold to decide yourself)
   limits:   yield within 1.5 s, talk-over at most 1.5 s (--max-time-to-yield / --max-talk-over to change)
 created hotato contract: pin-6b6440627a76-1-barge-in
   dir:      contracts/pin-6b6440627a76-1-barge-in.hotato
   expect:   yield
   scorable: yes
-  label:    asserted (reviewer=unsigned; no signing key configured, so this is an operator-asserted expectation, not a cryptographically signed human label)
-  passed:   False
+  stored clip within limits: False
   measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
-  vs check: check printed overlap=2.48s (inside the caller's burst); the contract's talk_over=2.50s runs from the caller's onset to the agent's yield or the window end, and is the number prove re-checks
+
+To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
+(plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)
+try it with the bundled stand-in agent (it yields):
+  hotato prove --contracts contracts --replay-agent 'cmd:/usr/bin/python3 -m hotato.demo_agent --fixed'
+for your own agent, replace the cmd: part with the command that runs it (docs/REPLAY.md).
 ```
 
-`passed: False` is expected: the contract records a call that failed. No
+The interpreter path in the replay command depends on the installation.
+`stored clip within limits: False` is expected: the contract records a call that failed. No
 signing key is needed; without one the label is marked `asserted`. The two
 talk-over figures differ because they are two measurements: `check` counts the
 overlap inside the caller's burst (2.48 s); the contract counts from the
@@ -122,6 +127,8 @@ hotato prove --contracts contracts
 FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   lane       verdict  counts
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
+proof: .hotato/proofs/proof/proof.json
+To test your agent, add --replay-agent (docs/REPLAY.md)
 ```
 
 On its own this re-scores the frozen recording, so it stays red. To see it go
@@ -138,7 +145,7 @@ of `--fixed` for a stand-in that keeps talking: the contract stays red. To test 
 place of the stand-in. `check` writes `hotato-output/` and `prove` writes
 `.hotato/`; add both to `.gitignore` and commit `contracts/`.
 
-This re-measures the stored evidence deterministically: exit 0 pass, exit 1
+Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
 while the failure reproduces. Run the same check on every pull request with the
 GitHub Action:
 

@@ -749,9 +749,7 @@ def render_text_summary(suite: Mapping[str, Any], out_dir: str) -> str:
                                          if e.get("threshold") is not None else "")
                              for e in suite["evaluators"]))
     lines.append(f"wrote {os.path.join(out_dir, 'scenarios')}/ and evaluators.json")
-    lines.append(f"next: hotato test run {os.path.join(out_dir, 'scenarios')} "
-                 "--agent chat:URL  (or import the files on the console's "
-                 "Scenarios page)")
+    lines.append("next: import the files on the console's Scenarios page")
     return "\n".join(lines) + "\n"
 
 

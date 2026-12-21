@@ -1,7 +1,7 @@
 """The removed commands, and what replaces them.
 
 hotato 2.0 keeps one job: find where a voice agent cuts callers off, pin the
-moment, prove the fix in CI. The public commands are ``check``, ``scan``,
+moment, replay the caller against the agent in CI. The public commands are ``check``, ``scan``,
 ``pin``, ``prove`` and ``init``. Every other command of 1.x is in
 :data:`REMOVED`: typing it prints one line to stderr (what to run instead, or
 where it went) and exits 2. hotato 1.x still has them, but gets no fixes.
@@ -498,9 +498,24 @@ def fold(parser, argv):
 
 # check's own fix-line flags (docs/FIX.md): a run carrying them stays in check.
 _FIX_FLAGS = ("--platform", "--from", "--call-id")
+# moment-scoring flags: with --out they keep the scored-moment report
+_SCORE_FLAGS = ("--onset", "--expect", "--max-talk-over", "--max-time-to-yield",
+                "--dump-frames", "--no-fail")
 
 
 def _fold_check(a, vf):
+    if _has(a, "--caller") or _has(a, "--agent"):
+        # Pair inputs have no positional WAV. Use the same scoring paths as
+        # check WAV --onset / --out; never silently drop a positional input.
+        if not _has(a, "--out"):
+            return ["run"] + a
+        fmt, rest = _take(a, "--format")
+        if fmt == ["csv"]:
+            return ["export"] + rest
+        out = _peek(a, "--out")
+        if not fmt and out and out.lower().endswith((".md", ".markdown")):
+            a = a + ["--format", "md"]
+        return ["report"] + a
     for flag, old in (("--explain", "explain"), ("--diagnose", "diagnose"),
                       ("--fix-plan", "plan")):
         if _has(a, flag):
@@ -521,9 +536,32 @@ def _fold_check(a, vf):
         return ["demo"] + r
     if _has(a, "--out"):
         # Incident severity is a whole-call check, not a moment's yield verdict.
-        if _has(a, "--fail-on") or any(_has(a, f) for f in _FIX_FLAGS):
+        if (_has(a, "--fail-on") or _has(a, "--handoff")
+                or any(_has(a, f) for f in _FIX_FLAGS)):
             # the fix line lives in check itself, which writes --out too
             return None
+        explicit_score = _has(a, "--score-yield") or any(
+            _has(a, f) for f in _SCORE_FLAGS)
+        if "--otel" in a:
+            # `--otel FILE --out PATH` reads a trace file and scores it
+            nxt = a[a.index("--otel") + 1:a.index("--otel") + 2]
+            explicit_score = explicit_score or bool(nxt and not nxt[0].startswith("-"))
+        fmt0, _ = _take(a, "--format")
+        pos0 = _positionals(a, vf)
+        if explicit_score and _has(a, "--include-audio"):
+            if _has(a, "--no-audio"):
+                return None
+            a = _rename(a, {"--include-audio": "--embed-audio"})
+        if not explicit_score and fmt0 != ["csv"] and pos0:
+            # Plain `check WAV --out` is the whole-call check: the same report
+            # as `check WAV`, written to the path. Scoring one moment (the old
+            # yield report) is explicit: --score-yield or the moment flags.
+            return None
+        _, a = _take(a, "--score-yield", 0)
+        if _has(a, "--no-audio"):
+            # the scored-moment report embeds audio only with --embed-audio
+            _, a = _take(a, "--no-audio", 0)
+            _, a = _take(a, "--embed-audio", 0)
         pos = _positionals(a, vf)
         if not pos:
             if _has(a, "--demo"):
@@ -544,7 +582,7 @@ def _fold_check(a, vf):
         if fmt == ["csv"]:
             return ["export", "--stereo", pos[0]] + r2
         if os.path.isdir(pos[0]):
-            return ["analyze", pos[0]] + rest
+            return None
         out, _ = _take(a, "--out")
         if not fmt and out and out[0].lower().endswith((".md", ".markdown")):
             rest += ["--format", "md"]
@@ -646,6 +684,9 @@ def _fold_prove(a):
         b, r = _take(r, "--before")
         c, r = _take(r, "--after")
         return ["baseline", "check"] + (t or []) + (b or []) + (c or []) + r
+    if any(_has(a, flag) for flag in ("--before-caller", "--before-agent",
+                                     "--after-caller", "--after-agent")):
+        return ["compare"] + a
     for flag in ("--before", "--after"):
         v = _peek(a, flag)
         if v and v.lower().endswith(".wav"):
@@ -697,14 +738,22 @@ def add_fold_epilogs(parser) -> None:
 NO_FAIL_HELP = ("exit 0 after scoring, even for failures or recordings not judged "
                 "(named on stderr); bad options and unreadable files still exit 2")
 
+_PAIR_FLAGS = [
+    ("--caller", dict(metavar="WAV", help="mono caller channel (with --agent)")),
+    ("--agent", dict(metavar="WAV", help="mono agent channel (with --caller)")),
+    ("--aligned", dict(action="store_true", help="attest both mono files start together (required if lengths differ by >0.5 s)")),
+]
+
 _FOLDED_FLAGS = {
     "check": [
+        *_PAIR_FLAGS,
         ("--onset", dict(metavar="SECONDS", help="score the moment at SECONDS (with --expect)")),
         ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
         ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
         ("--max-time-to-yield", dict(metavar="SECONDS", help="with --onset: the time-to-yield budget")),
-        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; plain check WAV --out "
-                                           "scores a yield by default (use --fail-on for incident severity)")),
+        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; check WAV --out "
+                                           "writes the whole-call report without audio (add --score-yield for "
+                                           "the older scored-moment report)")),
         ("--trust-only", dict(action="store_true", help="only run the input-health gate (channels, swap, scorability)")),
         ("--rank", dict(action="store_true", help="rank the candidate moments of a call")),
         ("--all", dict(action="store_true", help="with --demo: run the whole demo battery")),
@@ -717,8 +766,9 @@ _FOLDED_FLAGS = {
         ("--dump-frames", dict(metavar="PATH", help="with --onset: write the per-frame evidence (t_sec, "
                                                    "per-channel dBFS, active flags, threshold, noise floor) "
                                                    "to PATH as JSON")),
-        ("--embed-audio", dict(action="store_true", help="with --out on one recording: embed the scored audio "
-                                                         "under each timeline as an inline WAV (HTML only)")),
+        ("--score-yield", dict(action="store_true", help="with --out on one recording: write the older scored-moment "
+                                                         "report (yield verdict, exit 1 on a failed yield) instead "
+                                                         "of the whole-call report")),
         ("--no-fail", dict(action="store_true", help="with --onset or --out: " + NO_FAIL_HELP)),
     ],
     "scan": [
@@ -739,8 +789,7 @@ _FOLDED_FLAGS = {
     ],
     "pin": [
         ("--stereo", dict(metavar="WAV", help="pin a moment of a two-channel recording (with --onset, --expect, --id, --out)")),
-        ("--caller", dict(metavar="WAV", help="mono caller channel (with --agent)")),
-        ("--agent", dict(metavar="WAV", help="mono agent channel (with --caller)")),
+        *_PAIR_FLAGS,
         ("--onset", dict(metavar="SECONDS", help="when the caller took the floor")),
         ("--promote", dict(metavar="FILE#N", help="pin candidate N from a scan or analyze --format json file")),
         ("--inspect", dict(metavar="PATH", help="show a saved check")),
@@ -748,6 +797,11 @@ _FOLDED_FLAGS = {
         ("--unpack", dict(metavar="ARCHIVE", help="unpack an archive of saved checks (with --out)")),
     ],
     "prove": [
+        ("--before-caller", dict(metavar="WAV", help="mono caller WAV of the before take")),
+        ("--before-agent", dict(metavar="WAV", help="mono agent WAV of the before take")),
+        ("--after-caller", dict(metavar="WAV", help="mono caller WAV of the after take")),
+        ("--after-agent", dict(metavar="WAV", help="mono agent WAV of the after take")),
+        ("--aligned", dict(action="store_true", help="attest a shared start within each mono pair")),
         ("--badge", dict(metavar="RESULT", help="write the README badge JSON for a result (with --url)")),
         ("--url", dict(metavar="URL", help="with --badge: the public raw URL of the badge file")),
         ("--candidate", dict(metavar="hash|verify", help="hash or verify the candidate's identity")),

@@ -3782,11 +3782,13 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
 
 def _score_and_model(
     *,
+    hide_source: bool = False,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
     onset_sec: Optional[float] = None,
     expect: str = "yield",
     stack: Optional[str] = None,
@@ -3842,11 +3844,12 @@ def _score_and_model(
             models.append(m)
     else:
         env = _score_single(
-            stereo=stereo,
+            hide_source=hide_source, stereo=stereo,
             caller=caller,
             agent=agent,
             caller_channel=caller_channel,
             agent_channel=agent_channel,
+            aligned=aligned,
             onset_sec=onset_sec,
             expect=expect,
             stack=stack,
@@ -3865,6 +3868,7 @@ def _score_and_model(
             agent_channel=agent_channel,
             onset_sec=None,
             cfg=cfg,
+            aligned=aligned,
         )
         model = _event_model(env["events"][0], dump["frames"], dump["hop_sec"], cfg)
         if stereo:

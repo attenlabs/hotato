@@ -158,12 +158,14 @@ def _frame_row(event_id: str, f: dict) -> list:
 
 def run_export(
     *,
+    hide_source: bool = False,
     out_dir: str,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
     onset_sec: Optional[float] = None,
     expect: str = "yield",
     stack: Optional[str] = None,
@@ -199,8 +201,9 @@ def run_export(
             per_event_frames.append((e["event_id"], frames))
     else:
         env = _score_single(
-            stereo=stereo, caller=caller, agent=agent,
+            hide_source=hide_source, stereo=stereo, caller=caller, agent=agent,
             caller_channel=caller_channel, agent_channel=agent_channel,
+            aligned=aligned,
             onset_sec=onset_sec, expect=expect, stack=stack,
             max_talk_over_sec=max_talk_over_sec,
             max_time_to_yield_sec=max_time_to_yield_sec, cfg=cfg,
@@ -208,7 +211,7 @@ def run_export(
         dump = dump_frames_for_input(
             stereo=stereo, caller=caller, agent=agent,
             caller_channel=caller_channel, agent_channel=agent_channel,
-            onset_sec=None, cfg=cfg,
+            onset_sec=None, cfg=cfg, aligned=aligned,
         )
         per_event_frames.append((env["events"][0]["event_id"], dump["frames"]))
 

@@ -347,7 +347,7 @@ def test_contract_verify_payload_shape_and_no_forbidden_fields():
     # failed -- their own count fields, never blended into one verdict.
     assert payload["counts"] == {"passed": 1, "failed": 3, "tampered": 1,
                                  "refused": 1, "assertions_failed": 0}
-    assert isinstance(payload["text"], str) and "1/4 pass" in payload["text"]
+    assert isinstance(payload["text"], str) and "1/4 within limits" in payload["text"]
     # ONLY the failing contracts are listed (never the passing one), each with
     # only whitelisted keys -- no `dir`, no authenticity/verdict leak.
     assert [c["id"] for c in payload["top_candidates"]] == [

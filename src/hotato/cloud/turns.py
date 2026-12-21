@@ -13,6 +13,7 @@ import os
 import shlex
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .. import incident_actions as _rule
 from ..theme import REPORT as _C
 
 # The scanner's own bars: a reportable silence starts at its 2.0 s gap minimum,
@@ -27,7 +28,14 @@ EXPECTS = {
     "should_reprompt": "the agent does not leave the caller in silence",
     "should_wait": "the agent does not start while the caller is mid-turn",
 }
-PINNABLE = ("barge-in", "talk-over")
+PINNABLE = _rule.PINNABLE_KINDS
+
+
+def is_pinnable(incident: Dict[str, Any]) -> bool:
+    """Whether the one rule (:mod:`hotato.incident_actions`) lets this
+    incident become a yield/hold test."""
+    return (incident.get("pinnable", True) and
+            bool(_rule.eligible_actions(_rule.normalize(incident))))
 
 Span = Tuple[float, float]
 
@@ -221,7 +229,9 @@ def moments(candidates: Sequence[Dict[str, Any]], apx: Optional[str]) -> List[Di
     out = []
     for rank, inc in enumerate(
             incidents_from_candidates([dict(c) for c in candidates]), 1):
-        out.append({"type": inc["kind_key"], "severity": inc["severity"].lower(),
+        source = candidates[rank - 1]
+        out.append({**{k: source[k] for k in ("two_channel", "verdict_eligible") if k in source},
+                    "type": inc["kind_key"], "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]), "detail": str(inc.get("detail") or ""),
                     "ref": f"{apx}#{rank}" if apx else None})
     return out
@@ -245,20 +255,44 @@ def monitor_pin_command(call_id: str, report_path: Optional[str]) -> Optional[st
     STORE/autopsy/), the one-step pin from that monitor store."""
     if not report_path or "://" in report_path:
         return None
-    store = os.path.dirname(os.path.dirname(report_path)) or "hotato-monitor"
-    return (f"hotato monitor pin {shlex.quote(call_id)} --store {shlex.quote(store)}\n"
-            f"hotato prove --contracts contracts")
+    from ..pincmd import parse_pin_ref
+
+    apx = os.path.basename(report_path).removeprefix("autopsy-").removesuffix(".html")
+    try:
+        parse_pin_ref(apx)
+    except ValueError:
+        return None
+    directory = os.path.dirname(report_path) or "."
+    return (f"hotato pin {apx} --from {shlex.quote(directory)}\n"
+            "hotato prove --contracts contracts")
+
+
+def timeline_pin(timeline: dict) -> Optional[dict]:
+    """Only offer the saved ref if it still identifies the selected moment."""
+    ref = (timeline.get("pin") or {}).get("ref")
+    rows = timeline.get("incidents") or []
+    matches = [i for i in rows if ref and i.get("ref") == ref]
+    if len(matches) != 1 or not is_pinnable(matches[0]):
+        return None
+    if timeline.get("onset") is not None and pin_target(rows, timeline["onset"]) is not matches[0]:
+        return None
+    return matches[0]
 
 
 def pin_target(incidents: Sequence[Dict[str, Any]], onset: Optional[float] = None
                ) -> Optional[Dict[str, Any]]:
     """The incident to pin: the barge-in or talk-over at ``onset`` when given,
     else the first critical one, else the first one."""
-    pin = [i for i in incidents or [] if i.get("type") in PINNABLE]
+    rows = [i for i in incidents or [] if i.get("at_s") is not None]
     if onset is not None:
-        for i in pin:
-            if abs(float(i.get("at_s") or 0) - onset) < 0.02:
-                return i
+        # Choose the nearest row BEFORE filtering. A refusal must not move
+        # the selection to a neighbouring overlap, or to the worst incident.
+        match = min(rows, key=lambda i: abs(float(i["at_s"]) - onset), default=None)
+        if (match and abs(float(match["at_s"]) - onset) <= _rule.ONSET_TOLERANCE_SEC + 1e-9
+                and is_pinnable(match)):
+            return match
+        return None
+    pin = [i for i in rows if is_pinnable(i)]
     crit = [i for i in pin if i.get("severity") == "critical"]
     return (crit or pin or [None])[0]
 

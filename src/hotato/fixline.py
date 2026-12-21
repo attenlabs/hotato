@@ -1,4 +1,4 @@
-"""Which setting to change: one "change this" line per incident and platform.
+"""Which setting to check first: one line per incident and platform.
 
 Each incident ``hotato check`` finds gets, for every platform the user named
 (``--platform vapi|retell|livekit|pipecat``, or the ``--from`` platform), one
@@ -263,19 +263,22 @@ def _why(kind: str, inc: dict) -> str:
     if kind == TALK_OVER:
         o = float(m.get("overlap_sec") or 0)
         return (f"started while the caller was talking ({o:.2f} s of "
-                "overlap), so it ends the caller's turn too early")
+                "overlap); the audio shows when, not why, so this is the "
+                "first setting to check")
     if kind == BARGE_IN:
         o = float(m.get("overlap_sec") or 0)
         if r.get("went_silent_within_search"):
-            return (f"talked over the caller for {o:.2f} s before stopping, "
-                    "so the stop threshold is too high")
-        return (f"talked over the caller for {o:.2f} s without stopping, "
-                "so the stop threshold is too high")
+            return (f"talked over the caller for {o:.2f} s before stopping; "
+                    "the audio shows when it stopped, not why, so this is "
+                    "the first setting to check")
+        return (f"talked over the caller for {o:.2f} s without stopping; "
+                "the audio shows that it kept going, not why, so this is "
+                "the first setting to check")
     if kind == BACKCHANNEL:
         o = float(m.get("overlap_sec") or 0)
         after = float(r.get("after_sec") or 0)
         return (f"stopped {after:.2f} s into a {o:.2f} s caller sound, so a "
-                "short \"mhm\" can stop it")
+                "short \"mhm\" may stop it")
     if kind == SLOW_REPLY:
         g = float(m.get("gap_sec") or 0)
         return (f"took {g:.2f} s to reply after the caller finished, so the "
@@ -287,10 +290,10 @@ def _why(kind: str, inc: dict) -> str:
         s = float(m.get("trailing_silence_sec") or 0)
         return (f"nobody spoke for {s:.2f} s after the agent finished, so "
                 "re-prompt the caller sooner")
-    return "the caller channel carries the agent's own voice, so the audio path needs cleaning"
+    return "the caller channel may carry an echo of the agent's voice; the audio path is the first thing to check"
 
 
-_DEAD_AIR_CAUSE = ("so it is LLM, tool or TTS time, not a turn setting")
+_DEAD_AIR_CAUSE = ("which points to LLM, tool or TTS time rather than a turn setting, though audio alone cannot confirm it")
 _DEAD_AIR_WHY = {
     "livekit": "so endpointing may hold the turn up to max_delay",
     "pipecat": "so a turn left open may be waiting out this timeout",
@@ -353,7 +356,7 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
     if kind == DEAD_AIR and platform in LIVE_PLATFORMS:
         why = f"{why}, {_DEAD_AIR_CAUSE}"
         return _entry(platform, kind, None, why, text=(
-            f"change {platform}: no setting; {why}"))
+            f"first setting to check ({platform}): no setting; {why}"))
     if kind == DEAD_AIR:
         why = f"{why}, {_DEAD_AIR_WHY[platform]}"
     rows = _ROWS.get((kind, platform))
@@ -384,7 +387,7 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
             head = f"set {row.path} to {_fmt(row, suggested)}"
         return _entry(platform, kind, row, why, current=current,
                       current_source=current_source, suggested=suggested,
-                      text=f"change {platform}: {head}; {why}")
+                      text=f"first setting to check ({platform}): {head}; {why}")
 
     base = _num(current) if current is not None else _num(row.default)
     if base is None:
@@ -396,11 +399,11 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
         # bound: the move is to the bound itself, from wherever it is now.
         bound = "maximum" if row.direction == "raise" else "minimum"
         return _entry(platform, kind, row, why, suggested=base, text=(
-            f"change {platform}: {row.direction} {row.path} to "
+            f"first setting to check ({platform}): {row.direction} {row.path} to "
             f"{_fmt(row, base)}{unit}, its {bound}; {why}"))
     if suggested is None:
         bound = "maximum" if row.direction == "raise" else "minimum"
-        text = (f"change {platform}: {row.path} is already {_fmt(row, base)}, "
+        text = (f"first setting to check ({platform}): {row.path} is already {_fmt(row, base)}, "
                 f"its {bound}; no {platform} setting moves this further")
         return _entry(platform, kind, row, why, current=current,
                       current_source=current_source, suggested=None,
@@ -413,7 +416,7 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
         head = f"{row.direction} {row.path} to {_fmt(row, suggested)}{unit}"
     return _entry(platform, kind, row, why, current=current,
                   current_source=current_source, suggested=suggested,
-                  text=f"change {platform}: {head}; {why}")
+                  text=f"first setting to check ({platform}): {head}; {why}")
 
 
 def _entry(platform: str, kind: str, row: Optional[_Row], why: str, *,

@@ -66,6 +66,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import capture as _capture
 from . import errors as _errors
+from . import incident_actions as _rule
 from . import notify as _notify
 from .monitor_sessions import SESSION_STACKS
 
@@ -550,7 +551,8 @@ def _event_incidents(result: dict) -> Tuple[List[dict], Dict[str, Optional[float
             latency = max(latency, gap)
         if kind in ("barge-in", "talk-over") and over is not None:
             talk_over = max(talk_over, over)
-        out.append({"type": kind, "severity": inc["severity"].lower(),
+        out.append({**{k: inc[k] for k in ("two_channel", "verdict_eligible") if k in inc},
+                    "type": kind, "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]),
                     "detail": str(inc.get("detail") or "")})
     extra: Dict[str, Optional[float]] = {"dead_air_s": dead_air, "latency_gap_s": latency,
@@ -1241,8 +1243,7 @@ class Monitor:
         envelope = os.path.join(self.store.autopsy_dir, f"autopsy-{apx}.json")
         result["report_path"], result["envelope_path"] = report, envelope
         _atomic_write(report, html)
-        _atomic_write(envelope, json.dumps(
-            _autopsy_envelope(result), indent=2, sort_keys=True) + "\n")
+        _autopsy.persist_envelope(result, _write_autopsy_json)
         st["index"][cid] = apx
         return self._finish(it, st, result, report, wav)
 
@@ -1441,10 +1442,8 @@ class Monitor:
                 pagerduty_event("resolve", rule, agent, self.dest.pagerduty_key))
 
 
-def _autopsy_envelope(result: dict) -> dict:
-    from . import autopsy as _autopsy
-
-    return _autopsy.envelope_dict(result)
+def _write_autopsy_json(path: str, data: dict) -> None:
+    _atomic_write(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
 # --- commands ---------------------------------------------------------------
@@ -1920,7 +1919,7 @@ PROMOTE_SCHEMA = "hotato.monitorpromote.v1"
 
 # The incident kinds that carry a yield/hold decision a contract can pin
 # (hotato pin refuses the silence-timing kinds and the echo caveat).
-PINNABLE_TYPES = ("barge-in", "talk-over")
+PINNABLE_TYPES = _rule.PINNABLE_KINDS
 
 
 def _cluster_key(agent_id: Optional[str], incident_type: str) -> str:
@@ -1968,7 +1967,7 @@ def promote_candidates(store: str, *, call_ids: Optional[List[str]] = None,
             continue
         top = next(((n, i) for n, i in enumerate(incidents, 1)
                     if i.get("severity") == "critical"
-                    and i.get("type") in PINNABLE_TYPES), None)
+                    and _rule.eligible_actions(_rule.normalize(i))), None)
         if top is None:
             kinds = sorted({str(i.get("type")) for i in crit})
             skipped.append({"call_id": cid, "reason": (

@@ -569,7 +569,7 @@ def stage_cells(row: dict) -> Tuple[str, str]:
 
 
 def render_text(result: dict, *, source: str = "", fmt: str = "") -> str:
-    head = "hotato trace latency"
+    head = "Voice trace latency"
     where = f" from {source}" if source else ""
     lines = []
     if not result["recognized"]:

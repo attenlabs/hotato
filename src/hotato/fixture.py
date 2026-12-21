@@ -34,6 +34,7 @@ import sys
 import tempfile
 from typing import Optional
 
+from . import channels as _channels
 from . import labelrecord as _labelrecord
 from ._engine.audio import write_wav
 from .core import (
@@ -55,8 +56,8 @@ __all__ = [
     "PROMOTED_BY",
 ]
 
-CREATED_BY = "hotato fixture create"
-PROMOTED_BY = "hotato fixture promote"
+CREATED_BY = "hotato pin"
+PROMOTED_BY = "hotato pin --promote"
 
 # Same slug rule as the corpus label schema (corpus/label.schema.json).
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -67,7 +68,8 @@ _WHY_HOLD = ("Created from a real call moment. The label says the agent "
              "should hold.")
 
 
-def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel):
+def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel,
+                   aligned=False):
     """Resolve the input form into (caller_samples, agent_samples,
     sample_rate, source_name). Malformed input raises ValueError (exit 2)."""
     if stereo and (caller or agent):
@@ -97,6 +99,9 @@ def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel):
                 f"sample-rate mismatch (caller {c.sample_rate} Hz, agent "
                 f"{a.sample_rate} Hz); resample so both match."
             )
+        _channels.pair_alignment(
+            c.num_samples / c.sample_rate, a.num_samples / a.sample_rate,
+            aligned)
         n = min(c.num_samples, a.num_samples)
         return (c.get(0)[:n], a.get(0)[:n], c.sample_rate,
                 f"{os.path.basename(caller)}+{os.path.basename(agent)}")
@@ -205,6 +210,7 @@ def create_fixture(
     force: bool = False,
     caller_channel: int = 0,
     agent_channel: int = 1,
+    aligned: bool = False,
     created_by: str = CREATED_BY,
     provenance_extra: Optional[dict] = None,
     reviewer_principal: Optional[str] = None,
@@ -261,6 +267,7 @@ def create_fixture(
     caller_samples, agent_samples, sample_rate, source = _load_channels(
         stereo=stereo, caller=caller, agent=agent,
         caller_channel=caller_channel, agent_channel=agent_channel,
+        aligned=aligned,
     )
     n = min(len(caller_samples), len(agent_samples))
     duration = n / sample_rate
@@ -468,7 +475,7 @@ def _load_result(path: str, *, allow_scan: bool = False) -> dict:
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"{path!r} is not JSON ({exc}); pass the file written by "
-                "hotato analyze FOLDER --format json --out FILE"
+                "hotato check WAV --rank --state FILE"
             ) from exc
     if allow_scan and isinstance(doc, dict) and doc.get("kind") == "scan":
         # A single scan names its recording once, not on every candidate.
@@ -537,6 +544,41 @@ def _resolve_candidate(doc: dict, *, path: str, call, number: int) -> dict:
     return pool[number - 1]
 
 
+def candidate_channels(doc: dict, caller: int, agent: int) -> tuple:
+    """A ref names the original role mapping as well as the recording."""
+    mapping = doc.get("channel_mapping", doc.get("config", {}))
+    if not isinstance(mapping, dict):
+        raise ValueError("invalid channel mapping in candidate report")
+    if "channel_mapping" in doc or "caller_channel" in mapping or "agent_channel" in mapping:
+        caller, agent = mapping.get("caller_channel"), mapping.get("agent_channel")
+        if type(caller) is not int or type(agent) is not int or caller == agent:
+            raise ValueError("invalid channel mapping in candidate report")
+    return caller, agent
+
+
+def gate_candidate(doc: dict, cand: dict, *, path: str, call, expect=None) -> str:
+    """The one rule (:mod:`hotato.incident_actions`) for a ``FILE#N`` ref:
+    returns the expect decision or raises ``ActionRefused`` (a ValueError)
+    naming the barge-in and talk-over rows of the same file that can be pinned."""
+    from . import incident_actions as _rule
+
+    pool = [c for c in doc["candidates"]
+            if call is None or call in _call_names(str(c.get("source", "")))]
+    def incident(c):
+        status = doc.get("verdict_status") or {}
+        return _rule.normalize(
+            c, two_channel=bool(c.get("two_channel", True) and doc.get("two_channel", True)),
+            verdict_eligible=bool(c.get("verdict_eligible", True)
+                                  and status.get("mode") != "transcript"
+                                  and status.get("eligible", True)
+                                  and doc.get("verdict_eligible", True)))
+
+    prefix = f"{path}#" + (f"{call}:" if call is not None else "")
+    alts = [f"{prefix}{i}" for i, c in enumerate(pool, 1)
+            if _rule.eligible_actions(incident(c))]
+    return _rule.check_action(incident(cand), "pin", expect, alts)
+
+
 def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
                           folder: Optional[str] = None) -> str:
     """Find the candidate's source recording on disk. An explicit ``folder``
@@ -560,6 +602,11 @@ def _resolve_source_audio(doc: dict, cand: dict, *, ref_path: str,
         )
     ref_dir = os.path.dirname(os.path.abspath(ref_path))
     roots = [doc.get("folder_path")]
+    if doc.get("kind") == "scan" and roots[0]:
+        original = os.path.join(roots[0], source)
+        if not os.path.isfile(original):
+            raise ValueError(f"the source recording {original!r} was not found; pass --folder DIR")
+        return original
     fname = doc.get("folder")
     if fname:
         roots += [fname, os.path.join(ref_dir, fname)]
@@ -608,14 +655,21 @@ def promote_candidate(
     file that is not a sweep/analyze result, a source recording that does
     not resolve, or a candidate whose fixture is not scorable."""
     path, call, number = parse_candidate_ref(ref)
-    doc = _load_result(path)
+    doc = _load_result(path, allow_scan=True)
     cand = _resolve_candidate(doc, path=path, call=call, number=number)
+    gate_candidate(doc, cand, path=path, call=call, expect=expect)
     audio = _resolve_source_audio(doc, cand, ref_path=path, folder=folder)
     if cand.get("t_sec") is None:
         raise ValueError(
             f"the candidate at {ref!r} has no 't_sec' (onset position); "
             f"{path!r} does not look like a hotato scan result"
         )
+    from .contract import _gate_moment
+
+    caller_channel, agent_channel = candidate_channels(doc, caller_channel, agent_channel)
+    _gate_moment(cand.get("kind"), {"stereo": audio}, float(cand["t_sec"]),
+                 "stereo", caller_channel, agent_channel, expect,
+                 bool((doc.get("trust") or {}).get("channel_map_confirmed")))
     result = create_fixture(
         stereo=audio,
         fixture_id=fixture_id,

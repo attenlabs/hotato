@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import _markdown as _md
 from . import attribution as _attribution
+from . import evidence_mode as _evidence_mode
 from .errors import open_regular
 
 __all__ = [
@@ -355,7 +356,7 @@ def verdict_of(doc: Dict[str, Any], units: Sequence[Dict[str, Any]]) -> str:
     red = bool(statuses & _RED)
     amber = bool(statuses & _AMBER)
     if code == 0:
-        return "inconclusive" if amber else "pass"
+        return "inconclusive" if amber or _evidence_mode.of(doc) == _evidence_mode.NONE else "pass"
     if code == 1:
         return "fail" if red or not amber else "inconclusive"
     if code == 2 and amber:
@@ -507,13 +508,14 @@ def render_cards(doc: Dict[str, Any], cards_dir: str, *,
 # rendering
 # ---------------------------------------------------------------------------
 
-def _count_line(kind: str, units: Sequence[Dict[str, Any]]) -> str:
+def _count_line(kind: str, units: Sequence[Dict[str, Any]], mode: Optional[str]) -> str:
     one, many = _KIND_NOUN[kind]
     n = len(units)
     counts = {s: 0 for s in _STATUS_ORDER}
     for u in units:
         counts[u["status"]] = counts.get(u["status"], 0) + 1
-    parts = [f"{counts[PASS]} pass"]
+    label = "within limits" if mode in (_evidence_mode.FROZEN, _evidence_mode.NONE) else "pass"
+    parts = [f"{counts[PASS]} {label}"]
     for s in _STATUS_ORDER:
         if s != PASS and counts.get(s):
             parts.append(f"{counts[s]} {s.lower().replace('_', ' ')}")
@@ -603,7 +605,7 @@ def _status_cell(status: str) -> str:
 def _diff_section(head_units: Sequence[Dict[str, Any]],
                   base_doc: Optional[Dict[str, Any]],
                   base_note: Optional[str], base_label: Optional[str],
-                  kind: str, max_rows: int) -> List[str]:
+                  kind: str, max_rows: int, mode: Optional[str]) -> List[str]:
     title = "### Compared with the base branch"
     if base_label:
         title += f" ({_code(base_label, 80)})"
@@ -634,8 +636,11 @@ def _diff_section(head_units: Sequence[Dict[str, Any]],
                          ("fixed", d["fixed"]),
                          ("now inconclusive", d["now_inconclusive"])):
         for u, bs in group:
+            if bs == PASS:
+                bs = _evidence_mode.success(_evidence_mode.of(base_doc))
+            status = _evidence_mode.success(mode) if u["status"] == PASS else _status_cell(u["status"])
             rows.append(f"| {label} | {_code(u['case'])} |"
-                        f" {bs or 'not on base'} | {_status_cell(u['status'])} |")
+                        f" {bs or 'not on base'} | {status} |")
     if rows:
         lines.append("| Change | Case | Base | This PR |")
         lines.append("|---|---|---|---|")
@@ -682,8 +687,7 @@ def _contract_moment(doc: Dict[str, Any]) -> List[str]:
              f"{_code(hero.get('id'))} (expect"
              f" {_cell(hero.get('expect', 'yield'))}): **{_cell(said)}**", ""]
     lines += _contract._ascii_barge_timeline(hero)
-    caveat = (_contract._REPLAY_CAVEAT if hero.get("replay")
-              else _contract._STORED_EVIDENCE_CAVEAT)
+    caveat = _contract.lane_caveat(doc)
     lines += ["", caveat, ""]
     return lines
 
@@ -726,11 +730,17 @@ def render_pr_report(
     failing.sort(key=lambda u: _STATUS_ORDER.index(u["status"])
                  if u["status"] in _STATUS_ORDER else 0)
 
+    mode = _evidence_mode.of(doc)
+    if verdict == "pass":
+        verdict = _evidence_mode.success(mode)
     md: List[str] = [MARKER, f"## hotato: {verdict.upper()}", ""]
     code = doc.get("exit_code")
-    md.append(f"{_subject(doc)}. {_count_line(kind, units)}."
+    md.append(f"{_subject(doc)}. {_count_line(kind, units, mode)}."
               f" Exit code {code if isinstance(code, int) else '?'}.")
     md.append("")
+    evidence = _evidence_mode.sentence(_evidence_mode.of(doc))
+    if evidence:
+        md.extend([evidence + ".", ""])
 
     if failing:
         md.append(f"### Not passing ({len(failing)})")
@@ -747,7 +757,7 @@ def render_pr_report(
             md.append(f"+{len(failing) - max_rows} more not shown (the"
                       " machine result JSON lists every case).")
         md.append("")
-    else:
+    elif mode not in (_evidence_mode.FROZEN, _evidence_mode.NONE):
         md.append("Every case passed.")
         md.append("")
 
@@ -755,7 +765,7 @@ def render_pr_report(
         md.extend(_contract_moment(doc))
 
     md.extend(_diff_section(units, base_doc, base_note, base_label, kind,
-                            max_rows))
+                            max_rows, mode))
 
     files = _file_list(failing[:max_rows], records, cards, artifact_root)
     if files:

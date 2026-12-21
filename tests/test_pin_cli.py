@@ -105,7 +105,9 @@ def test_autopsy_writes_a_deterministic_envelope(tmp_path, monkeypatch, capsys):
     env = json.loads(env1.decode("utf-8"))
     assert env["kind"] == "autopsy"
     assert env["id"] == apx
-    assert env["source_path"] == str(src)
+    assert "source_path" not in env
+    assert json.loads((tmp_path / "hotato-output" / "local" / f"autopsy-{apx}.json").read_text()) == {
+        "source_path": str(src)}
     assert env["mode"] == "stereo"
     for inc in env["incidents"]:
         assert inc["scan_kind"]
@@ -143,7 +145,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     apx = _autopsy(src, capsys)
     assert cli._dispatch(["pin", f"{apx}#1"]) == 0
     out = capsys.readouterr().out
-    assert f"hotato pin: {apx}#1 -> BARGE-IN" in out
+    assert f"hotato pin: {apx}#1 -> Stopped after the caller cut in (barge-in)" in out
     assert "expect: yield (from the incident kind" in out
     assert "created hotato contract:" in out
     m = re.search(r"dir:\s+(\S+\.hotato)", out)
@@ -152,7 +154,7 @@ def test_pin_round_trip_contract_verify_passes(tmp_path, monkeypatch, capsys):
     # the existing verify logic passes the minted bundle
     assert cli._dispatch(["contract", "verify", "contracts"]) == 0
     verify_out = capsys.readouterr().out
-    assert "[PASS]" in verify_out
+    assert "[RE-SCORED]" in verify_out
 
 
 def test_bare_ref_pins_the_top_critical_incident(tmp_path, monkeypatch, capsys):
@@ -283,8 +285,8 @@ def test_dead_air_incident_has_no_decision_to_pin(tmp_path, monkeypatch,
     assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "DEAD AIR" in err
-    assert "no yield/hold decision" in err
-    assert "BARGE-IN and TALK-OVER" in err
+    assert "different moment" in err
+    assert "BARGE-IN or TALK-OVER" in err
     assert _no_bundles()
 
 
@@ -297,8 +299,8 @@ def test_bare_ref_with_no_critical_incidents_is_refused(
     apx = _autopsy(src, capsys)
     assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
-    assert "no critical incidents" in err
-    assert f"{apx}#1..#1" in err
+    assert "no critical barge-in or talk-over" in err
+    assert f"{apx}#1" in err
     assert _no_bundles()
 
 
@@ -408,3 +410,19 @@ def test_limit_boundary_at_limit_passes_just_over_fails(measure):
 
     assert verdict(limit).passed
     assert not verdict(limit + 0.01).passed
+
+
+def test_pinning_an_observed_stop_does_not_claim_a_failure(tmp_path, monkeypatch, capsys):
+    from tests.test_contract_replay import _write_stereo
+
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / 'call.wav'
+    _write_stereo(src, [(2, 4)], [(0.3, 3)])
+    apx = _autopsy(src, capsys)
+    assert cli.main(['pin', apx + '#1']) == 0
+    out = capsys.readouterr().out
+    assert 'Stopped after the caller cut in' in out and 'stays red' not in out
+    assert 'stored clip within limits: True' in out and 'passed:   True' not in out
+    assert cli.main(['pin', apx + '#1', '--brief', '--force']) == 0
+    brief = capsys.readouterr().out
+    assert 'clip' in brief and 'passes now' not in brief

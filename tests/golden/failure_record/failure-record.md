@@ -41,4 +41,4 @@ uvx --from hotato==0.0.0-golden hotato record verify failure-record.json
 
 ---
 
-MIT · [hotato.dev](https://hotato.dev) · Try it: `uvx hotato start --demo`
+MIT · [hotato.dev](https://hotato.dev) · Try it: `uvx hotato check --demo`

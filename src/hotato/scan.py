@@ -74,7 +74,7 @@ def _resolve_np():
     return _np
 
 __all__ = ["ScanConfig", "scan_recording", "scan_tracks", "activity_tracks", "render_text",
-           "KINDS", "SCAN_NOTE", "DEFAULT_TOP", "DEFAULT_MIN_GAP_SEC",
+           "KINDS", "SCAN_NOTE", "note_for_kind", "DEFAULT_TOP", "DEFAULT_MIN_GAP_SEC",
            "candidate_detail", "candidate_plain_english"]
 
 # A caller run whose envelope is a lag-shifted copy of the agent's own audio: a
@@ -88,10 +88,35 @@ KINDS = ("overlap_while_agent_talking", "agent_start_during_caller",
          ECHO_CORRELATED_KIND)
 
 SCAN_NOTE = (
-    "Candidates are timing events. You decide the expected behavior; label "
+    "Candidates are timing events. You decide the expected behavior. A "
+    "barge-in or talk-over candidate (overlap_while_agent_talking, "
+    "agent_start_during_caller) can be pinned as a yield/hold test; label it "
     "with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect "
-    "hold when the agent was right to keep talking)"
+    "hold when the agent was right to keep talking). A dead-air, slow-reply "
+    "or echo candidate has no yield/hold test and is refused."
 )
+
+
+def visible_note(note: str, shown: list) -> str:
+    """An omitted overlap is not an invitation to label a visible gap."""
+    from . import incident_actions as rule
+
+    if note == SCAN_NOTE and not any(rule.eligible_actions(rule.normalize(c)) for c in shown):
+        return "Candidates are timing events. No pinnable barge-in or talk-over is shown."
+    return note
+
+
+def note_for_kind(kind: str) -> str:
+    """The note for one candidate kind: the pin command for a barge-in or
+    talk-over, the one-line reason there is none for any other kind (the one
+    rule: :mod:`hotato.incident_actions`)."""
+    from . import incident_actions as _rule
+
+    inc = _rule.normalize({"kind": kind})
+    if _rule.eligible_actions(inc):
+        return SCAN_NOTE
+    return _rule.not_pinnable_line(inc)
+
 
 DEFAULT_TOP = 20
 DEFAULT_MIN_GAP_SEC = 2.0
@@ -232,6 +257,8 @@ def _rms(seg: List[float]) -> float:
 
 def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
     """Fold one decoded chunk of the two selected channels into ``stats``."""
+    if "correlation" in stats:
+        stats["correlation"].update(cs, as_)
     lin = stats["clip_lin"]
     for tag, ch in (("caller", cs), ("agent", as_)):
         if not ch:
@@ -554,6 +581,8 @@ def scan_recording(
     scan_cfg: Optional[ScanConfig] = None,
     min_gap_sec: float = DEFAULT_MIN_GAP_SEC,
     frames: Optional[tuple] = None,
+    channel_map_confirmed: bool = False,
+    channel_explicit: bool = False,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
@@ -574,19 +603,23 @@ def scan_recording(
             f"{caller_channel}); pass distinct channels for a 2-channel "
             "recording (the caller and the agent are on separate channels)."
         )
+    # Callers supplying trust's frames apply its verdict themselves. For a
+    # standalone scan, use the same single frame pass and gate as check --rank.
+    blocked = False
     if frames is None:
-        stats = {"clip_lin": 1.0}
-        frames = windowed_frame_rms(
-            path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms, stats
-        )
-        # A silent scan has zero candidates. Duplicated non-silent audio,
-        # however, fabricates talk-over wherever either party speaks.
-        if stats.get("identical") and stats.get("peak_caller"):
-            from .trust import NEXT_STEP_DUAL_CHANNEL, not_scorable_message
-            raise ValueError(not_scorable_message(path, {
-                "not_scorable_reason": "the two channels carry the same signal",
-                "next_step": NEXT_STEP_DUAL_CHANNEL,
-            }))
+        from . import trust
+
+        shared = {}
+        health = trust.trust_report(path, caller_channel=caller_channel,
+                                    agent_channel=agent_channel, cfg=cfg,
+                                    mode=trust.VERDICT_MODE_CONTRACT, frames_out=shared,
+                                    channel_map_confirmed=channel_map_confirmed)
+        frames = shared.get("frames")
+        if frames is None:
+            raise ValueError("recording has one channel; supply separate caller and agent channels")
+        if not health["scorability"]["separated_tracks"] and any(frames[0]):
+            raise ValueError(trust.not_scorable_message(path, health))
+        blocked = health["scorable"] and not health["verdict_eligible"]
     rms_c, rms_a, hop, sample_rate, duration = frames
     c_vad = _scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
     a_vad = _scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
@@ -599,20 +632,18 @@ def scan_recording(
         min_gap_sec=min_gap_sec, overlap_derivable=True,
         rms_c=rms_c, rms_a=rms_a,
     )
+    if blocked:
+        for candidate in result["candidates"] + result["unlisted"]:
+            if candidate["eligible_actions"]:
+                candidate.update(verdict_eligible=False, eligible_actions={})
+        result["note"] = "Advisory timing only; the channel verdict was refused."
     from . import channels as _channels
-    from .trust import SPEECH_MIN_RUN_SEC, first_active_sec
 
-    fc = first_active_sec(caller, hop, SPEECH_MIN_RUN_SEC)
-    fa = first_active_sec(agent, hop, SPEECH_MIN_RUN_SEC)
     result["channel_mapping"] = _channels.mapping_block(
         caller_channel, agent_channel,
-        (caller_channel, agent_channel) != (0, 1),
-        _channels.swap_check(
-            fc if fc >= 0 else None, fa if fa >= 0 else None,
-            sum(caller) * hop, sum(agent) * hop,
-            _channels.turn_stats(caller, hop, SPEECH_MIN_RUN_SEC),
-            _channels.turn_stats(agent, hop, SPEECH_MIN_RUN_SEC),
-            caller_channel, agent_channel))
+        channel_explicit or (caller_channel, agent_channel) != (0, 1),
+        _channels.assess_mapping(
+            caller, agent, hop, caller_channel, agent_channel))
     return result
 
 
@@ -1074,8 +1105,17 @@ def scan_tracks(
         if all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in kept_u):
             kept_u.append(u)
     unlisted = sorted(kept_u, key=lambda c: c["t_sec"])
-    for c in candidates + unlisted:
+    from . import incident_actions as _rule
+    from .autopsy import echo_covered
+
+    rows = candidates + unlisted
+    covered = echo_covered(rows)
+    for n, c in enumerate(rows):
         del c["_salience"]
+        if n in covered:
+            c["echo_covered"] = True
+        c["eligible_actions"] = _rule.eligible_actions_json(
+            _rule.normalize(c, two_channel=bool(overlap_derivable)))
 
     return {
         "tool": "hotato",
@@ -1085,7 +1125,8 @@ def scan_tracks(
         "sample_rate": sample_rate,
         "duration_sec": round(duration_sec, 3),
         "hop_sec": hop,
-        "note": SCAN_NOTE,
+        "note": (SCAN_NOTE if any(c["eligible_actions"] for c in candidates) else
+                 "Candidates are timing events. No pinnable barge-in or talk-over was found."),
         "config": {
             "min_gap_sec": min_gap_sec,
             "search_window_sec": cfg.max_search_sec,
@@ -1212,7 +1253,14 @@ def candidate_plain_english(c: dict) -> str:
 
 
 def _line(i: int, c: dict) -> str:
-    return (f"  [{i:>2}] t={c['t_sec']:.2f}s  {c['kind']:<28} "
+    label = c["kind"]
+    if label == "overlap_while_agent_talking":
+        stopped = (c.get("agent_reaction") or {}).get("went_silent_within_search")
+        label = ("Stopped after the caller cut in (barge-in)" if stopped
+                 else "Did not stop when interrupted (barge-in)")
+    elif label == "agent_start_during_caller":
+        label = "Started before the caller finished (talk-over)"
+    return (f"  [{i:>2}] t={c['t_sec']:.2f}s  {label:<28} "
             f"{candidate_detail(c)}")
 
 
@@ -1222,13 +1270,14 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
     lines = [
         f"hotato scan: {scan['source']}  ({scan['duration_sec']:.1f}s, "
         f"{total} candidate moment{'s' if total != 1 else ''})",
-        scan["note"],
+        visible_note(scan["note"], shown),
     ]
     cm = scan.get("channel_mapping")
     if cm:
         from . import channels as _channels
 
-        lines.append(_channels.mapping_line(cm))
+        if _channels.mapping_needs_line(cm):
+            lines.append(_channels.mapping_line(cm))
         if (cm.get("swap_check") or {}).get("suspected"):
             lines.append(f"  WARNING: {cm['swap_check']['reason']}")
     if total == 0:
@@ -1238,6 +1287,11 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
     if len(shown) < total:
         lines.append(f"showing {len(shown)} of {total} by salience (longest "
                      "overlap or gap first); --top 0 shows all")
+    from . import incident_actions as _rule
+
     for i, c in enumerate(shown, 1):
         lines.append(_line(i, c))
+        inc = _rule.normalize(c)
+        if not _rule.eligible_actions(inc):
+            lines.append("        " + _rule.not_pinnable_line(inc))
     return "\n".join(lines)

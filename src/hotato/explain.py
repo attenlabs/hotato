@@ -1,4 +1,4 @@
-"""``hotato explain``: root-cause-by-layer analysis, composed from what already
+"""``hotato check --explain``: root-cause-by-layer analysis, composed from what already
 exists (``diagnose`` + ``fixplan``'s policy tables, a contract's own trust and
 policy blocks, and an attached voice trace when present). This module adds no
 new scoring engine: it reframes ``diagnose_envelope``'s per-event diagnoses and
@@ -8,7 +8,7 @@ evidence cannot support picking one cause, a refusal instead of a guess.
 
 Three input shapes, auto-detected from the one argument:
 
-* a finished run envelope (``hotato run --suite barge-in --format json > result.json``);
+* a finished run envelope (``hotato check call.wav --onset 2.4 --expect yield --format json > result.json``);
 * a sweep/analyze candidate ref (``hotato-sweep.json#N`` or
   ``hotato-sweep.json#call_id:N``), the same ref
   :func:`hotato.fixture.parse_candidate_ref` resolves. A candidate carries no
@@ -104,8 +104,8 @@ def explain(source: str) -> dict:
     source = (source or "").strip()
     if not source:
         raise ValueError(
-            "provide a result to explain: a run envelope (hotato run "
-            "--suite barge-in --format json > result.json), a sweep/analyze candidate ref "
+            "provide a result to explain: a run envelope (hotato check "
+            "call.wav --onset 2.4 --expect yield --format json > result.json), a sweep/analyze candidate ref "
             "(hotato-sweep.json#N), or a contract bundle directory "
             "(<id>.hotato)"
         )
@@ -135,9 +135,9 @@ def _load_run_envelope(path: str) -> dict:
         and isinstance(env.get("events"), list)
     ):
         raise ValueError(
-            f"{path!r} is not a hotato run envelope JSON (frame dumps, "
+            f"{path!r} is not a run envelope JSON (frame dumps, "
             "benchmark results, and compare results are not run envelopes). "
-            "Save one with: hotato run --suite barge-in --format json > "
+            "Save one with: hotato check call.wav --onset 2.4 --expect yield --format json > "
             "result.json"
         )
     return env
@@ -245,9 +245,8 @@ def _classify_diagnosis(d: dict, *, coverage: dict, funnel: bool) -> dict:
     if risk_info and coverage.get(risk_info["coverage_key"]):
         fixability, confidence = "safe_to_patch", "high"
         safe_next_action = (
-            "hotato plan result.json --stack YOUR_STACK "
-            "--assistant-id/--agent-id/--config TARGET for a bounded "
-            "one-step change, then verify with hotato compare"
+            "hotato check --fix-plan result.json for a bounded one-step change, "
+            "then verify with hotato prove --before before.json --after after.json"
         )
     elif risk_info:
         fixability, confidence = "insufficient_evidence", "medium"
@@ -358,12 +357,21 @@ def _explain_run_envelope(path: str) -> dict:
 
 def _explain_candidate(ref: str) -> dict:
     path, call, number = _fixture.parse_candidate_ref(ref)
-    doc = _fixture._load_result(path)
+    doc = _fixture._load_result(path, allow_scan=True)
     cand = _fixture._resolve_candidate(doc, path=path, call=call, number=number)
     headline = _analyze._headline(cand)
     detail = _analyze._detail_text(cand)
-    promote_yield = _analyze._promote_command(path, number, cand, "yield")
-    promote_hold = _analyze._promote_command(path, number, cand, "hold")
+    from . import incident_actions as rule
+
+    try:
+        _fixture.gate_candidate(doc, cand, path=path, call=call)
+    except rule.ActionRefused as exc:
+        promote_yield = promote_hold = None
+        refusal_text = exc.message
+    else:
+        inc = rule.normalize(cand)
+        promote_yield = rule.command_for(inc, ref=ref, expect="yield")
+        promote_hold = rule.command_for(inc, ref=ref, expect="hold")
     evidence_for = [x for x in (
         detail, (f"headline: {headline}" if headline else None),
     ) if x]
@@ -371,6 +379,7 @@ def _explain_candidate(ref: str) -> dict:
     refusal = {
         "event_id": None, "scenario_id": None,
         "reason": (
+            refusal_text if not promote_yield else
             "no human label for this candidate yet: expected behavior "
             f"(yield vs hold) has not been confirmed. kind={cand.get('kind')}"
         ),
@@ -382,9 +391,10 @@ def _explain_candidate(ref: str) -> dict:
             "scored event; it carries no pass/fail verdict",
         ],
         "safe_next_action": (
-            f"label it and promote: {promote_yield}  (or, if this is a "
-            f"backchannel/noise the agent should have ignored: "
-            f"{promote_hold})"
+            (f"label it and promote: {promote_yield}  (or, if this is a "
+             f"backchannel/noise the agent should have ignored: "
+             f"{promote_hold})") if promote_yield else
+            refusal_text
         ),
     }
     return {
@@ -395,6 +405,8 @@ def _explain_candidate(ref: str) -> dict:
         "attributions": [],
         "refusals": [refusal],
         "unknowns": [
+            "no human label for this candidate; a yield/hold label does not apply"
+            if not promote_yield else
             "no human label for this candidate; root cause cannot be "
             "attributed to a layer until it is promoted with an expected "
             "behavior",
@@ -498,8 +510,7 @@ def _explain_contract_bundle(path: str) -> dict:
                 ],
                 safe_next_action=(
                     "add a passing should-hold backchannel fixture/contract "
-                    "for the opposite-risk check, then hotato plan the run "
-                    "envelope this moment came from"
+                    "for the opposite-risk check, then run hotato check --fix-plan result.json"
                 ),
             ))
         elif expect == "hold" and did_yield:
@@ -689,7 +700,7 @@ def render_html(explanation: dict) -> str:
     esc = _report._esc
     parts = [
         '<div class="wrap"><header class="top"><div class="logo"></div>'
-        '<div><div class="h1">hotato explain</div>'
+        '<div><div class="h1">hotato check --explain</div>'
         f'<div class="tagline">{esc(explanation.get("input_kind"))} &middot; '
         f'{esc(explanation.get("source") or "")}</div></div></header><main>'
     ]
@@ -770,7 +781,7 @@ def render_html(explanation: dict) -> str:
     )
     parts.append("</main></div>")
     body = "".join(parts)
-    title = f"hotato explain: {esc(explanation.get('input_kind'))}"
+    title = f"hotato check --explain: {esc(explanation.get('input_kind'))}"
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         '<meta name="viewport" content="width=device-width, initial-scale=1">'

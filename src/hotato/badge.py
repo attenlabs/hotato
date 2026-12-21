@@ -10,6 +10,11 @@ repository::
     {"color": "green", "label": "voice tested",
      "message": "hotato 12/12 pass", "schemaVersion": 1}
 
+That green "voice tested" form is only for a replay (the pinned caller was
+replayed against the agent). A stored clip that was only re-scored reads
+``stored clip | hotato 12/12 re-scored`` in grey (red when it fails), and an
+empty set reads ``hotato | no contracts``; see ``hotato.evidence_mode``.
+
 shields.io reads that file from the repository's raw URL, so the badge is
 hosted by the user's own repository and shields.io; hotato hosts nothing and
 this module makes no network call. The README snippet is derived from the git
@@ -28,8 +33,10 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import quote
 
 from . import errors as _errors
+from . import evidence_mode as _evidence_mode
 
 LABEL = "voice tested"
+FROZEN_LABEL = "stored clip"
 LINK = "https://hotato.dev/?utm_source=badge"
 DEFAULT_OUT = ".github/badges/hotato.json"
 
@@ -72,7 +79,7 @@ def _count_result(doc: Dict[str, Any]) -> Tuple[int, int, bool]:
         raise ValueError(
             f"not a hotato result this command reads (kind={kind!r}); pass the "
             "JSON from `hotato prove --contracts DIR --format json`, `hotato contract verify --format json`, `hotato suite "
-            "run`, or `hotato test run` (the GitHub Action's suite-result)")
+            "run`, or a saved test run (the GitHub Action's suite-result)")
     if not isinstance(exit_code, int):
         raise ValueError("the result carries no integer exit_code")
     ok = exit_code == 0 and passed == total and total > 0
@@ -82,6 +89,22 @@ def _count_result(doc: Dict[str, Any]) -> Tuple[int, int, bool]:
 def badge_json(doc: Dict[str, Any]) -> Dict[str, Any]:
     """The shields.io endpoint document for one machine result."""
     passed, total, ok = _count_result(doc)
+    mode = _evidence_mode.of(doc)
+    if doc.get("agent_tested") is False and mode is None:
+        return {"schemaVersion": 1, "label": "offline suite",
+                "message": f"hotato {passed}/{total}", "color": "lightgrey" if ok else "red"}
+    if mode == _evidence_mode.NONE and total:
+        return {"schemaVersion": 1, "label": "hotato",
+                "message": "no recording scored", "color": "red"}
+    if mode == _evidence_mode.NONE or (mode is None and doc.get("schema_version") == "hotato.proof.v1"):
+        return {"schemaVersion": 1, "label": "hotato",
+                "message": "no contracts", "color": "lightgrey"}
+    if mode == _evidence_mode.FROZEN:
+        # A stored clip re-scored: the agent was not run, so never green and
+        # never "voice tested". A failing re-score is still red.
+        return {"schemaVersion": 1, "label": FROZEN_LABEL,
+                "message": f"hotato {passed}/{total} re-scored",
+                "color": "lightgrey" if ok else "red"}
     return {
         "schemaVersion": 1,
         "label": LABEL,
@@ -135,7 +158,7 @@ def github_raw_url(out_path: str, *, branch: Optional[str] = None) -> Optional[s
 
 def readme_snippet(raw_url: str) -> str:
     """The README Markdown for the badge."""
-    return (f"[![voice tested with hotato](https://img.shields.io/endpoint?url="
+    return (f"[![hotato contracts](https://img.shields.io/endpoint?url="
             f"{quote(raw_url, safe='')})]({LINK})")
 
 

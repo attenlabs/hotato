@@ -12,7 +12,14 @@ for _mod in ("fastapi", "sqlalchemy", "jinja2", "argon2", "cryptography", "httpx
 
 from hotato.cloud import issues, timing  # noqa: E402
 
-from .test_cloud_issues import add, ago, alice, app, bounded_compute, call  # noqa: E402, F401  (fixtures)
+from .test_cloud_issues import (  # noqa: E402, F401  (fixtures)
+    add,
+    ago,
+    alice,
+    app,
+    bounded_compute,
+    call,
+)
 
 
 def _ns(**kw):

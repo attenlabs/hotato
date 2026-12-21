@@ -237,7 +237,7 @@ def test_audio_cap_embeds_worst_first_and_counts_the_rest():
 
 def test_report_embeds_decodable_audio_and_no_audio_flag(faulty, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    result, html = A.run_autopsy(faulty)
+    result, html = A.run_autopsy(faulty, embed_audio=True)
     clips = re.findall(r'src="data:audio/wav;base64,([A-Za-z0-9+/=]+)"', html)
     assert clips
     total = sum(len(c) for c in clips)
@@ -280,7 +280,7 @@ def test_small_print_glosses_each_technical_term_once():
     seen = set()
     first = V._smallprint(ps[0], seen)
     second = V._smallprint(ps[1], seen)
-    assert "barge-in (the caller speaks while the agent is talking)" in first
+    assert "barge-in (did not stop when interrupted: the caller cut in while the agent was talking)" in first
     assert "(the caller speaks" not in second and "barge-in at" in second
 
 
@@ -294,7 +294,7 @@ def _demo_wav():
 
 def test_demo_report_has_one_player_per_problem_and_no_network(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    result, html = A.run_autopsy(_demo_wav())
+    result, html = A.run_autopsy(_demo_wav(), embed_audio=True)
     n_problems = len(re.findall(r'<section class="card pcard', html))
     assert n_problems >= 1
     assert html.count("<audio ") == n_problems
@@ -309,3 +309,9 @@ def test_demo_report_no_audio_has_zero_players(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     _r, html = A.run_autopsy(_demo_wav(), embed_audio=False)
     assert html.count("<audio") == 0 and 'class="play"' not in html
+
+
+def test_stopped_barge_in_never_says_did_not_stop():
+    incident = barge(5, 0.4, crit=False, stopped=True)
+    assert 'did not stop' not in A.display_kind(incident).lower()
+    assert 'did not stop' not in V._smallprint(V.merge_problems([incident])[0], set())

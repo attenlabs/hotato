@@ -13,7 +13,10 @@
         "kind": { "enum": ["autopsy", "scan-folder"] },
         "id": { "type": "string", "description": "apx-<12 hex>: the autopsy id hotato pin takes" },
         "incidents": { "type": ["array", "object"], "description": "one recording (kind autopsy): an array, each with kind, t_sec, severity, measurements and, with --platform, fix; a folder (kind scan-folder): counts by severity, {critical, warning}" },
-        "report_path": { "type": "string", "description": "the self-contained HTML report" }
+        "report_path": { "type": "string", "description": "HTML report location; empty in MCP check to withhold local paths" },
+        "schema": { "type": "string", "description": "hotato.handoff.v1 on audio-free handoffs" },
+        "audio_included": { "type": "boolean" },
+        "json_path": { "type": "string", "description": "CLI handoff only; withheld in MCP" }
       }
     },
     "scan": {

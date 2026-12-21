@@ -467,7 +467,7 @@ def incidents_for(call: m.Call, tl: Optional[dict]) -> List[Dict[str, Any]]:
                     "label": metric_label(i.get("type")), "fault": timing.fault_of(i),
                     "severity": str(i.get("severity") or ""), "at_s": at,
                     "detail": str(i.get("detail") or ""), "ref": i.get("ref"),
-                    "pinnable": str(i.get("type") or "").replace("_", "-") in turns.PINNABLE})
+                    "pinnable": turns.is_pinnable(i)})
     return sorted(out, key=lambda i: i["at_s"])
 
 

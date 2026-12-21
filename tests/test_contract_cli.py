@@ -227,34 +227,44 @@ def _demo_sweep_json(tmp_path):
     return p
 
 
+def _eligible_n(sweep):
+    from hotato import incident_actions as rule
+
+    cands = json.loads(sweep.read_text())["candidates"]
+    return next(i for i, c in enumerate(cands, 1)
+                if rule.eligible_actions(rule.normalize(c)))
+
+
 def test_create_from_candidate_ref(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
+    n = _eligible_n(sweep)
     rc = cli._dispatch([
-        "contract", "create", "--from-candidate", f"{sweep}#1",
+        "contract", "create", "--from-candidate", f"{sweep}#{n}",
         "--expect", "yield", "--id", "ct-cand-001", "--out", str(tmp_path),
     ])
     assert rc == 0
     c = _contract_json(tmp_path, "ct-cand-001")
     assert c["source"]["candidate_kind"] is not None
     # redacted by default: not the literal ref
-    assert c["source"]["candidate_ref"] != f"{sweep}#1"
+    assert c["source"]["candidate_ref"] != f"{sweep}#{n}"
     assert "redacted" in c["source"]["candidate_ref"]
 
 
 def test_create_from_candidate_ref_include_identifiers_shows_it(tmp_path):
     sweep = _demo_sweep_json(tmp_path)
+    n = _eligible_n(sweep)
     rc = cli._dispatch([
-        "contract", "create", "--from-candidate", f"{sweep}#1",
+        "contract", "create", "--from-candidate", f"{sweep}#{n}",
         "--expect", "yield", "--id", "ct-cand-002", "--out", str(tmp_path),
         "--include-identifiers",
     ])
     assert rc == 0
     c = _contract_json(tmp_path, "ct-cand-002")
-    assert c["source"]["candidate_ref"] == f"{sweep}#1"
+    assert c["source"]["candidate_ref"] == f"{sweep}#{n}"
     meta = json.loads(
         (_bundle(tmp_path, "ct-cand-002") / "source" / "call_metadata.json").read_text()
     )
-    assert meta["candidate_ref"] == f"{sweep}#1"
+    assert meta["candidate_ref"] == f"{sweep}#{n}"
     assert "source_name" in meta
 
 
@@ -325,7 +335,7 @@ def test_text_output_states_pass_fail_and_next(tmp_path, capsys):
     assert _create(tmp_path) == 0
     out = capsys.readouterr().out
     assert "created hotato contract: ct-created-001" in out
-    assert "passed:   True" in out
+    assert "stored clip within limits: True" in out
     assert "hotato prove --contracts" in out
 
 
@@ -361,7 +371,7 @@ def test_verify_a_passing_contract_exits_zero(tmp_path, capsys):
     rc = cli._dispatch(["contract", "verify", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "[PASS] ct-created-001" in out
+    assert "[RE-SCORED] ct-created-001" in out
 
 
 def test_verify_single_bundle_dir_path(tmp_path):
@@ -414,7 +424,7 @@ def test_verify_writes_html_and_junit(tmp_path, capsys):
         "--html", str(html_path), "--junit", str(junit_path),
     ])
     assert rc == 0
-    assert "PASSED" in html_path.read_text()
+    assert "RE-SCORED" in html_path.read_text()
     root = ET.fromstring(junit_path.read_text())
     assert root.attrib["failures"] == "0"
 
@@ -1120,7 +1130,7 @@ def test_step_summary_render_failing_fixture_is_tight_markdown():
     md = _contract.render_verify_step_summary(_STEP_SUMMARY_FIXTURE)
     # verdict line with the counts, first
     assert "### hotato contract verify" in md
-    assert "**FAIL**: 1/4 contracts pass, 3 failing (exit code 1)" in md
+    assert "**FAIL**: 1/4 contracts within limits, 3 failing (exit code 1)" in md
     # only the failing contracts are listed, with their measured timing
     assert "| `ct-fail` | yield | false | 3.40s | 1.20s |  |" in md
     assert "`ct-tampered`" in md and "`ct-refused`" in md
@@ -1139,7 +1149,7 @@ def test_step_summary_render_pass_fixture_has_no_failing_table():
              summary={"passed": 1, "failed": 0},
              tampered=0, refused=0, exit_code=0)
     md = _contract.render_verify_step_summary(v)
-    assert "**PASS**: 1/1 contracts pass (exit code 0)" in md
+    assert "**RE-SCORED**: 1/1 contracts within limits (exit code 0)" in md
     assert "Failing contracts" not in md
     assert "Separate axes" not in md
     assert _contract._STORED_EVIDENCE_CAVEAT in md
@@ -1172,7 +1182,7 @@ def test_verify_step_summary_appends_to_file(tmp_path, capsys):
     # appended after the existing content, never truncated over it
     assert text.startswith("# a prior step\n")
     assert "### hotato contract verify" in text
-    assert "**PASS**: 1/1 contracts pass (exit code 0)" in text
+    assert "**RE-SCORED**: 1/1 contracts within limits (exit code 0)" in text
     assert "appended step summary" in capsys.readouterr().err
 
 
@@ -1185,7 +1195,7 @@ def test_verify_step_summary_failing_lists_measured_timing(tmp_path):
                    "--step-summary", str(out)])
     assert rc == 1
     text = out.read_text(encoding="utf-8")
-    assert "**FAIL**: 0/1 contracts pass, 1 failing (exit code 1)" in text
+    assert "**FAIL**: 0/1 contracts within limits, 1 failing (exit code 1)" in text
     assert "`ct-ss-002`" in text
     assert "seconds_to_yield" in text
 
@@ -1246,7 +1256,7 @@ def test_pr_comment_render_failing_fixture_heroes_caught_moment():
     # the hidden sticky marker leads the block so a poster updates one comment
     assert md.startswith(_contract._PR_COMMENT_MARKER)
     # the verdict line with the honest counts (exit code owns the gate)
-    assert "**FAIL**: 1 of 3 contracts pass (exit code 1)" in md
+    assert "**FAIL**: 1 of 3 contracts within limits (exit code 1)" in md
     # the single caught moment is heroed: the failing contract, its expect,
     # and the MEASURED talk-over (never a blank yield time)
     assert "Caught `ct-fail` (expect yield)" in md
@@ -1290,7 +1300,7 @@ def test_pr_comment_timeline_yielded_agent_goes_silent():
              summary={"passed": 1, "failed": 0},
              refused=0, exit_code=0)
     md = _contract.render_verify_pr_comment(v)
-    assert "**PASS**: 1 of 1 contract pass (exit code 0)" in md
+    assert "**RE-SCORED**: 1 of 1 contract within limits (exit code 0)" in md
     # the green run guards (never "caught") its heroed moment
     assert "Guarding `ct-pass` (expect yield)" in md
     assert "1.1s" in md and "time to yield" in md
@@ -1337,7 +1347,7 @@ def test_verify_pr_comment_appends_to_file(tmp_path, capsys):
     # appended after existing content, never truncated over it
     assert text.startswith("# a prior block\n")
     assert _contract._PR_COMMENT_MARKER in text
-    assert "**PASS**: 1 of 1 contract pass (exit code 0)" in text
+    assert "**RE-SCORED**: 1 of 1 contract within limits (exit code 0)" in text
     assert "wrote PR-comment block" in capsys.readouterr().err
 
 
@@ -1350,7 +1360,7 @@ def test_verify_pr_comment_failing_exit_unchanged(tmp_path):
                    "--pr-comment", str(out)])
     assert rc == 1
     text = out.read_text(encoding="utf-8")
-    assert "**FAIL**: 0 of 1 contract pass (exit code 1)" in text
+    assert "**FAIL**: 0 of 1 contract within limits (exit code 1)" in text
     assert "Caught `ct-pc-002`" in text
     assert "```text" in text  # the ASCII timeline shipped
 

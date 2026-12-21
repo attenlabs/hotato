@@ -27,6 +27,7 @@ import wave
 from typing import Any, Dict, Optional, cast
 
 from . import _engine
+from . import channels as _channels
 from ._engine.audio import frame_rms as _frame_rms
 from ._engine.audio import to_dbfs as _to_dbfs
 from ._engine.score import (
@@ -1216,6 +1217,7 @@ def run_single(
     caller_channel: int = 0,
     agent_channel: int = 1,
     channel_map_confirmed: bool = False,
+    aligned: bool = False,
     gate_verdict_eligibility: bool = False,
     snr_gate_db: Optional[float] = None,
     onset_sec: Optional[float] = None,
@@ -1284,6 +1286,10 @@ def run_single(
     ``channel_mapping_caveat`` on the event. The ``hotato run`` command and the MCP
     run tool enable it; a raw-measurement caller that applies its own gate
     (``contract`` re-scores at the stricter contract mode) leaves it off.
+    ``aligned`` (the ``--aligned`` flag) attests that two separate ``caller`` /
+    ``agent`` recordings start at the same instant; without it, two recordings
+    whose lengths differ by more than 0.5 s are refused, because their start
+    offset would be read as the agent's timing.
     ``channel_map_confirmed`` (the ``--confirm-channels`` flag) is a HUMAN
     confirmation that the caller/agent mapping is correct; it SUPPRESSES the swap
     caveat (a genuine leak still refuses -- confirming the mapping does not fix
@@ -1305,7 +1311,8 @@ def run_single(
     return _score_single(
         stereo=stereo, caller=caller, agent=agent, mono=mono,
         caller_channel=caller_channel, agent_channel=agent_channel,
-        channel_map_confirmed=channel_map_confirmed, snr_gate_db=snr_gate_db,
+        channel_map_confirmed=channel_map_confirmed, aligned=aligned,
+        snr_gate_db=snr_gate_db,
         gate_verdict_eligibility=gate_verdict_eligibility, legacy_channel_gate=True,
         onset_sec=onset_sec, expect=expect, stack=stack, cfg=cfg,
         max_talk_over_sec=max_talk_over_sec, max_time_to_yield_sec=max_time_to_yield_sec,
@@ -1318,6 +1325,7 @@ def run_single(
 
 def _score_single(
     *,
+    hide_source: bool = False,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
@@ -1325,6 +1333,7 @@ def _score_single(
     caller_channel: int = 0,
     agent_channel: int = 1,
     channel_map_confirmed: bool = False,
+    aligned: bool = False,
     gate_verdict_eligibility: bool = True,
     legacy_channel_gate: bool = False,
     snr_gate_db: Optional[float] = None,
@@ -1398,6 +1407,7 @@ def _score_single(
     # requested so a default run never reads a single extra frame.
     snr_caller_est = None
     snr_agent_est = None
+    pair_alignment = None
     if stereo:
         signal = _read_wav(stereo)
         if signal.num_channels < 2:
@@ -1419,6 +1429,11 @@ def _score_single(
         resume = _resume_block(signal.get(agent_channel), signal.sample_rate, result, cfg)
         source = os.path.basename(stereo)
         audio_provenance = _audio_provenance(("stereo", stereo))
+        if hide_source:
+            # Share copies use one stable event label, including in CSV rows,
+            # titles and failure lists. Never rewrite arbitrary rendered text.
+            source = "recording"
+            audio_provenance["sides"][0]["path"] = ""
         if snr_gate_db is not None:
             snr_caller_est = estimate_channel_snr_db(
                 signal.get(caller_channel), signal.sample_rate, cfg, cfg.caller_vad
@@ -1458,6 +1473,9 @@ def _score_single(
                 f"sample-rate mismatch (caller {c.sample_rate} Hz, agent "
                 f"{a.sample_rate} Hz); resample so both match."
             )
+        pair_alignment = _channels.pair_alignment(
+            c.num_samples / c.sample_rate, a.num_samples / a.sample_rate,
+            aligned)
         n = min(c.num_samples, a.num_samples)
         _check_onset_within_duration(onset_sec, n / c.sample_rate)
         result = score_channels(
@@ -1532,6 +1550,8 @@ def _score_single(
                 "frames at least rel_db above the floor; snr = speech - floor"
             ),
         }
+    if pair_alignment is not None:
+        event["pair_alignment"] = pair_alignment
     env = _envelope(mode="single", stack=stack, events=[event], legacy_failures=legacy_failures)
     if transcribe:
         if not stereo:
@@ -1589,6 +1609,7 @@ def dump_frames_for_input(
     agent_channel: int = 1,
     onset_sec: Optional[float] = None,
     cfg: Optional[ScoreConfig] = None,
+    aligned: bool = False,
 ) -> dict:
     """Resolve ONE recording (the same inputs as ``run_single``) and return the
     per-frame evidence behind every reported number, as a self-describing dict.
@@ -1625,6 +1646,9 @@ def dump_frames_for_input(
                 f"sample-rate mismatch (caller {c.sample_rate} Hz, agent "
                 f"{a.sample_rate} Hz); resample so both match."
             )
+        _channels.pair_alignment(
+            c.num_samples / c.sample_rate, a.num_samples / a.sample_rate,
+            aligned)
         n = min(c.num_samples, a.num_samples)
         _check_onset_within_duration(onset_sec, n / c.sample_rate)
         caller_samples = c.get(0)[:n]

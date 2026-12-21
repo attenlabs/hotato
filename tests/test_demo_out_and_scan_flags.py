@@ -14,8 +14,8 @@ def test_check_demo_out_writes_the_report_there(tmp_path, monkeypatch):
     assert cli.main(["check", "--demo", "--out", "mine.html"]) == 0
     mine = tmp_path / "mine.html"
     assert mine.is_file() and "<html" in mine.read_text(encoding="utf-8").lower()
-    # the canonical copy that `hotato pin` resolves from is still written
-    assert any(p.suffix == ".html" for p in (tmp_path / "hotato-output").iterdir())
+    # the envelope that `hotato pin` resolves from is still written
+    assert any(p.suffix == ".json" for p in (tmp_path / "hotato-output").iterdir())
 
 
 def test_check_demo_out_into_a_folder(tmp_path, monkeypatch):

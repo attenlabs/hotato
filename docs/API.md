@@ -478,6 +478,20 @@ process status. `ok` is false only on exit 2. For bad input `result` can be
 an error (`src/hotato/schema/error.v1.json`). For a completed but unjudged
 moment it can be a score with its own `result.exit_code`, described below.
 
+MCP `check` on one recording writes the scanned handoff pair by default.
+`out` sets its destination. Only `include_audio: true` opts into a labelled
+listening report. `no_call_id: true` omits the optional provider id; a
+recording fingerprint remains. A folder check returns a path-free summary,
+not a handoff pair; use `scan` for the full local diagnostics.
+
+The `output.v1` required fields stay put: `tool`, `kind`, `schema_version`,
+`id`, `incidents` (including `t_sec` and any `fix`) and `report_path`.
+MCP sets `report_path` to `""` (location withheld), omits `json_path` and
+returns `command: "hotato check"`, not the arguments, raw stderr or file
+links. Handoffs add `schema: "hotato.handoff.v1"` and `audio_included: false`.
+CLI `--handoff --format json` also gives the two output locations; send the
+files, not captured terminal output.
+
 For MCP, use a dedicated working directory. Named paths must stay under
 it; `..`, home expansion, symlinks and special files are refused. Absolute
 paths inside it work. Preflight checks at most 4096 entries, 512 MiB total,

@@ -49,11 +49,15 @@ def test_mcp_server_over_stdio_lists_the_tools_and_runs_check_demo(tmp_path):
     call = replies[3]["result"]
     out = call["structuredContent"]
     assert call["isError"] is False and out["exit_code"] == 0
-    assert out["command"] == "hotato check --demo --platform vapi --format json"
+    assert out["command"] == "hotato check"
     assert out["result"]["kind"] == "autopsy" and out["result"]["incidents"]
     assert out["result"]["incidents"][0]["fix"]
-    # the report path is relative to the server's working directory, not this process's
-    assert (tmp_path / out["result"]["report_path"]).is_file()
+    assert out["result"]["report_path"] == ""
+    assert out["result"]["audio_included"] is False
+    assert out["result"]["incidents"][0]["t_sec"] == out["result"]["incidents"][0]["start_sec"]
+    assert (tmp_path / "hotato-output" / f"handoff-{out['result']['id']}.html").is_file()
+    assert str(tmp_path) not in json.dumps(call)
+    assert not any(item["type"] == "resource_link" for item in call["content"])
 
 
 @pytest.mark.parametrize("command", mcp_server.CORE_TOOL_NAMES)

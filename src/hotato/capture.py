@@ -8,9 +8,9 @@ honest fix. One command per stack:
     hotato capture --stack retell --call-id <id>          # + RETELL_API_KEY
     hotato capture --stack twilio --recording-sid RE...   # + TWILIO_ACCOUNT_SID/TOKEN
     hotato capture --stack livekit --caller a.wav --agent b.wav
-    hotato capture --stack pipecat --stereo captured.wav
+    hotato check captured.wav
 
-    hotato setup --stack <stack>          # scaffold the exact recording config
+    hotato connect --setup <stack>          # scaffold the exact recording config
     hotato capture --stack <stack> --demo # prove the loop, fully offline, no deps
 
 Design rules honoured here:
@@ -314,11 +314,15 @@ def score_two_channel(
     stack: str = "generic",
     onset_sec: Optional[float] = None,
     expect: str = "yield",
+    aligned: bool = False,
 ) -> dict:
-    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses."""
+    """Score two MONO recordings (one per party) -- e.g. two LiveKit track egresses.
+    Pass ``aligned=True`` only when both start at the same instant; recordings
+    whose lengths differ by more than 0.5 s are refused without it."""
     return run_single(
         caller=caller_wav,
         agent=agent_wav,
+        aligned=aligned,
         stack=stack,
         onset_sec=onset_sec,
         expect=expect,
@@ -1037,8 +1041,11 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
     the fallback and its reason go to stderr as one line (query strings, which
     carry the presigned credentials, are left out)."""
     import shutil
+    import struct
+    import wave
 
     from . import audioin as _audioin
+    from .channels import PairAlignmentError
 
     tmpdir = tempfile.mkdtemp(prefix="hotato-vapi-")
     try:
@@ -1051,8 +1058,9 @@ def _vapi_build_stereo(pair, dest: str, *, timeout: int) -> bool:
         _audioin.interleave_mono_pair(paths[0], paths[1], dest)
         _require_two_channels(dest, "Vapi (customer + assistant recordings)")
         return True
-    except (ValueError, OSError) as exc:
-        why = " ".join(str(exc).split()) or type(exc).__name__
+    except (ValueError, OSError, wave.Error, EOFError, struct.error, RuntimeError) as exc:
+        reason = exc.reason if isinstance(exc, PairAlignmentError) else str(exc)
+        why = " ".join(reason.split()) or type(exc).__name__
         why = re.sub(r"\?[^\s'\"]*", "?...", why)
         print("hotato: could not build stereo from Vapi's separate customer "
               f"and assistant recordings ({why}); using Vapi's stereo file "
@@ -1082,8 +1090,8 @@ def capture_vapi(
       ``artifact.presignedCustomerUrl`` and ``presignedAssistantUrl``), hotato
       downloads both and builds the stereo file itself with the customer
       (caller) on channel 0 and the assistant (agent) on channel 1, so the
-      order is known, not guessed. Only when a call has no separate recordings
-      does it use the vendor's stereo file (``artifact.recording.stereoUrl``,
+      order is known, not guessed. When the separate recordings are absent or cannot
+      be merged safely, it uses the vendor's stereo file (``artifact.recording.stereoUrl``,
       else ``artifact.presignedStereoUrl``, then the deprecated
       ``artifact.stereoRecordingUrl`` / ``call.stereoRecordingUrl``), whose
       order the report's swap check then watches. No SDK required; the only
@@ -1227,7 +1235,7 @@ def capture_retell(
                 "Multi-channel URLs appear after the call ends, on accounts with "
                 "call recording enabled. To score the mono mix anyway (degraded, "
                 "indicative only), pass --allow-mono (adapter) or set "
-                "HOTATO_ALLOW_MONO=1 (hotato capture)."
+                "HOTATO_ALLOW_MONO=1."
             )
         sys.stderr.write(
             "[retell] degraded: downloading the MONO recording_url on your "
@@ -1309,8 +1317,7 @@ def capture_twilio(
                 '<Dial record="record-from-answer-dual"> (TwiML) for a valid '
                 "score; the <Record> verb records one channel only. "
                 "To score the mono mix anyway (degraded, indicative only), pass "
-                "--allow-mono (adapter) or set HOTATO_ALLOW_MONO=1 (hotato "
-                "capture)."
+                "--allow-mono (adapter) or set HOTATO_ALLOW_MONO=1."
             ) from exc
         sys.stderr.write(
             "[twilio] degraded: dual-channel media unavailable (HTTP 400); "
@@ -1344,9 +1351,9 @@ def capture(stack: str, **kwargs) -> str:
     if stack == "twilio":
         return capture_twilio(**kwargs)
     raise ValueError(
-        f"stack {stack!r} has no direct fetch. Run `hotato setup --stack {stack}` "
+        f"stack {stack!r} has no direct fetch. Run `hotato connect --setup {stack}` "
         "for the recording scaffold, then score the resulting WAV with "
-        "`hotato capture --stack {stack} --stereo FILE`."
+        "`hotato check FILE`."
     )
 
 
@@ -1605,6 +1612,7 @@ def run_capture(
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
     agent: Optional[str] = None,
+    aligned: bool = False,
     onset: Optional[float] = None,
     expect: str = "yield",
     caller_channel: int = 0,
@@ -1645,7 +1653,8 @@ def run_capture(
         return report(env, fmt)
 
     if caller and agent:
-        env = score_two_channel(caller, agent, stack=stack, onset_sec=onset, expect=expect)
+        env = score_two_channel(caller, agent, stack=stack, onset_sec=onset,
+                                expect=expect, aligned=aligned)
         return report(env, fmt)
 
     allow_mono = allow_mono or _env_allow_mono()
@@ -1654,8 +1663,8 @@ def run_capture(
         if not call_id:
             raise ValueError(
                 "vapi capture needs --call-id (of an ended, recorded call), plus "
-                "--api-key or VAPI_API_KEY. Try `hotato setup --stack vapi`, or "
-                "`hotato capture --stack vapi --demo`, or score an existing "
+                "--api-key or VAPI_API_KEY. Try `hotato connect --setup vapi`, or "
+                "`hotato scan --from vapi --demo`, or score an existing "
                 "2-channel WAV with --stereo."
             )
         key = api_key or os.environ.get("VAPI_API_KEY")
@@ -1676,8 +1685,8 @@ def run_capture(
         if not call_id:
             raise ValueError(
                 "retell capture needs --call-id (of an ended, recorded call), plus "
-                "--api-key or RETELL_API_KEY. Try `hotato setup --stack retell`, or "
-                "`hotato capture --stack retell --demo`, or score an existing "
+                "--api-key or RETELL_API_KEY. Try `hotato connect --setup retell`, or "
+                "`hotato scan --from retell --demo`, or score an existing "
                 "2-channel WAV with --stereo."
             )
         key = api_key or os.environ.get("RETELL_API_KEY")
@@ -1701,8 +1710,8 @@ def run_capture(
             raise ValueError(
                 "twilio capture needs --recording-sid (RE...) of a DUAL-CHANNEL "
                 "recording, plus --account-sid/--auth-token or TWILIO_ACCOUNT_SID/"
-                "TWILIO_AUTH_TOKEN. Try `hotato setup --stack twilio`, or "
-                "`hotato capture --stack twilio --demo`."
+                "TWILIO_AUTH_TOKEN. Try `hotato connect --setup twilio`, or "
+                "`hotato scan --from twilio --demo`."
             )
         sid = account_sid or os.environ.get("TWILIO_ACCOUNT_SID")
         tok = auth_token or os.environ.get("TWILIO_AUTH_TOKEN")
@@ -1727,7 +1736,7 @@ def run_capture(
         if not ident:
             raise ValueError(
                 f"{stack} capture needs --call-id (the recording id from "
-                f"`hotato pull --stack {stack}` or your {stack} dashboard), plus "
+                f"`hotato scan --from {stack}` or your {stack} dashboard), plus "
                 f"--api-key or {CONNECT_SPECS[stack]['env']['api_key']}. {stack} "
                 "recordings are mono/mixed, so scoring is degraded and needs "
                 "--allow-mono."
@@ -1756,7 +1765,7 @@ def run_capture(
         ident = call_id or recording_sid
         if not ident:
             raise ValueError(
-                f"{stack} capture needs --call-id (an id from `hotato pull --stack "
+                f"{stack} capture needs --call-id (an id from `hotato scan --from "
                 f"{stack}` or your {stack} console) and credentials "
                 f"({', '.join(CONNECT_SPECS[stack]['env'][f] for f in CONNECT_SPECS[stack]['fields'])}"
                 f") or `hotato connect {stack}`.")
@@ -1779,16 +1788,16 @@ def run_capture(
     # livekit / pipecat: no direct fetch -- point at setup + the file path.
     hint = {
         "livekit": (
-            "LiveKit capture runs in YOUR agent: `hotato setup --stack livekit` "
+            "LiveKit capture runs in YOUR agent: `hotato connect --setup livekit` "
             "prints the two lines (HotatoReporter) that record each session. "
             "To score a recording you already have:\n"
-            "  hotato capture --stack livekit --stereo session.wav"
+            "  hotato check session.wav"
         ),
         "pipecat": (
-            "Pipecat capture runs INSIDE your pipeline: `hotato setup --stack "
+            "Pipecat capture runs INSIDE your pipeline: `hotato connect --setup "
             "pipecat` prints the one observer (HotatoObserver) that records "
             "each call. To score a recording you already have:\n"
-            "  hotato capture --stack pipecat --stereo captured.wav"
+            "  hotato check captured.wav"
         ),
     }[stack]
     raise ValueError(hint)
@@ -2304,7 +2313,7 @@ def list_calls(stack, creds, *, since=None, limit=50):
         if stack in ("livekit", "pipecat"):
             raise ValueError(
                 f"{stack} is capture-in-your-infra: there is no vendor recording "
-                "list to pull. Record with `hotato setup --stack "
+                "list to pull. Record with `hotato connect --setup "
                 f"{stack}` and score the file your deployment writes."
             )
         raise ValueError(
@@ -2653,7 +2662,7 @@ def pull(stack, creds, *, out_dir, ids=None, since=None, limit=50,
         if stack in ("livekit", "pipecat"):
             raise ValueError(
                 f"{stack} is capture-in-your-infra (no vendor recording list to "
-                f"pull). Run `hotato setup --stack {stack}` and score the file "
+                f"pull). Run `hotato connect --setup {stack}` and score the file "
                 "your deployment writes."
             )
         raise ValueError(
@@ -2789,7 +2798,7 @@ def run_connect(stack, *, api_key=None, account_sid=None, auth_token=None,
         raise ValueError(
             f"{stack!r} is not a connectable stack. Connectable (vendor-hosted "
             f"recordings): {', '.join(CONNECT_STACKS)}. LiveKit/Pipecat are "
-            "capture-in-your-infra (use `hotato setup`)."
+            "capture-in-your-infra (use `hotato connect --setup STACK`)."
         )
     overrides = _overrides_from(api_key, account_sid, auth_token, model_id,
                                 agent_id, base_url)
@@ -2831,8 +2840,7 @@ def run_connect(stack, *, api_key=None, account_sid=None, auth_token=None,
         print("  auth check: OK (listed one recent call).")
     elif note:
         print(f"  auth check: {note}")
-    print(f"  next: hotato pull --stack {stack}   (or omit --stack if this is "
-          "your only connection)")
+    print(f"  next: hotato scan --from {stack}")
     return 0
 
 
@@ -2896,7 +2904,7 @@ def _score_pulled(res: dict, *, stack: str) -> dict:
             "set, and this pull produced none (nothing pulled, or mono-only "
             "recordings). Pull a dual-channel stack (vapi, twilio, or retell "
             "with --call-id) and re-run, or score one file directly: "
-            "hotato run --stereo <file>."
+            "hotato check call.wav."
         )
     if not any_scorable:
         # Every recording that scored was wholly not scorable (and any
@@ -2942,7 +2950,7 @@ def run_pull(stack=None, *, ids=None, since=None, limit=50, out=None,
     if fmt == "json":
         print(_errors.safe_json_dumps(res, indent=2))
     else:
-        print(f"hotato pull: {stack} -> {res['out_dir']}")
+        print(f"hotato scan: {stack} -> {res['out_dir']}")
         print(f"  listed {res['listed']}, pulled {len(res['pulled'])}, "
               f"skipped {len(res['skipped'])}")
         for s in res["skipped"]:
@@ -2966,7 +2974,7 @@ def run_pull(stack=None, *, ids=None, since=None, limit=50, out=None,
             print("  no recording in the pulled set produced a scorable "
                   "event; exit 2 (never a pass)")
         if res["pulled"]:
-            print(f"  next: hotato analyze {res['out_dir']}  "
+            print(f"  next: hotato check {res['out_dir']}  "
                   f"(or use `hotato scan --from {stack}` to pull + analyze in one)")
     if res["listed"] and not res["pulled"]:
         # Every listed call failed to fetch: an outage, not a completed pull.
@@ -3098,6 +3106,8 @@ def run_sweep(stack=None, *, ids=None, since=None, limit=50, dir=None, out=None,
         capped = dict(aggregate)
         if top > 0:
             capped["candidates"] = aggregate["candidates"][:top]
+        from .scan import visible_note
+        capped["note"] = visible_note(capped["note"], capped["candidates"])
         capped["shown"] = len(capped["candidates"])
         capped["pull"] = {
             "stack": stack, "listed": res["listed"],
@@ -3111,18 +3121,12 @@ def run_sweep(stack=None, *, ids=None, since=None, limit=50, dir=None, out=None,
         return 0
 
     out_file = out or f"hotato-sweep-{stack}.html"
-    # The promote buttons name this sweep's DEFAULT json result file (the one
-    # `hotato sweep ... --format json > hotato-sweep-STACK.json` writes), never
-    # the --out path, so the dashboard bytes stay identical whatever the page
-    # was saved as.
+    json_file = _analyze.write_report_json(
+        aggregate, out_file, name=f"hotato-sweep-{stack}.json", top=top)
     html_str = _analyze.build_dashboard_html(
         aggregate, per_file, top=top, audio_top=audio_top,
-        report_json=f"hotato-sweep-{stack}.json",
+        report_json=os.path.basename(json_file),
     )
-    # Atomic write, like every other --out writer: a kill / disk-full mid-write
-    # must not destroy a previously-good report at this path (sweep can run long
-    # -- it downloads real recordings first -- so it is exactly the command most
-    # likely to be interrupted).
     _atomic_write_text(out_file, html_str)
     size = os.path.getsize(out_file)
     print(
@@ -3132,6 +3136,8 @@ def run_sweep(stack=None, *, ids=None, since=None, limit=50, dir=None, out=None,
         f"{aggregate['total_candidates']} candidate moments, {size / 1048576.0:.1f} MB]",
         file=sys.stderr,
     )
+    print(f"hotato scan: ranked moments (the page's pin commands read it): "
+          f"{json_file}", file=sys.stderr)
     if notify_urls:
         payload = _notify.sweep_payload(stack=stack, aggregate=aggregate,
                                         out_file=out_file, pull_dir=pull_dir)

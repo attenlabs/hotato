@@ -1663,7 +1663,7 @@ def validate_assertions_doc(doc: Any) -> Tuple[int, List[Dict[str, Any]]]:
     if version != SUPPORTED_DOC_VERSION:
         raise ValueError(
             f"unsupported assertions schema version {version!r}; hotato "
-            f"assert supports version {SUPPORTED_DOC_VERSION}"
+            f"judge assert supports version {SUPPORTED_DOC_VERSION}"
         )
 
     # Optional top-level gating policy. Validated HERE, before any assertion
@@ -3545,7 +3545,7 @@ def _eval_custom(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
 def _eval_rubric_stub(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     """The model-judged ``human_rubric``/``judge_rubric`` kinds do NOT run in the
     deterministic ``assert.v1`` lane -- they run in the SEPARATE rubric lane
-    (``hotato.rubric`` / ``hotato rubric run`` / a conversation-test's
+    (``hotato.rubric`` / ``hotato judge run`` / a conversation-test's
     ``assertions.rubric``), which is where the real local-model judge lives and
     emits ``deterministic:false`` ``rubric.v1`` results with full provenance.
 
@@ -3560,7 +3560,7 @@ def _eval_rubric_stub(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     result = _base_result(a)
     result["status"] = "INCONCLUSIVE"
     result["reason"] = (
-        "rubric kinds run in the model-judged rubric lane (hotato rubric run / "
+        "rubric kinds run in the model-judged rubric lane (hotato judge run / "
         "a conversation-test's assertions.rubric), not the deterministic "
         "assert.v1 lane"
     )
@@ -4073,7 +4073,7 @@ def render_run_text(env: Dict[str, Any]) -> str:
     for r in env["results"]:
         by_kind.setdefault(r["kind"], []).append(r)
 
-    lines = [f"hotato assert ({env['schema']}) -- exit_code={env['exit_code']}"]
+    lines = [f"hotato judge assert ({env['schema']}) -- exit_code={env['exit_code']}"]
     # Surface a non-default gating policy so a reader can see WHY an
     # inconclusive-only run exited non-zero; the default "report" run's text
     # output stays byte-identical to before this field existed.

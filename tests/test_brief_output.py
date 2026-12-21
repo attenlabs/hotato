@@ -25,9 +25,9 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
     assert rc == 0
     assert err == ""  # the bundled-file notice stays out of the brief view
     lines = out.replace("\\", "/").splitlines()  # paths print natively; compare in POSIX form
-    assert lines[0].startswith("[CRITICAL] BARGE-IN  t=2.00s  overlap=2.48s")
-    assert lines[1] == "  change vapi: lower stopSpeakingPlan.voiceSeconds to 0.1 s"
-    assert lines[2].startswith("report: hotato-output/autopsy-apx-")
+    assert lines[0].startswith("[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s")
+    assert lines[1] == "  first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s"
+    assert lines[2].startswith("report: hotato-output/local/listen-apx-")
     apx = re.fullmatch(r"pin: (apx-[0-9a-f]{12})", lines[3]).group(1)
     assert len(lines) == 4
 
@@ -38,7 +38,7 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
 
     rc, out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief"])
     assert rc == 1
-    assert out.startswith("FAIL  0 of 1 contracts pass  (frozen clip re-scored; agent not run)")
+    assert out.startswith("FAIL  0 of 1 within limits  (stored clip re-scored; agent not run)")
 
     rc, out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief",
                                "--replay-agent", "demo"])
@@ -83,3 +83,12 @@ def test_hero_tape_records_the_brief_loop():
     ]
     for cmd in typed:  # bare commands: no pipes, filters or continuation lines
         assert not re.search(r"[|\\>]", cmd), cmd
+
+
+def test_readme_shows_brief_output_and_guide_shows_full_output():
+    for name in ('README.md', 'README.pypi.md', 'llms-full.txt'):
+        assert ('[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s\n'
+                '  first setting to check (vapi):') in (ROOT / name).read_text(encoding="utf-8")
+    guide = (ROOT / 'docs/GETTING-STARTED.md').read_text()
+    assert 'first setting to check (vapi)' in guide and 'threshold is too high' not in guide
+    assert 'proof: .hotato/proofs/proof/proof.json' in guide

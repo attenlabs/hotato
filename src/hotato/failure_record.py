@@ -911,7 +911,7 @@ def _project_suite_test_lanes(
                 f"the outcome dimension of test {test_id!r} failed but the "
                 "suite envelope does not identify a tool-call or state "
                 "assertion kind behind it; render the record from the "
-                "test-run result (hotato test run FILE --format json) so the "
+                "test-run result (saved with --format json) so the "
                 "outcome claim can cite its tool/state evidence"
             )
         for status, count in (("FAIL", fails), ("INCONCLUSIVE", inconclusive)):

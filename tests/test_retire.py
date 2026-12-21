@@ -245,7 +245,7 @@ PROBES = {
     "capture": (None, "scan --from vapi --demo", "runs"),
     "pull": (None, "scan --from vapi --api-key k --limit 1", "runs"),
     "sweep": ("sweep --stack vapi --api-key k --limit 1", "scan --from vapi --api-key k --limit 1", "runs"),
-    "fixture": (None, "pin --stereo {W} --onset 3 --expect yield --id f1 --out fx", "runs"),
+    "fixture": (None, "pin --stereo {W} --onset 2.79 --expect yield --id f1 --out fx", "runs"),
     "regression": (None, "pin --promote {CAND}#2 --expect yield --id f2 --out fx2", "runs"),
     "contract inspect": ("contract inspect {CT1}", "pin --inspect {CT1}", "same"),
     "contract pack": ("contract pack {CT1} --out p.zip", "pin --pack {CT1} --out p.zip", "same"),
@@ -514,3 +514,65 @@ def test_prove_takes_the_per_take_onsets_of_a_wav_pair():
                               "2.0", "--after-onset", "2.4", "--expect", "yield"]) == \
         ["compare", "--before", "a.wav", "--after", "b.wav", "--before-onset", "2.0",
          "--after-onset", "2.4", "--expect", "yield"]
+
+
+def test_no_removed_suggestions_in_public_cli():
+    import ast
+    from pathlib import Path
+
+    from hotato import commands, initcmd
+
+    from .test_output_names_live_commands import _CMD, _retired_mentions
+
+    failures = set()
+
+    def inspect_text(where, text):
+        for mention in _retired_mentions(text):
+            failures.add((where, mention))
+        for match in _CMD.finditer(text):
+            words = [word for word in match.groups() if word]
+            if retire.lookup(words, text[match.end():].partition('\n')[0].split()):
+                failures.add((where, match.group()))
+
+    def walk(parser):
+        inspect_text(parser.prog, parser.format_help())
+        for a in parser._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                for sub in a.choices.values():
+                    if not retire.removed_row(sub.prog.split()[1:]):
+                        walk(sub)
+
+    walk(_parser())
+    inspect_text('contracts README', initcmd._starter_contracts_readme())
+    inspect_text('reports README', initcmd._starter_reports_readme())
+    # Walk literal text and f-string fragments, including errors and branches
+    # that need optional inputs. Parser construction includes internal-only
+    # commands; the actual public help is checked above instead.
+    for path in [*Path(cli.__file__).parent.glob('*.py'),
+                 *Path(commands.__file__).parent.glob('*.py')]:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.Module, ast.FunctionDef, ast.ClassDef)) and ast.get_docstring(fn) is not None:
+                fn.body = fn.body[1:]
+        # In cli itself inspect constants and returned strings too. In the
+        # other modules walk text renderers, errors and output calls, not
+        # e.g. schema provenance ids or legacy HTML document titles.
+        outputs = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and 'render' in node.name and 'text' in node.name:
+                outputs.append(node)
+            if isinstance(node, ast.Raise):
+                outputs.append(node)
+            if isinstance(node, ast.Call):
+                target = node.func
+                if isinstance(target, ast.Name) and target.id in {'print', 'out', 'ValueError', 'SystemExit', 'RuntimeError'}:
+                    outputs.append(node)
+                if isinstance(target, ast.Attribute) and target.attr in {'write', 'error', 'warning'}:
+                    outputs.append(node)
+        if path.name == 'cli.py':
+            outputs.extend(n for n in tree.body if not (isinstance(n, ast.FunctionDef) and n.name == 'build_parser'))
+        for output in outputs:
+            for n in ast.walk(output):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and 'hotato ' in n.value:
+                    inspect_text(f'{path.name}:{n.lineno}', n.value)
+    assert not failures, sorted(failures)

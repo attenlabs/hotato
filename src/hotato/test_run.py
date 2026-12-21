@@ -462,7 +462,7 @@ def render_summary_text(result: Dict[str, Any]) -> str:
     reliability run count, and the deterministic vs judge tallies printed
     separately -- the same structural honesty the JSON output carries."""
     lines = [
-        f"hotato test run: {result['test_id']} (agent {result['agent']}) "
+        f"Conversation test: {result['test_id']} (agent {result['agent']}) "
         f"-- exit_code={result['exit_code']}"
     ]
     lines.append(f"inconclusive_policy: {result['inconclusive_policy']}")

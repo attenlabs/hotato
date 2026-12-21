@@ -720,7 +720,7 @@ def render_ingest_text(result: dict) -> str:
     for w in vt["source"].get("warnings") or []:
         lines.append(f"  warning: {w}")
     lines.append("next:")
-    lines.append(f"  hotato trace attach BUNDLE.hotato --trace {result['path']}")
+    lines.append(f"  hotato check CALL.wav --trace {result['path']}")
     return "\n".join(lines)
 
 
@@ -1033,7 +1033,7 @@ def export_trace(bundle_dir: str, *, out_path: str, fmt: str = "otel",
     if not os.path.isfile(trace_path) or os.path.getsize(trace_path) == 0:
         raise ValueError(
             f"{bundle_dir!r} has no attached trace ({TRACE_REL_PATH!r} is "
-            "missing or empty); run `hotato trace attach` first, or pass a "
+            "missing or empty); pass a "
             "voice_trace.jsonl file"
         )
     if os.path.exists(out_path) and not force:

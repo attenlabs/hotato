@@ -34,7 +34,7 @@ worked example.
 From the source root, with Python 3 and no network or optional packages.
 Use a fresh output directory each time. These modes generate their own
 **synthetic** probes, independent of the frozen default battery. These are
-actual outputs here (Hotato 2.8.0, Python 3.12.3, Linux x86_64).
+actual outputs here (Hotato 2.9.1, Python 3.12.3, Linux x86_64).
 
 ```console
 $ PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-clean

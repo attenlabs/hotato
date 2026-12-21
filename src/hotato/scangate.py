@@ -43,6 +43,16 @@ _KIND_ORDER = ("barge-in", "talk-over", "dead-air", "latency-spike",
                "echo-suspected")
 
 
+MATCH_PREFIX = "name-sha256:"
+
+
+def match_key(relative_name: str) -> str:
+    """How a shared scan envelope names a call for ``--against``: a hash of
+    its path inside the folder, so the file name itself never ships."""
+    import hashlib
+    return MATCH_PREFIX + hashlib.sha256(relative_name.encode("utf-8")).hexdigest()[:32]
+
+
 def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
     """Resolve ``--against`` into ``(calls_by_source, meta)``.
 
@@ -85,7 +95,8 @@ def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
     stored = doc.get("policy_sha")
     meta = {"source": "envelope", "directory": doc.get("directory"),
             "id": doc.get("id"), "policy_sha": stored}
-    return {c["source"]: c for c in calls if c.get("source")}, meta
+    return {(c.get("match_key") or c["source"]): c for c in calls
+            if c.get("match_key") or c.get("source")}, meta
 
 
 def _side(stats: Optional[dict], sev: str) -> dict:
@@ -118,6 +129,10 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
         raise ValueError(
             f"--tolerance must be >= 0 seconds; got {tolerance_sec}.")
     cur = {c["source"]: c for c in current_calls}
+    if any(isinstance(k, str) and k.startswith(MATCH_PREFIX) for k in previous):
+        # A shared envelope keys calls by a name hash: read it back as names.
+        names = {match_key(n): n for n in cur}
+        previous = {names.get(k, k): v for k, v in previous.items()}
     matched = sorted(set(cur) & set(previous))
     if not matched:
         raise ValueError(
@@ -222,6 +237,8 @@ def render_text(gate: dict) -> str:
                          ("only in the earlier run",
                           gate["unmatched"]["only_in_previous"])):
         if names:
-            lines.append(f"  unmatched, {label}: {', '.join(names)}")
+            shown = [("a call whose name is hashed (" + n[len(MATCH_PREFIX):][:12] + ")")
+                     if n.startswith(MATCH_PREFIX) else n for n in names]
+            lines.append(f"  unmatched, {label}: {', '.join(shown)}")
     lines.append(f"  gate: {gate['result'].upper()}")
     return "\n".join(lines)

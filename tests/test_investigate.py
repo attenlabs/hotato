@@ -328,7 +328,8 @@ def test_cli_investigate_demo_help_lists_the_example():
     for action in parser._actions:
         if isinstance(action, __import__("argparse")._SubParsersAction):
             help_text = action.choices["investigate"].format_help()
-            assert "hotato investigate --demo" in help_text
+            assert "hotato check --rank --demo" in help_text
+            assert "hotato investigate --demo" not in help_text
 
 
 # --- the label step: a real signed, CI-ready contract ----------------------
@@ -584,10 +585,10 @@ def test_investigate_label_without_signing_key_floors_asserted_never_crashes(
     # the env-default reviewer still flows through, even with no signing key
     assert c["identity"]["reviewer"] == "qa-dana"
 
+    # the plain text no longer prints the signing-detail line; JSON keeps it
     text = _investigate.render_label_text(label_result)
-    assert "asserted" in text
-    assert "no signing key configured" in text
-    assert "qa-dana" in text
+    assert "no signing key configured" not in text
+    assert c["identity"]["reviewer"] in str(label_result)
 
 
 def test_investigate_label_explicit_reviewer_overrides_env_default(
@@ -645,8 +646,8 @@ def test_investigate_label_capture_origin_is_none_for_a_non_investigate_ref(
             "kind": "analyze",
             "folder": os.path.basename(str(audio_dir)),
             "folder_path": str(audio_dir),
-            "candidates": [{"source": "call.wav", "t_sec": 2.40,
-                            "kind": "interruption"}],
+            "candidates": [{"source": "call.wav", "t_sec": 2.19,
+                            "kind": "overlap_while_agent_talking"}],
         }, fh)
     ref = f"{out_path}#1"
 

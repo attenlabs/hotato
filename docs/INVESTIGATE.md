@@ -3,11 +3,19 @@
 Point it at one recording -- a local dual-channel WAV, or a live pull by
 call id -- and it authenticates the source, runs the input-health gate,
 scans for candidate turn-taking moments, and prints the exact command to
-turn each one into a CI-ready contract (signed only with a signing key).
+turn each barge-in or talk-over into a CI-ready contract (signed only with a signing key).
+Dead air prints `not pinnable: dead air (silence timing)` and a slow reply
+prints `not pinnable: latency spike (silence timing)`
+instead: a yield/hold test measures what the agent does when the caller cuts
+in, so it cannot stand in for a silence.
 
 ```bash
 hotato pin --promote .hotato/investigate-state.json#1 --expect yield
 ```
+
+Use the number of a barge-in or talk-over row; the output prints the command
+only for those. Pinning any other row is refused with the rows that can be
+pinned (the rule is in `hotato.incident_actions`).
 
 The one decision that stays with you: which candidate is a bug, and whether
 the agent should have *yielded* (stopped) or *held* (kept talking through a
@@ -34,7 +42,7 @@ Flags: `--min-gap` (min. gap in seconds to surface, default `2.0`), `--top`
 
 ### What it reports
 
-The text report highlights one candidate and prints its `pin` command,
+The text report highlights one candidate and prints its `pin` command if eligible,
 capture origin, input health and verdict status. Use the rank in that
 command: the highlighted moment need not be `#1`. `--all` shows the
 other candidates up to `--top`. JSON output also respects `--top`;
@@ -70,7 +78,7 @@ verdict path is refused.
 ## State and candidate refs
 
 State persists to `.hotato/investigate-state.json` (run-numbered, atomically
-written) in the same shape `hotato analyze` uses, so it's a
+written) with a ranked `candidates` list. Unlike a folder health summary, it is a
 valid `FILE#N` candidate ref for `hotato pin --promote`. `#1` is the top-ranked candidate.
 
 ## Label a candidate into a contract
@@ -90,8 +98,9 @@ hotato pin --promote .hotato/investigate-state.json#1 \
 Writes `contracts/<id>.hotato/`. The id defaults to a slug from the source,
 onset, and label; `--id` names it, `--force` overwrites. `--pre`/`--post`
 (defaults `2.0`/`6.0`) set the clip window before/after the onset;
-`--no-clip` keeps the full recording. If the verdict path was refused, add
-`--confirm-channels` to carry it through `contract verify`. Source
+`--no-clip` keeps the full recording. If the mapping was refused, verify it and rerun `check --rank` with
+`--confirm-channels` before pinning. The state carries the confirmed mapping.
+Confirmation does not clear crosstalk. Source
 basenames are redacted by default; `--include-identifiers` keeps them.
 
 A contract, not a bare fixture, is the point: it carries the trust block,

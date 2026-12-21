@@ -280,7 +280,7 @@ def render_text(check: dict) -> str:
     """A human-readable per-dimension drift table, one line per checked
     dimension, mirroring `release compare`'s plain rollup style."""
     lines = [
-        f"hotato baseline check: baseline {check['baseline_path']} -> "
+        f"hotato prove --tolerances: baseline {check['baseline_path']} -> "
         f"candidate {check['candidate_path']}",
     ]
     for dim, d in check["dimensions"].items():

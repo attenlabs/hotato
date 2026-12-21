@@ -10,7 +10,7 @@ pin route delegates to the fleet machinery.
 Ref forms:
 
   apx-<12hex>#<rank>   one specific incident (the rank the autopsy printed)
-  apx-<12hex>          the call's top critical incident
+  apx-<12hex>          the call's top critical barge-in or talk-over
 
 Resolution is offline, from the autopsy envelope ``hotato check`` /
 ``hotato scan`` persisted (``autopsy-<id>.json`` under ``./hotato-output/``,
@@ -49,6 +49,7 @@ import shlex
 from typing import Optional
 
 from . import autopsy as _autopsy
+from . import incident_actions as _rule
 from . import trust as _trust
 from ._engine.score import ScoreConfig as _ScoreConfig
 from .errors import open_regular as _open_regular
@@ -56,7 +57,6 @@ from .errors import open_regular as _open_regular
 __all__ = [
     "DEFAULT_FROM_DIR",
     "DEFAULT_OUT_DIR",
-    "EXPECT_BY_SCAN_KIND",
     "parse_pin_ref",
     "run_pin",
     "render_text",
@@ -77,50 +77,17 @@ DEFAULT_MAX_TALK_OVER_SEC = DEFAULT_MAX_TIME_TO_YIELD_SEC
 # (hotato.demo_agent) so the first command it prints actually runs.
 REPLAY_AGENT_PLACEHOLDER = "cmd:<command speaking hotato.replay.v1>"
 
-# scan candidate kind -> the default expect decision. The two overlap kinds
-# are the floor-holding events the yield/hold contract vocabulary expresses;
-# the caller held the floor, so the default label is yield -- the same
-# default the console pin form leads with -- and --expect hold stays the
-# human's override for a moment where the agent was right to keep talking.
-EXPECT_BY_SCAN_KIND = {
-    "overlap_while_agent_talking": "yield",
-    "agent_start_during_caller": "yield",
-}
-
 _REF_RE = re.compile(r"^(apx-[0-9a-f]{12})(?:#([0-9]+))?$")
-
-# Refusal reasons for the incident kinds that carry no yield/hold decision.
-_UNPINNABLE_REASON = {
-    "dead-air": (
-        "a DEAD AIR incident is a silence-timing measurement with no caller "
-        "onset where the agent held or ceded the floor, so it carries no "
-        "yield/hold decision for a contract to pin. The pinnable incidents "
-        "are BARGE-IN and TALK-OVER."
-    ),
-    "latency-spike": (
-        "a LATENCY SPIKE incident is a silence-timing measurement with no "
-        "caller onset where the agent held or ceded the floor, so it "
-        "carries no yield/hold decision for a contract to pin. The "
-        "pinnable incidents are BARGE-IN and TALK-OVER."
-    ),
-    "echo-suspected": (
-        "an ECHO SUSPECTED incident is a caveat (the caller channel may be "
-        "carrying the agent's own leaked audio), not a turn-taking event, "
-        "so it carries no yield/hold decision for a contract to pin. The "
-        "pinnable incidents are BARGE-IN and TALK-OVER."
-    ),
-}
-
 
 def parse_pin_ref(ref: str):
     """Split an autopsy ref into ``(autopsy_id, rank_or_None)``. ``rank`` is
     1-based (the rank the autopsy output printed); ``None`` selects the
-    call's top critical incident. A malformed ref raises ValueError."""
+    call's top critical barge-in or talk-over. A malformed ref raises ValueError."""
     m = _REF_RE.match((ref or "").strip())
     if not m:
         raise ValueError(
             f"{ref!r} is not an autopsy ref; use apx-<12hex>#<rank> for one "
-            "incident or apx-<12hex> for the call's top critical incident "
+            "incident or apx-<12hex> for the call's top critical barge-in or talk-over "
             "(the ids hotato check prints on its pin: line)"
         )
     rank = int(m.group(2)) if m.group(2) else None
@@ -159,6 +126,23 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     return doc
 
 
+def _incident_of(doc: dict, inc: dict) -> "_rule.Incident":
+    """The shared rule's view of one stored incident."""
+    mapping = doc.get("channel_mapping") or {}
+    return _rule.normalize(
+        inc,
+        caller_channel=mapping.get("caller_channel"),
+        agent_channel=mapping.get("agent_channel"),
+        source_digest=str(doc.get("id") or ""),
+        two_channel=bool(doc.get("mode") == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind")),
+    )
+
+
+def _eligible_refs(doc: dict, apx: str) -> list:
+    return [f"{apx}#{int(i['rank'])}" for i in doc["incidents"]
+            if _rule.eligible_actions(_incident_of(doc, i))]
+
+
 def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
     incidents = doc["incidents"]
     if not incidents:
@@ -166,20 +150,29 @@ def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
             f"{apx} recorded 0 incidents; there is nothing to pin"
         )
     if rank is None:
-        for inc in incidents:
+        pinnable = [i for i in incidents
+                    if _rule.eligible_actions(_incident_of(doc, i))]
+        for inc in pinnable:
             if inc.get("severity") == "CRITICAL":
                 return inc
-        raise ValueError(
-            f"{apx} has no critical incidents; name one explicitly: "
-            f"{apx}#1..#{len(incidents)}"
-        )
+        crit = [i for i in incidents if i.get("severity") == "CRITICAL"]
+        refs = _eligible_refs(doc, apx)
+        if refs:
+            raise ValueError(
+                f"{apx} has no critical barge-in or talk-over to pin; the "
+                f"rows that can be pinned are: {', '.join(refs)}")
+        # No eligible row: give the same refusal as an explicit selection.
+        _rule.check_action(_incident_of(doc, (crit or incidents)[0]))
     if rank > len(incidents):
         raise ValueError(
             f"incident rank {rank} is out of range: {apx} recorded "
             f"{len(incidents)} incident{'s' if len(incidents) != 1 else ''}, "
             f"numbered 1..{len(incidents)} in rank order"
         )
-    return incidents[rank - 1]
+    matches = [i for i in incidents if i.get("rank") == rank]
+    if len(matches) != 1:
+        raise ValueError(f"missing or duplicate incident rank {rank}; re-run hotato check")
+    return matches[0]
 
 
 def run_pin(
@@ -207,19 +200,16 @@ def run_pin(
     inc = _resolve_incident(doc, apx, rank)
     rank = int(inc["rank"])
 
-    if doc.get("mode") != "stereo" or not inc.get("scan_kind"):
-        raise ValueError(
-            f"{apx}#{rank} was measured best-effort on a mono (one-channel) "
-            "recording; a contract requires the two-channel deterministic "
-            "path (caller and agent on separate channels). Export a "
-            "two-channel recording, re-run hotato check, and pin from "
-            "that output."
-        )
+    sel = _incident_of(doc, inc)
+    # the one rule: a barge-in or talk-over only (a refusal names the rows
+    # that can be pinned)
+    chosen = _rule.check_action(sel, "pin", expect,
+                                _eligible_refs(doc, apx))
 
-    source_path = doc.get("source_path")
+    source_path = _autopsy.local_source(doc, os.path.join(from_dir, f"autopsy-{apx}.json"))
     if not source_path:
         raise ValueError(
-            f"the envelope for {apx} carries no source path; re-run "
+            f"no readable local source sidecar for {apx}; re-run "
             "hotato check on the recording to rewrite it, then pin again"
         )
     if not os.path.isfile(source_path):
@@ -255,12 +245,6 @@ def run_pin(
         raise ValueError(_trust.not_scorable_message(source_path, trust_rep))
 
     scan_kind = inc["scan_kind"]
-    default_expect = EXPECT_BY_SCAN_KIND.get(scan_kind)
-    if default_expect is None:
-        raise ValueError(f"{apx}#{rank}: " + _UNPINNABLE_REASON[inc["kind_key"]])
-    chosen = (str(expect).strip().lower() if expect else default_expect)
-    if chosen not in ("yield", "hold"):
-        raise ValueError(f"--expect must be 'yield' or 'hold', got {expect!r}")
 
     if chosen == "yield":
         if max_time_to_yield_sec is None:
@@ -326,12 +310,16 @@ def _measure_note(result: dict) -> list:
     talk = meas.get("talk_over_sec")
     if check is None or talk is None or not meas.get("scorable", True):
         return []
-    if round(float(check), 2) == round(float(talk), 2):
+    # One number per moment: within 0.1 s the two measures are the same
+    # moment read to a different window edge, and only the contract's
+    # talk_over (the number prove re-checks) is shown. A larger gap is
+    # explained once.
+    if abs(float(check) - float(talk)) < 0.1:
         return []
-    return [f"  vs check: check printed overlap={float(check):.2f}s (inside the "
-            f"caller's burst); the contract's talk_over={float(talk):.2f}s runs "
-            "from the caller's onset to the agent's yield or the window end, "
-            "and is the number prove re-checks"]
+    return [f"  note:     check's overlap={float(check):.2f}s counts only the "
+            "overlap inside the caller's burst; talk_over (above) runs from "
+            "the caller's onset to the agent's yield or the window end, and "
+            "is the number prove re-checks"]
 
 
 def _with_measure_note(text: str, result: dict) -> str:
@@ -346,12 +334,27 @@ def _with_measure_note(text: str, result: dict) -> str:
     return "\n".join(lines[:at] + note + lines[at:])
 
 
+def _plain_kind(kind: str, measurement: dict) -> str:
+    if kind == "BARGE-IN" and measurement.get("did_yield"):
+        return "Stopped after the caller cut in (barge-in)"
+    return {"BARGE-IN": "Did not stop when interrupted (barge-in)",
+            "TALK-OVER": "Started before the caller finished (talk-over)"
+            }.get(kind, kind)
+
+
+def _strip_next(text: str) -> str:
+    """Drop the create text's trailing ``next:`` block; ``pin`` closes with its
+    own next step (replay)."""
+    head, sep, _ = text.rpartition("\nnext:")
+    return head if sep else text
+
+
 def render_text(result: dict) -> str:
     from . import contract as _contract
 
     pin = result["pin"]
     lines = [
-        f"hotato pin: {pin['ref']} -> {pin['incident_kind']} at "
+        f"hotato pin: {pin['ref']} -> {_plain_kind(pin['incident_kind'], result['contract']['measurement'])} at "
         f"t={pin['t_sec']:.2f}s in {pin['source']}",
         f"  expect: {pin['expect']} "
         + ("(your --expect)" if pin["expect_source"] == "--expect"
@@ -361,14 +364,18 @@ def render_text(result: dict) -> str:
            f"talk-over at most {pin['max_talk_over_sec']:g} s "
            "(--max-time-to-yield / --max-talk-over to change)"]
           if pin.get("max_time_to_yield_sec") is not None else []),
-        _with_measure_note(_contract.render_create_text(result), result),
+        _with_measure_note(_strip_next(_contract.render_create_text(result)),
+                           result),
         "",
-        "without --replay-agent, prove only re-scores the frozen clip.",
-        "see the loop go green with the bundled stand-in agent (it yields, so",
-        "the contract passes; hotato.demo_agent --buggy keeps it red):",
+        "To test your agent, replay: hotato prove --contracts "
+        f"{shlex.quote(os.path.dirname(result['dir'].rstrip('/')) or '.')} "
+        "--replay-agent 'cmd:<your agent>'",
+        "(plain `hotato prove --contracts ...` only re-scores this stored "
+        "clip; it does not run your agent)",
+        "try it with the bundled stand-in agent (it yields):",
         f"  {result['prove_replay']}",
-        "to test your own agent, replace the cmd: part with the command that",
-        "runs it, a program speaking hotato.replay.v1 (docs/REPLAY.md).",
+        "for your own agent, replace the cmd: part with the command that "
+        "runs it (docs/REPLAY.md).",
     ]
     return "\n".join(lines)
 
@@ -381,5 +388,5 @@ def render_brief(result: dict) -> str:
     if not m["scorable"]:
         state = "not scorable"
     else:
-        state = "passes now" if m["passed"] else "fails now"
+        state = "clip within limits" if m["passed"] else "fails now"
     return f"pinned: {result['dir']}  (expect {expect}, {state})"

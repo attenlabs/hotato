@@ -13,8 +13,8 @@ Three outputs, all offline and self-contained:
      timeline SVG renderer: one card per top moment with the call file, the
      timestamp, the candidate kind, the measured number, a to-scale
      caller/agent timeline of that exact moment, and three actions: two
-     copy buttons carrying the exact ``hotato fixture promote`` command for
-     a yield or hold label (you pick the label; the page never does), and
+     copy buttons carrying the exact ``hotato pin --promote`` command for
+     a yield or hold label (barge-in and talk-over cards only) (you pick the label; the page never does), and
      Ignore, which hides the card on the page only, client side, no state;
   2. the HEAR-THE-BUG player: for the top-ranked moments the REAL audio around
      the moment is embedded inline (base64 WAV data URI, nothing uploaded) with
@@ -47,13 +47,14 @@ from typing import List, Optional, Tuple
 
 from ._engine.score import ScoreConfig
 from .attribution import footer_html as _attribution_footer
-from .errors import ChannelRangeError
+from .errors import ChannelRangeError, open_regular
 from .errors import wav_read as _wav_read
-from .scan import SCAN_NOTE, activity_tracks, scan_recording
+from .scan import SCAN_NOTE, activity_tracks, scan_recording, visible_note
 
 __all__ = [
     "analyze_folder",
     "build_dashboard_html",
+    "write_report_json",
     "suggest_fixture_id",
     "validate_scan_args",
     "DEFAULT_TOP",
@@ -188,13 +189,55 @@ def suggest_fixture_id(source: str, kind: str, rank: int) -> str:
 
 
 def _promote_command(report_json: str, rank: int, cand: dict,
-                     expect: str) -> str:
-    """The exact ``hotato fixture promote`` command one copy button carries.
-    The ref is ``REPORT_JSON#RANK``: the same 1-based rank the card's #N chip
-    shows, which is the order ``parse_candidate_ref`` resolves."""
-    sid = suggest_fixture_id(cand["source"], cand["kind"], rank)
-    return (f"hotato fixture promote {report_json}#{rank} "
-            f"--expect {expect} --id {sid} --out tests/hotato")
+                     expect: str) -> Optional[str]:
+    """The exact command one copy button carries, or ``None`` when the one
+    rule (:mod:`hotato.incident_actions`) allows no yield/hold test for this
+    moment. The ref is ``REPORT_JSON#RANK``: the same 1-based rank the card's
+    #N chip shows, which is the order ``parse_candidate_ref`` resolves."""
+    from . import incident_actions as _rule
+
+    inc = _rule.normalize(cand)
+    if not _rule.eligible_actions(inc):
+        return None
+    return _rule.command_for(inc, "pin", ref=f"{report_json}#{rank}",
+                             expect=expect)
+
+
+def write_report_json(aggregate: dict, html_path: str, *, name: str,
+                      top: int = 0) -> str:
+    """Write the ranked candidates JSON the page's commands read, next to the
+    page, under the name those commands carry. Same rows, same order as the
+    cards, so ``NAME#N`` is the card's own #N. Returns the path written."""
+    import json
+
+    capped = dict(aggregate)
+    if top > 0:
+        capped["candidates"] = aggregate["candidates"][:top]
+    capped["shown"] = len(capped["candidates"])
+    path = os.path.join(os.path.dirname(os.path.abspath(html_path)), name)
+    # A second page in the same directory must not retarget the first
+    # page's #N. Publish complete JSON without replacing an existing file.
+    import hashlib
+    import tempfile
+
+    capped["note"] = visible_note(capped.get("note", ""), capped["candidates"])
+    data = (json.dumps(capped, indent=2, sort_keys=False) + "\n").encode()
+    stem, ext = os.path.splitext(path)
+    suffix = hashlib.sha256(data).hexdigest()[:16]
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(path)) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        for target in (path, f"{stem}-{suffix}{ext}"):
+            if target == os.path.abspath(html_path):
+                continue
+            try:
+                os.link(tmp.name, target)
+            except FileExistsError:
+                with open_regular(target, "rb") as old:
+                    if old.read(len(data) + 1) != data:
+                        continue
+            return target
+    raise ValueError("Cannot write ranked moments without replacing an existing report")
 
 
 # --- discover WAVs deterministically ---------------------------------------
@@ -251,7 +294,7 @@ def analyze_folder(
     if not os.path.isdir(folder):
         raise ValueError(
             f"{folder!r} is not a folder. Pass a directory of dual-channel call "
-            "recordings, e.g. hotato analyze ./recordings"
+            "recordings, e.g. hotato check ./recordings"
         )
     if pre_sec < 0 or post_sec <= 0:
         raise ValueError(
@@ -324,6 +367,8 @@ def analyze_folder(
                 "salience": round(_salience(c), 3),
                 "durations": c["durations"],
                 "agent_reaction": c["agent_reaction"],
+                **{k: c[k] for k in ("echo_covered", "verdict_eligible") if k in c},
+                "eligible_actions": c.get("eligible_actions", {}),
                 "window": {"start_sec": w0, "end_sec": w1},
             })
 
@@ -334,14 +379,16 @@ def analyze_folder(
         "kind": "analyze",
         "schema_version": "1",
         "folder": os.path.basename(os.path.normpath(folder)) or folder,
-        # The absolute folder path, so `hotato fixture promote FILE#N` can
+        # The absolute folder path, so `hotato pin --promote FILE#N` can
         # resolve a candidate's source recording from the result file alone
         # (the JSON often lands far from the analyzed folder, e.g. a sweep's
         # stdout redirect). Machine-local by construction, like every path in
         # a result envelope.
         "folder_path": os.path.abspath(folder),
-        "note": SCAN_NOTE,
+        "note": (SCAN_NOTE if any(c["eligible_actions"] for c in ranked) else
+                 "No pinnable barge-in or talk-over was found."),
         "config": {
+            "caller_channel": caller_channel, "agent_channel": agent_channel,
             "min_gap_sec": min_gap_sec,
             "pre_sec": pre_sec,
             "post_sec": post_sec,
@@ -610,16 +657,26 @@ def _moment_card(pf: dict, cand: dict, rank: int, *, embed: bool,
         )
     yield_cmd = _promote_command(report_json, rank, cand, "yield")
     hold_cmd = _promote_command(report_json, rank, cand, "hold")
-    parts.append(
-        '<div class="actions">'
-        f'<button type="button" class="copycmd" data-cmd="{esc(yield_cmd)}" '
-        f'title="copies: {esc(yield_cmd)}">Promote as yield fixture</button>'
-        f'<button type="button" class="copycmd" data-cmd="{esc(hold_cmd)}" '
-        f'title="copies: {esc(hold_cmd)}">Promote as hold fixture</button>'
-        '<button type="button" class="dismiss" title="hides this card on '
-        'this page only; nothing is saved">Ignore</button>'
-        '</div>'
-    )
+    if yield_cmd is None:
+        from . import incident_actions as _rule
+
+        parts.append(
+            '<div class="actions"><span class="audnote">'
+            f'{esc(_rule.not_pinnable_line(_rule.normalize(cand)))}</span>'
+            '<button type="button" class="dismiss" title="hides this card on '
+            'this page only; nothing is saved">Ignore</button></div>'
+        )
+    else:
+        parts.append(
+            '<div class="actions">'
+            f'<button type="button" class="copycmd" data-cmd="{esc(yield_cmd)}" '
+            f'title="copies: {esc(yield_cmd)}">Pin as yield test</button>'
+            f'<button type="button" class="copycmd" data-cmd="{esc(hold_cmd)}" '
+            f'title="copies: {esc(hold_cmd)}">Pin as hold test</button>'
+            '<button type="button" class="dismiss" title="hides this card on '
+            'this page only; nothing is saved">Ignore</button>'
+            '</div>'
+        )
     parts.append('</section>')
     return "".join(parts)
 
@@ -678,8 +735,8 @@ def build_dashboard_html(
     + a playhead synced to it); the rest show the timeline only. Every clip is
     embedded as a base64 WAV data URI, so the page has zero external requests.
 
-    Every card also carries the promote actions: two copy buttons with the
-    exact ``hotato fixture promote REPORT_JSON#RANK`` command for a yield or a
+    Every pinnable card also carries the promote actions: two copy buttons with the
+    exact ``hotato pin --promote REPORT_JSON#RANK`` command for a yield or a
     hold label, and Ignore, which hides the card client side only.
     ``report_json`` is the result-file name those commands read -- the
     producing command's DEFAULT json name (sweep passes its own), never the
@@ -700,10 +757,10 @@ def build_dashboard_html(
     body = [
         '<main class="wrap">',
         '<header class="top"><div class="logo"></div><div>',
-        '<h1 class="h1">hotato analyze</h1>',
+        '<h1 class="h1">hotato scan</h1>',
         '<div class="tagline">Ranked candidate turn-taking moments across '
         f'{esc(aggregate["folder"])}.</div>',
-        f'<div class="subtle">{esc(aggregate["note"])}</div>',
+        f'<div class="subtle">{esc(visible_note(aggregate["note"], shown))}</div>',
         '<div class="metarow">'
         f'<span class="pill"><b>{n_calls}</b> calls scanned</span>'
         f'<span class="pill"><b>{total}</b> candidate moment'
@@ -741,14 +798,18 @@ def build_dashboard_html(
             'measured overlap or gap. These are timing candidates you review and '
             'label, never a decided outcome.</div>'
         )
-        body.append(
-            '<div class="hearcap">The promote buttons copy a '
-            '<span class="mono">hotato fixture promote</span> command that '
-            f'reads <span class="mono">{esc(report_json)}</span>; write that '
-            'file with the same run and <span class="mono">--format json'
-            '</span>. You pick the label. Ignore hides the card on this page '
-            'only; nothing is saved.</div>'
-        )
+        from . import incident_actions as _rule
+
+        if any(_rule.eligible_actions(_rule.normalize(c)) for c in shown):
+            body.append(
+                '<div class="hearcap">The pin buttons copy a '
+                '<span class="mono">hotato pin --promote</span> command that '
+                f'reads <span class="mono">{esc(report_json)}</span>, written next '
+                'to this page. Run it from this directory. The number after # is the card\'s '
+                'own. Only a barge-in or talk-over can be pinned as a yield/hold '
+                'test; the other rows say so. You pick the label. Ignore hides '
+                'the card on this page only; nothing is saved.</div>'
+            )
         spent = 0
         for i, cand in enumerate(shown, 1):
             pf = per_file.get(cand["source"])
@@ -801,16 +862,11 @@ def build_dashboard_html(
             + rows + '</section>'
         )
 
-    body.append(
-        '<div class="hearcap">Promote a moment that matters to a permanent '
-        'regression test with <span class="mono">hotato pin --stereo WAV --onset '
-        '&lt;t&gt; --expect yield|hold --id ID --out DIR</span>.</div>'
-    )
     body.append(_report._footer())
     body.append('</main>')
 
     folder = esc(aggregate["folder"])
-    desc = (f"Self-contained hotato analyze dashboard: {total} candidate "
+    desc = (f"Self-contained hotato scan dashboard: {total} candidate "
             f"turn-taking moments ranked across {n_calls} calls in {folder}, "
             "each with a to-scale timeline and, for the top moments, the real "
             "audio embedded with a synced playhead. Offline; measured timing "
@@ -818,7 +874,7 @@ def build_dashboard_html(
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>hotato analyze: {folder}, {total} candidate moments</title>"
+        f"<title>hotato scan: {folder}, {total} candidate moments</title>"
         f"<meta name=\"description\" content=\"{esc(desc)}\">"
         f"<style>{css}</style></head><body>"
         + "".join(body)

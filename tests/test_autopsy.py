@@ -76,7 +76,7 @@ def test_stereo_barge_in_example_end_to_end(tmp_path, monkeypatch, capsys):
     assert cli._dispatch(["check", _example("autopsy-01-barge-in-say-do")]) == 0
     out = capsys.readouterr().out
     assert "2 channels, stereo" in out
-    assert "[CRITICAL] BARGE-IN" in out
+    assert "[CRITICAL] Did not stop when interrupted (barge-in)" in out
     assert "overlap=" in out
     # the scanner's plain-English sentence rides along
     assert "the caller took the floor" in out
@@ -94,7 +94,7 @@ def test_stereo_dead_air_and_talk_over_examples(tmp_path, monkeypatch, capsys):
     assert "[CRITICAL] DEAD AIR" in out and "gap=" in out
     assert cli._dispatch(["check", _example("autopsy-03-talk-over")]) == 0
     out = capsys.readouterr().out
-    assert "[CRITICAL] TALK-OVER" in out and "overlap=" in out
+    assert "[CRITICAL] Started before the caller finished (talk-over)" in out and "overlap=" in out
 
 
 def test_stereo_is_deterministic_byte_for_byte(tmp_path, monkeypatch, capsys):
@@ -256,7 +256,7 @@ def test_demo_analyzes_the_call_bundled_in_the_wheel(tmp_path, monkeypatch,
     monkeypatch.chdir(tmp_path)
     assert cli._dispatch(["check", "--demo"]) == 0
     out = capsys.readouterr().out
-    assert "BARGE-IN" in out
+    assert "Did not stop when interrupted (barge-in)" in out
     assert "report:" in out
 
 
@@ -352,7 +352,7 @@ def test_report_json_shape_and_incident_ids(tmp_path, monkeypatch, capsys):
         assert inc["severity"] in ("CRITICAL", "WARNING")
         assert inc["kind_key"] in autopsy_mod.COST_KIND_KEYS
     assert result["report_path"] == os.path.join(
-        "hotato-output", f"autopsy-{result['id']}.html")
+        "hotato-output", "local", f"listen-{result['id']}.html")
 
 
 # --- the report's reading order: verdict, timeline, next step, cards -------
