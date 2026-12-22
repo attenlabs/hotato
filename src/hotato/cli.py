@@ -1451,10 +1451,17 @@ def _cmd_investigate(args) -> int:
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
-        flags = args.channel_flags
+        from .scan import DEFAULT_MIN_GAP_SEC
+
+        flags = list(args.channel_flags)
         if args.confirm_channels:
-            flags = [*flags, "--confirm-channels"]
-        print(_investigate.render_text(result, show_all=args.all, channel_flags=flags))
+            flags.append("--confirm-channels")
+        if args.min_gap != DEFAULT_MIN_GAP_SEC:
+            flags += ["--min-gap", str(args.min_gap)]
+        if args.state:
+            flags += ["--state", args.state]
+        source = _recording_ref(args.source, []) if args.source else None
+        print(_investigate.render_text(result, show_all=args.all, source_ref=source, flags=flags))
     return code
 
 

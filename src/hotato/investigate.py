@@ -953,7 +953,7 @@ def _story_lead_index(nexts: list, cands: list) -> int:
     return min(enumerate(nexts), key=key)[0]
 
 
-def render_text(result: dict, *, show_all: bool = False, channel_flags=()) -> str:
+def render_text(result: dict, *, show_all: bool = False, source_ref=None, flags=()) -> str:
     from . import scan as _scan
 
     t = result["trust"]
@@ -1022,10 +1022,10 @@ def render_text(result: dict, *, show_all: bool = False, channel_flags=()) -> st
                                        else n["not_pinnable"]))
     elif len(nexts) > 1:
         more = len(nexts) - 1
-        flags = shlex.join(["--rank", "--all", *channel_flags])
+        options = shlex.join(["--rank", "--all", *flags])
         lines.append(
             f"  {more} more candidate(s). See all: hotato check "
-            f"{_investigate_input_ref(result)} {flags}"
+            f"{source_ref or _investigate_input_ref(result)} {options}"
         )
     lines.append(f"  state remembered at: {result['state_path']}")
     return "\n".join(lines)

@@ -331,7 +331,7 @@ def test_confirmed_channel_mapping_does_not_clear_crosstalk_verdict(tmp_path):
     assert r["scorable"] is True
     assert r["channel_map_confirmed"] is True
     assert r["verdict_eligible"] is False
-    assert r["verdict_ineligible_reason"] == trust_mod.VERDICT_INELIGIBLE_REASON
+    assert r["verdict_ineligible_reason"] == trust_mod.LEAKAGE_REASON
 
 
 def test_confirmed_channel_mapping_does_not_clear_crosstalk_verdict_contract(tmp_path):
@@ -344,7 +344,7 @@ def test_confirmed_channel_mapping_does_not_clear_crosstalk_verdict_contract(tmp
                      mode=trust_mod.VERDICT_MODE_CONTRACT)
     assert r["scorable"] is True
     assert r["verdict_eligible"] is False
-    assert r["verdict_ineligible_reason"] == trust_mod.VERDICT_INELIGIBLE_REASON
+    assert r["verdict_ineligible_reason"] == trust_mod.LEAKAGE_REASON
 
 
 # --- clipping: warned, scorability unchanged --------------------------------

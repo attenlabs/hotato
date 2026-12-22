@@ -68,6 +68,7 @@ __all__ = [
     "VERDICT_COHERENCE_THRESHOLD",
     "VERDICT_LEAKAGE_DB",
     "VERDICT_INELIGIBLE_REASON",
+    "LEAKAGE_REASON",
     "crosstalk_verdict_suspected",
 ]
 

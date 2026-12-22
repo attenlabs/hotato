@@ -16,6 +16,13 @@ def call(tmp_path, monkeypatch):
     return _write_stereo("Pat's call.wav", [(0.3, 2.5)], [(1.5, 4.2)], duration_sec=5)
 
 
+def _full(flags):
+    """The same channel flags with their full names, one word each."""
+    words = " ".join(flags).replace("=", " ").split()
+    return [("--caller-channel" if w.startswith("--c") else "--agent-channel") if w.startswith("--") else w
+            for w in words]
+
+
 def test_one_incident_has_one_pin_id(call, capsys):
     assert cli.main(["check", call]) == 0
     text = capsys.readouterr().out
@@ -25,13 +32,13 @@ def test_one_incident_has_one_pin_id(call, capsys):
 
 @pytest.mark.parametrize("flags", [
     [], ["--caller-channel", "left"], ["--caller-channel", "right"], ["--agent-channel", "1"],
-    ["--caller-channel=right", "--agent-channel", "0"],
+    ["--caller-channel=right", "--agent-channel", "0"], ["--caller-chan", "right"], ["--caller-c=right"],
 ])
 def test_handoff_hint_replays_the_same_call(call, flags, capsys):
     assert cli.main(["check", call, *flags]) == 0
     text = capsys.readouterr().out
     cmd = shlex.split(text.split("to send this call to engineering: ")[1].splitlines()[0])
-    assert cmd == ["hotato", "check", call, *flags, "--handoff"]
+    assert cmd == ["hotato", "check", call, *_full(flags), "--handoff"]
     assert cli.main(cmd[1:]) == 0
     assert re.search(r"apx-[0-9a-f]{12}", text)[0] in capsys.readouterr().out
 
@@ -50,8 +57,9 @@ def leaky_call(tmp_path, monkeypatch):
 @pytest.mark.parametrize("args", [
     ["check"], ["check", "--rank"], ["check", "--trust-only"], ["scan", "--stereo"],
 ])
-def test_named_channels_still_refused_for_leakage(leaky_call, args, capsys):
-    assert cli.main([*args, leaky_call, "--caller-channel", "left"]) == 0
+@pytest.mark.parametrize("flag", ["--caller-channel", "--caller-chan"])
+def test_named_channels_still_refused_for_leakage(leaky_call, args, flag, capsys):
+    assert cli.main([*args, leaky_call, flag, "left"]) == 0
     text = capsys.readouterr().out
     assert "leakage" in text and "confirm" not in text
 
@@ -65,18 +73,20 @@ def test_pin_keeps_the_leakage_reason(leaky_call, capsys):
 
 
 @pytest.mark.parametrize("flags", [
-    ["--caller-channel", "right"], ["--caller-channel", "right", "--agent-channel", "left"],
+    ["--caller-channel", "right"], ["--caller-channel", "right", "--agent-channel", "left"], ["--caller-chan", "right"],
 ])
-def test_rank_see_all_keeps_the_channels(tmp_path, monkeypatch, capsys, flags):
+@pytest.mark.parametrize("path", ["two turns.wav", "calls/two.wav", "-two.wav"])
+def test_rank_see_all_repeats_the_same_check(tmp_path, monkeypatch, capsys, flags, path):
     monkeypatch.chdir(tmp_path)
-    path = _write_stereo("two turns.wav", [(0.3, 2.5), (5, 6.4)],
+    (tmp_path / "calls").mkdir()
+    _write_stereo(path, [(0.3, 2.5), (5, 6.4)],
                          [(1.5, 4.2), (5.4, 9)], duration_sec=10)
 
     def channels():
-        config = investigate.load_state(investigate.default_state_path())["config"]
+        config = investigate.load_state("my state.json")["config"]
         return config["caller_channel"], config["agent_channel"]
 
-    assert cli.main(["check", path, "--rank", *flags]) == 0
+    assert cli.main(["check", "--rank", *flags, "--min-gap", "1.5", "--state", "my state.json", "--", path]) == 0
     first = capsys.readouterr().out
     assert channels() == (1, 0)
     assert "overlap_while_agent_talking" in first
@@ -84,7 +94,9 @@ def test_rank_see_all_keeps_the_channels(tmp_path, monkeypatch, capsys, flags):
     assert cli.main(cmd[1:]) == 0
     assert channels() == (1, 0)
     assert "overlap_while_agent_talking" in capsys.readouterr().out
-    assert cmd == ["hotato", "check", path, "--rank", "--all", *flags]
+    shown = "./-two.wav" if path.startswith("-") else path
+    assert cmd == ["hotato", "check", shown, "--rank", "--all", *_full(flags),
+                   "--min-gap", "1.5", "--state", "my state.json"]
 
 
 def test_scan_file_instead_of_folder_suggests_that_file(call, capsys):
