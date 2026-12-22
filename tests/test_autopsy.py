@@ -372,8 +372,11 @@ def test_report_leads_with_the_verdict_scorecard_and_timeline(
     # The worst problem is card 1 and its title names the second it began.
     assert result["problems"][0]["severity"] == "CRITICAL"
     assert 'id="p1"' in html
-    # Internal ids ride in data attributes only, never as visible text.
-    visible = re.sub(r"<[^>]*>", " ", html.split("<script>")[0])
+    # Internal ids are visible only inside the pin command a reader copies.
+    page = html.split("<script>")[0]
+    pins = re.findall(r'<code class="pin-cmd">(.*?)</code>', page)
+    assert pins and all(re.fullmatch(rf'hotato pin {result["id"]}#\d+', c) for c in pins)
+    visible = re.sub(r"<[^>]*>", " ", re.sub(r'<code class="pin-cmd">.*?</code>', "", page))
     assert "apx-" not in visible and "VFA-" not in visible
     assert f'data-incidents="{result["id"]}#' in html
     _section_order(html, "<h1>", 'class="tiles"', 'class="card tl"',
