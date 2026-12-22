@@ -457,7 +457,8 @@ IMPROVE = AgentTool(
         "ab": Route(("ab",), {
             "contracts": ("--contracts", _S), "agent_a": ("--agent-a", _S), "agent_b": ("--agent-b", _S),
             "variants": ("--variants", _I), "noise": ("--noise", _S), "seed": ("--variants-seed", _I), "confidence": ("--confidence", _N),
-            "fail_on_worse": ("--fail-on-worse", _B), "pace": ("--replay-pace", _S), "out": ("--out", _S)},
+            "fail_on_worse": ("--fail-on-worse", _B), "pace": ("--replay-pace", _S), "out": ("--out", _S),
+            "handoff_page": ("--handoff", _S)},
             required=("contracts", "agent_a", "agent_b"), long=True),
         "tune": Route(("improve",), {
             "contracts": ("--contracts", _S), "agent": ("--agent", _S), "config": ("--config", _S),
@@ -481,6 +482,7 @@ IMPROVE = AgentTool(
         "fail_on_worse": "exit 1 when B is worse",
         "pace": "lockstep or realtime",
         "out": "folder for the results",
+        "handoff_page": "FILE.html: also write a before/after page to send, timings only, no audio",
     },
     remote={"agent_a": ("url", "--replay-allow-remote"), "agent_b": ("url", "--replay-allow-remote")},
 )

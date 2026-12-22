@@ -25,6 +25,10 @@ def configure(p):
     p.add_argument("--out", default=None, metavar="DIR",
                    help="where ab.json, ab.md and the replayed recordings go "
                         "(default .hotato/ab/)")
+    p.add_argument("--handoff", default=None, metavar="FILE.html",
+                   help="also write a before/after page you can send: verdicts and timings, "
+                        "with no audio, transcript, agent command, call id or path "
+                        "(A is before, B is after)")
     p.add_argument("--replay-pace", default=None, choices=["lockstep", "realtime"])
     p.add_argument("--replay-allow-remote", action="store_true")
     p.add_argument("--replay-max-calls", default=None, type=int, metavar="N",
@@ -39,9 +43,12 @@ def configure(p):
 def run(args) -> int:
     import json
     import os
+    import sys
 
-    from hotato import ab
+    from hotato import ab, ab_handoff
 
+    if args.handoff is not None:
+        ab_handoff.check_path(args.handoff)
     out = args.out or os.path.join(".hotato", "ab")
     res = ab.run_ab(args.contracts, args.agent_a, args.agent_b,
                     variants=args.variants, seed=args.variants_seed, noise=args.noise,
@@ -55,6 +62,10 @@ def run(args) -> int:
     with open(os.path.join(out, "ab.md"), "w", encoding="utf-8") as f:
         f.write(ab.render_md(res))
     _record("ab", res, res["verdict"] != "b_worse")
+    if args.handoff is not None:
+        from hotato.cli import _atomic_write_text
+        ab_handoff.write(res, args.handoff, _atomic_write_text)
+        print(f"wrote {args.handoff}: before and after, no audio", file=sys.stderr)
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:

@@ -115,9 +115,11 @@ def compare_trials(a: Dict[str, Optional[bool]], b: Dict[str, Optional[bool]],
 
 
 def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
-                   seed: Optional[int] = None, noise: Optional[Sequence[str]] = None) -> Dict[str, Optional[bool]]:
+                   seed: Optional[int] = None, noise: Optional[Sequence[str]] = None,
+                   pinned: Optional[Dict[str, dict]] = None) -> Dict[str, Optional[bool]]:
     """Replay every pinned contract (and ``variants`` variants of each) against
-    ``replay["target"]``; return ``{trial id: held, or None if not scorable}``."""
+    ``replay["target"]``; return ``{trial id: held, or None if not scorable}``.
+    ``pinned``, when given, is filled with each pinned call's measurement."""
     from . import contract as _contract
     from . import variants as _variants
     from .replay_hosted import HOSTED_KINDS
@@ -130,6 +132,8 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
             trials[f"{r['id']}/pinned"] = None
         else:
             trials[f"{r['id']}/pinned"] = bool(r["passed"])
+        if pinned is not None:
+            pinned[f"{r['id']}/pinned"] = _measured(r)
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
@@ -138,6 +142,38 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
             scored = row.get("scored", True) and not (row.get("replay_failed") and hosted)
             trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
     return trials
+
+
+def _measured(r: Dict[str, Any]) -> Dict[str, Any]:
+    """The verdict and timings of one replayed contract. ``passed`` is None when
+    the replay gave no usable measurement (it failed, or the score was refused);
+    a failed check stored in the contract counts as not passed."""
+    m = r["measurement"]
+    usable = (r.get("scorable") is not False and r.get("verdict_eligible", True)
+              and r.get("authenticity") != "tampered")
+    checks = (r.get("assertions") or {}).get("exit_code", 0) == 0
+    return {
+        "expect": r["expect"],
+        "passed": bool(r["passed"]) and checks if usable else None,
+        "did_yield": m["did_yield"] if usable else None,
+        "seconds_to_yield": m["seconds_to_yield"] if usable else None,
+        "talk_over_sec": m["talk_over_sec"] if usable else None,
+        "caller_pcm_sha256": (r.get("replay") or {}).get("caller_pcm_sha256"),
+    }
+
+
+def _pair_pinned(a: Dict[str, dict], b: Dict[str, dict]) -> List[Dict[str, Any]]:
+    out = []
+    for key in sorted(set(a) | set(b)):
+        ra, rb = a.get(key), b.get(key)
+        heard = [r["caller_pcm_sha256"] if r else None for r in (ra, rb)]
+        out.append({
+            "trial": key, "expect": (ra or rb or {})["expect"],
+            "same_caller_audio": heard[0] == heard[1] if all(heard) else None,
+            **{side: {k: v for k, v in r.items() if k not in ("expect", "caller_pcm_sha256")} if r else None
+               for side, r in (("a", ra), ("b", rb))},
+        })
+    return out
 
 
 def _replay_opts(target: str, out_dir: str, pace: Optional[str],
@@ -279,8 +315,10 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
     check_noise_target(noise, ra["target"])
     check_noise_target(noise, rb["target"])
     reserve_calls([ra, rb], contracts, variants)
-    ta = collect_trials(contracts, ra, variants, seed, noise)
-    tb = collect_trials(contracts, rb, variants, seed, noise)
+    pa: Dict[str, dict] = {}
+    pb: Dict[str, dict] = {}
+    ta = collect_trials(contracts, ra, variants, seed, noise, pinned=pa)
+    tb = collect_trials(contracts, rb, variants, seed, noise, pinned=pb)
     res = compare_trials(ta, tb, confidence=confidence)
     label_a, label_b = agent_labels(ra["target"], rb["target"])
     res.update({
@@ -290,6 +328,7 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
         **({"noise": list(noise)} if noise else {}),
         "trial_results": [{"trial": k, "a": ta.get(k), "b": tb.get(k)}
                           for k in sorted(set(ta) | set(tb))],
+        "pinned": _pair_pinned(pa, pb),
         "note": ("the same pinned calls (and the same caller variants) were "
                  "replayed against both agents; B - A is the pass-rate "
                  "difference, the interval is Newcombe's hybrid score "
@@ -303,16 +342,32 @@ def _pct(x: Optional[float]) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
 
+def _pinned_lines(res: Dict[str, Any]) -> List[str]:
+    """What each agent did on the one pinned call. With more than one, the
+    timings are in ab.json."""
+    from .prove import measurement_line
+
+    pinned = res.get("pinned") or []
+    if len(pinned) != 1:
+        return []
+    return [f"pinned call, {side.upper()}: " + (
+                measurement_line(pinned[0][side])
+                if (pinned[0][side] or {}).get("did_yield") is not None else "not measured")
+            for side in ("a", "b")]
+
+
 def render_text(res: Dict[str, Any]) -> str:
     c = int(round(res["confidence"] * 100))
     lines = [f"hotato prove --ab: A {res['agent_a']}  vs  B {res['agent_b']}"]
     if not res["trials"]:
         lines.append("no trial could be scored on both agents: nothing to compare.")
+        lines += ["  " + x for x in _pinned_lines(res)]
         return "\n".join(lines) + "\n"
     a, b = res["a"], res["b"]
     n = res["trials"]
     lines.append(f"  A held {a['held']} of {n} ({_pct(a['rate'])})")
     lines.append(f"  B held {b['held']} of {n} ({_pct(b['rate'])})")
+    lines += ["  " + x for x in _pinned_lines(res)]
     lo, hi = res["interval"]
     lines.append(f"  B - A = {100 * res['difference']:+.1f} points  "
                  f"({c}% interval {100 * lo:+.1f} to {100 * hi:+.1f})")
@@ -324,6 +379,8 @@ def render_text(res: Dict[str, Any]) -> str:
         "no_difference_detected": ("no difference detected: the interval "
                                    "includes zero (not proof the agents are equal)."),
     }[res["verdict"]]
+    if n == 1 and res["verdict"] == "no_difference_detected":
+        verdict = "one call is too few to compare pass rates: pin more calls or add --variants."
     lines.append(f"  {verdict}")
     if res["excluded"]:
         lines.append(f"  {len(res['excluded'])} trial(s) could not be scored on both agents and are left out.")

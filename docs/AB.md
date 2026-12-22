@@ -37,6 +37,21 @@ call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
 listed. A local agent that dies on a variant counts as failed there. `ab.json` and `ab.md` are written to `--out`
 (default `.hotato/ab/`).
 
+## Send the result to someone
+
+```bash
+hotato ab --contracts contracts \
+  --agent-a 'cmd:python agent.py --config v1.json' \
+  --agent-b 'cmd:python agent.py --config v2.json' \
+  --handoff before-after.html
+```
+
+The page shows each pinned call before (A) and after (B): pass or fail, how
+long the agent took to stop, and how long both were talking. It holds no
+audio, transcript, agent command, call id, file name or path. A call that one
+version could not finish is marked NOT SCORABLE, never FIXED. The full numbers
+stay in `ab.json` on your machine.
+
 ## Exit codes
 
 - `0` the comparison ran (it measures; it does not gate).

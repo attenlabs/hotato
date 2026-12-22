@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from hotato import ab, cli, improve
+from hotato import ab, ab_handoff, cli, improve
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = _ilu.spec_from_file_location("_tcr", os.path.join(_HERE, "test_contract_replay.py"))
@@ -109,6 +109,97 @@ def test_ab_labels_tell_two_versions_of_one_command_apart(contracts, tmp_path, c
     assert a.startswith("cmd:python") and len(a) <= 80
     title = (out / "ab.md").read_text(encoding="utf-8").splitlines()[0]
     assert title == f"# A/B: {a} vs {b}"
+
+
+# ---- the before/after page ------------------------------------------------------
+
+def _one_pin(tmp_path):
+    wav = _write_stereo(tmp_path / "private-call-name.wav", [(2.0, 4.0)], [(0.3, 5.5)])
+    out = tmp_path / "one"
+    assert cli.main(["pin", "--stereo", wav, "--onset", "2.0", "--expect", "yield",
+                     "--id", "secret-call-id", "--out", str(out), "--max-time-to-yield", "1.5"]) == 0
+    return str(out)
+
+
+def test_ab_handoff_shows_timings_and_nothing_private(tmp_path, capsys):
+    pins, page = _one_pin(tmp_path), tmp_path / "sub" / "before-after.html"
+    capsys.readouterr()
+    rc = cli.main(["ab", "--contracts", pins, "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
+                   "--out", str(tmp_path / "o"), "--handoff", str(page)])
+    text = capsys.readouterr().out
+    assert rc == 0
+    assert "pinned call, A: agent did not yield; talk-over 2.00s" in text
+    assert "pinned call, B: agent yielded after " in text
+    assert "one call is too few to compare pass rates" in text and "no difference" not in text
+    pair, = json.loads((tmp_path / "o" / "ab.json").read_text())["pinned"]
+    assert pair["same_caller_audio"] is True and pair["a"]["passed"] is False and pair["b"]["passed"] is True
+    html = page.read_text(encoding="utf-8")
+    assert "Contains no audio" in html and ">FIXED<" in html and "did not stop for the caller" in html
+    assert f"{pair['b']['seconds_to_yield']:.2f} s" in html and "2.00 s" in html
+    assert "Before passed 0 of 1; after passed 1 of 1." in html
+    for private in ("secret-call-id", "private-call-name", str(tmp_path), "python", "buggy", "cmd:",
+                    os.path.basename(FAKE_AGENT)):
+        assert private not in html, private
+
+
+def test_ab_handoff_never_calls_a_crashed_agent_fixed_or_worse(tmp_path, capsys):
+    pins, dead = _one_pin(tmp_path), f"cmd:{sys.executable} -c raise(SystemExit(3))"
+    for a, b in ((_agent("buggy"), dead), (dead, _agent("fixed"))):
+        page = tmp_path / "p.html"
+        assert cli.main(["ab", "--contracts", pins, "--agent-a", a, "--agent-b", b,
+                         "--out", str(tmp_path / "o"), "--handoff", str(page)]) == 0
+        html = page.read_text(encoding="utf-8")
+        assert ">NOT SCORABLE<" in html and ">FIXED<" not in html and ">WORSE<" not in html
+        assert "SystemExit" not in html
+
+
+@pytest.mark.parametrize("name", ["page.txt", "folder.html"])
+def test_ab_handoff_refuses_a_bad_path_before_any_replay(tmp_path, monkeypatch, name):
+    (tmp_path / "folder.html").mkdir()
+    monkeypatch.setattr(ab, "run_ab", lambda *a, **k: pytest.fail("an agent was started"))
+    assert cli.main(["ab", "--contracts", str(tmp_path), "--agent-a", _agent("buggy"),
+                     "--agent-b", _agent("fixed"), "--handoff", str(tmp_path / name)]) == 2
+
+
+def _side(passed, stop=0.2, talk=0.2):
+    return {"passed": passed, "did_yield": None if passed is None else stop is not None,
+            "seconds_to_yield": stop, "talk_over_sec": talk}
+
+
+def _result(a, b, **pair):
+    return {"trials": 1, "a": {"held": 0}, "b": {"held": 1}, "excluded": [], "variants_per_contract": 0,
+            "pinned": [{"trial": "x/pinned", "expect": "yield", "same_caller_audio": True,
+                        "a": a, "b": b, **pair}]}
+
+
+@pytest.mark.parametrize("before,after,status", [
+    (False, True, "FIXED"), (False, False, "STILL FAILING"), (True, False, "WORSE"),
+    (True, True, "PASSES IN BOTH"), (None, True, "NOT SCORABLE"), (False, None, "NOT SCORABLE")])
+def test_ab_handoff_status(before, after, status):
+    assert ab_handoff.pair_status(_side(before), _side(after)) == status
+    assert f">{status}<" in ab_handoff.render_html(_result(_side(before), _side(after)))
+
+
+def test_ab_handoff_refuses_different_caller_audio_and_audio_bytes(tmp_path, monkeypatch):
+    res = _result(_side(False), _side(True), same_caller_audio=False)
+    with pytest.raises(ValueError, match="same caller audio"):
+        ab_handoff.write(res, str(tmp_path / "p.html"), cli._atomic_write_text)
+    monkeypatch.setattr(ab_handoff, "render_html", lambda r: '<audio src="data:audio/wav;base64,UklGRg">')
+    with pytest.raises(ValueError, match="possible audio"):
+        ab_handoff.write(res, str(tmp_path / "p.html"), cli._atomic_write_text)
+    assert not (tmp_path / "p.html").exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"scorable": False}, {"verdict_eligible": False}, {"authenticity": "tampered"}])
+def test_a_refused_measurement_is_not_a_result(change):
+    row = {"expect": "yield", "passed": True, "scorable": True, "verdict_eligible": True,
+           "authenticity": "unsigned", "assertions": None,
+           "measurement": {"did_yield": True, "seconds_to_yield": 0.2, "talk_over_sec": 0.2}}
+    assert ab._measured(row)["passed"] is True
+    assert ab._measured({**row, "assertions": {"exit_code": 1}})["passed"] is False
+    refused = ab._measured({**row, **change})
+    assert refused["passed"] is None and refused["did_yield"] is None
 
 
 def test_agent_labels():

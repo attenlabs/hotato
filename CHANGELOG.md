@@ -8,6 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to stop, and how long both talked. It holds no audio, transcript, agent command, call id or path.
+- `hotato ab` shows what each agent did when there is one pinned call, and `ab.json` has the timings of every pinned call.
+
 ## [2.10.0](https://github.com/attenlabs/hotato/compare/v2.9.1...v2.10.0) (2026-12-22)
 
 **In short.** Steady line noise (street, fan, hiss) no longer reads as talk-over. Reports are safer to share: `--handoff` writes a summary with no audio. A replay now fails when your agent crashes, and shows how long the agent talked over the caller. Thanks to @kanalia7355 (Cartesia setup) and @haseemajaz (`connect --help`).

@@ -23,7 +23,7 @@ _MEDIA = {".wav", ".flac", ".mp3", ".ogg", ".m4a", ".mp4", ".webm", ".opus", ".o
 _PATHS = frozenset("""recording out directory dir stereo against contracts junit scenario noise_dir
     persona conversation_test prompt docs from_calls tools dataset transcript path suite rubrics
     trace knowledge assertions plan piper_model piper_config config sessions rules store watch
-    reference metrics""".split())
+    reference metrics handoff_page""".split())
 _DEFAULTS = {
     "check": ("hotato-output",), "scan": ("hotato-output",),
     "prove": (".hotato/proofs", "hotato-replay"), "simulate": (".hotato",),
