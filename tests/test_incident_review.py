@@ -148,7 +148,7 @@ def test_docs_and_release_notes():
     text = (root / 'docs/INVESTIGATE.md').read_text()
     assert 'same shape `hotato check FOLDER`' not in text
     assert 'latency spike (silence timing)' in text
-    notes = (root / 'CHANGELOG.md').read_text().split('## [')[0]
+    notes = (root / 'CHANGELOG.md').read_text().split('## [2.10.0]', 1)[1].split('\n## [', 1)[0]
     assert 'command' in notes and 'null' in notes and 'analyze' in notes
 
 

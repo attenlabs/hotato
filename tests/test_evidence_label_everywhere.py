@@ -185,7 +185,7 @@ def test_no_explicit_contract_label_on_other_results():
 
 def test_release_notes_name_machine_changes():
     with open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8') as f:
-        notes = f.read().split('## [', 1)[0]
+        notes = f.read().split('## [2.10.0]', 1)[1].split('\n## [', 1)[0]
     for field in ('evidence_mode', 'hotato.evidence', 'testsuite', 'fix', 'why', 'text'):
         assert field in notes
 

@@ -687,7 +687,9 @@ def run_autopsy(
             trust_rep = _trust.trust_report(
                 wav_path, cfg=cfg, caller_channel=caller_channel,
                 agent_channel=agent_channel, frames_out=shared,
-                mode=_trust.VERDICT_MODE_CONTRACT)
+                mode=_trust.VERDICT_MODE_CONTRACT,
+                # Naming the caller's channel answers the "are they swapped?" question.
+                channel_map_confirmed=channel_explicit)
             if not trust_rep.get("scorable"):
                 raise ValueError(
                     _trust.not_scorable_message(path, trust_rep))

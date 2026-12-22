@@ -77,7 +77,7 @@
       "eligible_actions": {},
       "refusal": {
         "code": "channels",
-        "message": "The caller and agent channels of this recording could not be confirmed, so a yield/hold test would not give a verdict. Fix the channel mapping and run hotato check again."
+        "message": "The caller and agent channels of this recording could not be confirmed, so a yield/hold test would not give a verdict. Run hotato check again and name the caller's channel with --caller-channel left or right. If that is refused too, each channel carries the other voice: export them separately."
       },
       "not_pinnable_line": "not pinnable: channel mapping not confirmed"
     },

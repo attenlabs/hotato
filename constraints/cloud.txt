@@ -24,7 +24,7 @@ cffi==2.1.1
 click==8.5.1
 cryptography==51.0.1
 dnspython==2.9.2
-fastapi==0.168.2
+fastapi==0.168.4
 h11==0.16.0
 httpcore==1.0.9
 httpx==0.29.0
@@ -40,10 +40,10 @@ psycopg-binary==3.3.10 ; implementation_name != 'pypy'
 pycparser==3.12 ; implementation_name != 'PyPy'
 pydantic==2.14.4
 pydantic-core==2.50.5
-python-multipart==0.0.36
+python-multipart==0.0.37
 python3-saml==1.16.0
 sqlalchemy==2.1.10
-starlette==1.10.0
+starlette==1.11.2
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2026.6 ; sys_platform == 'win32'
