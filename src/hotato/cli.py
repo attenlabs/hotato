@@ -2256,11 +2256,12 @@ def _cmd_autopsy(args) -> int:
                      else " and the call id (--no-call-id drops it)"))
         elif not out_copy and not include_audio:
             print("  local view: contains audio, not for sharing"
-                  if embed and result["problems"] else
+                  if _handoff.has_audio_player(html_str) else
                   "  local view: not a handoff file")
             print("  to send this call to engineering: hotato check call.wav --handoff")
         elif include_audio:
-            print("  contains audio: do not forward")
+            print("  contains audio: do not forward" if _handoff.has_audio_player(html_str)
+                  else "  no audio clips in this copy; not a handoff file")
     if otel_export:
         _otel_export_result(result, args)
     return _fail_on_exit(args, result["summary"])

@@ -460,6 +460,46 @@ def test_local_warning_no_clips():
     assert 'not for sharing' in handoff_mod.label_local_view('<body></body>').lower()
 
 
+@pytest.mark.parametrize("extra", [[], ["--include-audio"]])
+def test_clean_call_does_not_claim_to_contain_audio(work, capsys, extra):
+    from hotato.turn_checks import write_stereo_wav
+
+    from ._turn_audio import SR, clean_call
+
+    # ID3 is a media signature to the handoff scanner, not an embedded clip.
+    path = write_stereo_wav(work / "ID3.wav", *clean_call(), SR)
+    code, out, err = _run(["check", str(path), *extra], capsys)
+    assert code == 0, err
+    page = next(work.glob("hotato-output/local/listen-*.html")).read_text()
+    assert "<audio" not in page
+    assert audio_scan.AUDIO_META.decode() not in page
+    assert "contains audio" not in (page + out).lower()
+    assert "Contains a recording" not in page
+
+
+def test_listening_banners_match_rendered_clips(private_call):
+    from hotato import autopsy
+
+    _, page = autopsy.run_autopsy(str(private_call), embed_audio=True)
+    assert page.count(handoff_mod.CLIP_WARNING) == 1
+    assert "Talk-over: agent cut in" in page
+    for label, warning in [(handoff_mod.label_local_view, "Not for sharing"),
+                           (handoff_mod.label_audio_view, "Contains a recording"),
+                           (handoff_mod.label_demo_view, "Contains audio:")]:
+        labelled = label(page)
+        assert handoff_mod.CLIP_WARNING not in labelled
+        assert labelled.count(warning) == 1
+        assert "data:audio/wav" in labelled
+        assert labelled.count(audio_scan.AUDIO_META.decode()) == 1
+        empty = label("<html><head></head><body></body></html>")
+        assert audio_scan.AUDIO_META.decode() not in empty
+
+
+def test_audio_without_a_player_still_counts_as_audio():
+    assert handoff_mod.has_audio_player('<a href="data:audio/wav;base64,UklGRg==">clip</a>')
+    assert not handoff_mod.has_audio_player("<h1>ID3.wav</h1>")
+
+
 def test_folder_out_no_clips(work, private_call):
     assert cli.main(['check', '.', '--out', 'folder.html']) == 0
     assert not audio_scan.scan_file('folder.html')

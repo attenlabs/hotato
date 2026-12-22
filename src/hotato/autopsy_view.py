@@ -1158,6 +1158,7 @@ def _fix_slot(p: dict) -> str:
         line = f"{name} {a} → {b}" if (a is not None and b is not None) else str(name)
         if fx.get("why"):
             line += f" ({fx['why']})"
+        advice = [line]
     elif isinstance(fx, list):
         # The card above already gives the full reason for each platform.
         advice = []
@@ -1169,17 +1170,21 @@ def _fix_slot(p: dict) -> str:
             prefix = f"first setting to check ({platform}): "
             if text.startswith(prefix):
                 action = text[len(prefix):]
-                if f.get("setting") and f.get("why"):
-                    action = action.removesuffix(f"; {f['why']}")
+                why = f.get("why")
+                if f.get("setting") and why and action.endswith(f"; {why}"):
+                    # Pipecat's non-default strategy is a condition on the
+                    # setting, not part of the measurement we can omit.
+                    _, sep, condition = str(why).partition("; only if ")
+                    action = action.removesuffix(f"; {why}") + sep + condition
                 text = f"{action} ({_PLATFORM_NAMES.get(platform, platform)})"
             advice.append(text)
-        line = "; ".join(advice)
-        if not line:
+        if not advice:
             return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
     else:
-        line = str(fx)
+        advice = [str(fx)]
+    lines = "<br>".join(_esc(text) for text in advice)
     return ('<!-- SLOT change-this-setting -->'
-            f'<div class="fixslot" data-slot="change-this-setting"><b>First setting to check:</b> {_esc(line)}</div>')
+            f'<div class="fixslot" data-slot="change-this-setting"><b>First setting to check:</b> {lines}</div>')
 
 
 def _drawer(p, tracks, hop_by_track, duration, speech, words, clip=None) -> str:

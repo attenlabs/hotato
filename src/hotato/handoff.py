@@ -24,7 +24,7 @@ from . import audio_scan as _audio_scan
 __all__ = [
     "SCHEMA", "AudioInHandoff", "build_handoff", "render_handoff_html",
     "write_handoff", "label_local_view", "label_audio_view", "label_demo_view",
-    "contains_audio_name",
+    "contains_audio_name", "has_audio_player",
 ]
 
 SCHEMA = "hotato.handoff.v1"
@@ -374,10 +374,16 @@ CLIP_WARNING = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">'
                 'Use <code>--handoff</code> for a summary without audio.</div>')
 
 
+def has_audio_player(page: str) -> bool:
+    """True when the page embeds call audio. The stricter handoff scan also
+    matches ordinary text, such as a file name with 'ID3' in it."""
+    return re.search(r"<audio\b|data:audio/", page, re.I) is not None
+
+
 def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
     """The local listening view: a banner, and the audio meta tag when the
     page really holds a clip."""
-    has_audio = bool(_audio_scan.scan_bytes(page.encode("utf-8")))
+    has_audio = has_audio_player(page)
     if has_audio:
         text = ("Local view: contains audio. Not for sharing. To send this "
                 f"call to engineering: hotato check {html.escape(recording_hint)} --handoff")
@@ -393,6 +399,8 @@ def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
 
 def label_audio_view(page: str) -> str:
     """A file written with ``--include-audio``: red banner and meta tag."""
+    if not has_audio_player(page):
+        return label_local_view(page)
     banner = (f'<div style="{_BANNER_STYLE % "#b00020"}">Contains a recording '
               "of the call. Do not forward.</div>")
     return _inject(page, banner, _audio_scan.AUDIO_META.decode())
@@ -401,6 +409,8 @@ def label_audio_view(page: str) -> str:
 def label_demo_view(page: str) -> str:
     """The bundled demo report: it plays the audio of the two bundled demo
     calls, so it says so (the audio is not anyone's call)."""
+    if not has_audio_player(page):
+        return page
     banner = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">Contains audio: the '
               "two bundled demo calls, played in this page. Do not forward.</div>")
     return _inject(page, banner, _audio_scan.AUDIO_META.decode())
