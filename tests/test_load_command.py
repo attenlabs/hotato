@@ -4,9 +4,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import socket
 import struct
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -214,12 +218,22 @@ def test_caller_load_over_a_websocket_sidecar(tmp_path, capsys):
         path = tmp_path / "caller-plan.json"
         path.write_text(json.dumps(plan))
         out_dir = tmp_path / "caller-pkg"
-        rc, out, err = _run(capsys, "load", "caller", "run", str(path), "--out", str(out_dir),
-                            "--target-ws", sidecar.url)
-        assert rc in (0, 1), (out, err)
-        doc = json.loads(out)
+        # In its own process, as a user runs it. `load` forks a worker per call,
+        # and a fork taken while the sidecar's threads hold a lock can hang.
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        run = subprocess.run(
+            [sys.executable, "-m", "hotato", "load", "caller", "run", str(path),
+             "--out", str(out_dir), "--target-ws", sidecar.url],
+            capture_output=True, text=True, timeout=120,
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(
+                filter(None, [src, os.environ.get("PYTHONPATH")]))),
+        )
+        assert run.returncode in (0, 1), (run.stdout, run.stderr)
+        doc = json.loads(run.stdout)
         assert doc["verification"]["ok"] is True
-        assert doc["result"]["metrics"]["started"] == 6
+        metrics = doc["result"]["metrics"]
+        assert metrics["started"] == 6
+        assert metrics["caller_status"]["hung_up"] == 6, metrics
         assert sidecar.connections == 6
         rc, out, _ = _run(capsys, "load", "caller", "verify", str(out_dir), "--format", "text")
         assert rc == 0 and out.startswith("VERIFIED")
