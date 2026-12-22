@@ -8,6 +8,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- `hotato check` and `hotato scan` no longer hear steady line noise (street, fan, hiss) up to -27 dBFS as nonstop speech, which reported talk-over on calls that had none. Speech less than about 6 dB above that noise is not counted.
 - A listening report that holds call audio opens with a warning not to share the file, and names `--handoff` for a summary without audio.
 - The talk-over tile reads "Talk-over: agent cut in", matching the explanation under it.
 - A report's fix drawer says "First setting to check" once, then gives each platform's setting on its own line and keeps any "only if" condition.

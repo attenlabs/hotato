@@ -149,6 +149,14 @@ class ScanConfig:
     # on a digitally silent channel from counting. Only raises the threshold.
     # None = the fixed -60 dBFS gate alone. Tuned on the dev set (bench/precision).
     speech_range_db: Optional[float] = 30.0
+    # Line noise (street, fan, hiss) sits at one level: the quieter frames of the
+    # channel's sound differ by no more than this. Speech swings far more.
+    steady_noise_spread_db: float = 2.0
+    # Louder than this it is left alone: heavily compressed speech is just as
+    # flat, and hiding a caller is worse than a false alarm.
+    steady_noise_max_db: float = -27.0
+    # Only sound this far above the noise counts as speech.
+    steady_noise_margin_db: float = 6.0
     # Overlap shorter than this is not a talk-over. Brackets: Vapi voiceSeconds
     # 0.2 s, LiveKit min_interruption_duration 0.5 s (Heldner & Edlund 2010,
     # J. Phonetics 38, report most overlaps in human dialogue are very brief).
@@ -201,14 +209,37 @@ class ScanConfig:
                    slow_yield_max_sec=0.0, slow_yield_min_quiet_sec=0.0)
 
 
+def _steady_noise_db(levels, vp, sc):
+    """The level of steady line noise in sorted frame ``levels``, else None.
+    Digitally silent stretches (a gated line) are left out of the estimate."""
+    sound = [d for d in levels if d > vp.abs_gate_db]
+    if len(sound) * 2 < len(levels) or not sound:
+        return None
+    noise = _percentile(sound, 0.3)
+    if noise > sc.steady_noise_max_db:
+        return None
+    if noise - _percentile(sound, 0.1) > sc.steady_noise_spread_db:
+        return None
+    return noise
+
+
 def _scan_vad(rms, hop, vp, sc):
     """The scan walk's VAD: the engine's ``energy_vad`` with the scan layer's
     adaptive gate. The gate is expressed as a raised ``abs_gate_db`` (never
     below the caller's own), so the engine is untouched."""
     if sc.speech_range_db is not None and rms:
-        peak = _percentile(sorted(to_dbfs(rms)), 0.995)
+        levels = sorted(to_dbfs(rms))
+        peak = _percentile(levels, 0.995)
         gate = max(vp.abs_gate_db, peak - sc.speech_range_db)
-        if gate > vp.abs_gate_db:
+        noise = _steady_noise_db(levels, vp, sc)
+        heard = energy_vad(rms, hop, dataclasses.replace(vp, abs_gate_db=gate)).threshold_db
+        if noise is not None and heard < noise + sc.steady_noise_margin_db:
+            # The engine's cap for a channel that never goes quiet sits inside
+            # the line noise here and would hear it as nonstop speech.
+            above = noise + sc.steady_noise_margin_db
+            vp = dataclasses.replace(
+                vp, abs_gate_db=above, rel_db=above - _percentile(levels, vp.noise_percentile))
+        elif gate > vp.abs_gate_db:
             vp = dataclasses.replace(vp, abs_gate_db=gate)
     return energy_vad(rms, hop, vp)
 
