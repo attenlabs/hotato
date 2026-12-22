@@ -1,4 +1,5 @@
 """Printed commands should work on the recording just checked."""
+import json
 import re
 import shlex
 
@@ -117,3 +118,36 @@ def test_scan_mono_file_does_not_suggest_stereo(tmp_path, monkeypatch, capsys):
 def test_scan_saved_one_candidate(call, capsys):
     assert cli.main(["scan", "--stereo", call, "--out", "one.json"]) == 0
     assert "wrote 1 candidate to one.json" in capsys.readouterr().err
+
+
+def _see_all(text):
+    return shlex.split(text.split("See all: ")[1].splitlines()[0])
+
+
+def _moments(text):
+    return re.findall(r"t=[\d.]+s \w+", text)
+
+
+def test_rank_see_all_for_a_transcript_keeps_the_roles(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "calls").mkdir()
+    # Standard role names, swapped on purpose: losing the flags would score the wrong side.
+    turns = [("agent", 0, 2), ("user", 6, 8), ("agent", 9, 10), ("user", 14, 16), ("agent", 23, 24)]
+    (tmp_path / "calls" / "t.json").write_text(json.dumps(
+        [{"role": r, "start": s, "end": e, "text": "x"} for r, s, e in turns]))
+    flags = ["--caller-role", "agent", "--agent-role", "user"]
+    assert cli.main(["check", "--rank", "--transcript", "calls/t.json", *flags]) == 0
+    first = capsys.readouterr().out
+    cmd = _see_all(first)
+    assert cmd == ["hotato", "check", "--transcript", "calls/t.json", "--rank", "--all", *flags]
+    assert cli.main(cmd[1:]) == 0
+    assert _moments(capsys.readouterr().out)[:1] == _moments(first)[:1] != []
+
+
+def test_rank_see_all_for_the_demo_call_runs(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    flags = ["--caller-channel", "right", "--min-gap", "0.05"]
+    assert cli.main(["check", "--rank", "--demo", *flags]) == 0
+    cmd = _see_all(capsys.readouterr().out)
+    assert cmd == ["hotato", "check", "--demo", "--rank", "--all", *flags]
+    assert cli.main(cmd[1:]) == 0

@@ -1458,9 +1458,18 @@ def _cmd_investigate(args) -> int:
             flags.append("--confirm-channels")
         if args.min_gap != DEFAULT_MIN_GAP_SEC:
             flags += ["--min-gap", str(args.min_gap)]
+        for name, value in (("--caller-role", args.caller_role), ("--agent-role", args.agent_role)):
+            if value:
+                flags += [name, value]
         if args.state:
-            flags += ["--state", args.state]
-        source = _recording_ref(args.source, []) if args.source else None
+            flags += ["--state", _path_arg(args.state)]
+        source = None  # a pulled call: render_text names its --stack and --call-id
+        if args.source:
+            source = _recording_ref(args.source, [])
+        elif args.transcript:
+            source = shlex.join(["--transcript", _path_arg(args.transcript)])
+        elif args.demo:
+            source = "--demo"
         print(_investigate.render_text(result, show_all=args.all, source_ref=source, flags=flags))
     return code
 
@@ -2075,11 +2084,14 @@ def _cmd_compare(args) -> int:
     return 0
 
 
+def _path_arg(path):
+    """A path that argparse cannot take for an option."""
+    return os.path.join(".", path) if path.startswith("-") else path
+
+
 def _recording_ref(path, channel_flags):
     """Shell arguments for checking the same file with the same channels."""
-    if path.startswith("-"):
-        path = os.path.join(".", path)
-    return shlex.join([path, *channel_flags])
+    return shlex.join([_path_arg(path), *channel_flags])
 
 
 def _cmd_autopsy(args) -> int:
