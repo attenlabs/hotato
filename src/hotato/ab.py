@@ -116,10 +116,10 @@ def compare_trials(a: Dict[str, Optional[bool]], b: Dict[str, Optional[bool]],
 
 def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
                    seed: Optional[int] = None, noise: Optional[Sequence[str]] = None,
-                   pinned: Optional[Dict[str, dict]] = None) -> Dict[str, Optional[bool]]:
+                   pinned: Optional[List[dict]] = None) -> Dict[str, Optional[bool]]:
     """Replay every pinned contract (and ``variants`` variants of each) against
     ``replay["target"]``; return ``{trial id: held, or None if not scorable}``.
-    ``pinned``, when given, is filled with each pinned call's measurement."""
+    ``pinned``, when given, gets each pinned call's measurement appended."""
     from . import contract as _contract
     from . import variants as _variants
     from .replay_hosted import HOSTED_KINDS
@@ -128,10 +128,12 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     trials: Dict[str, Optional[bool]] = {}
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
-        one = _measured(r)
-        trials[f"{r['id']}/pinned"] = one["passed"]
+        if r.get("scorable") is False:
+            trials[f"{r['id']}/pinned"] = None
+        else:
+            trials[f"{r['id']}/pinned"] = bool(r["passed"])
         if pinned is not None:
-            pinned[f"{r['id']}/pinned"] = one
+            pinned.append(_measured(r))
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
@@ -142,38 +144,58 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     return trials
 
 
+def _no_result(r: Dict[str, Any]) -> Optional[str]:
+    """Why one replayed contract has no usable result, in fixed words that name
+    nothing private; None when it has one."""
+    if r.get("authenticity") == "tampered":
+        return "the pin was altered"
+    if r.get("scorable") is False:
+        failed = str(r.get("not_scorable_reason") or "").startswith("replay failed")
+        return "the replay failed" if failed else "the call could not be scored"
+    if not r.get("verdict_eligible", True):
+        return "the score was refused"
+    if (r.get("assertions") or {}).get("exit_code") == 2:
+        return "a check saved with it could not be decided"
+    return None
+
+
 def _measured(r: Dict[str, Any]) -> Dict[str, Any]:
-    """The verdict and timings of one replayed contract. ``passed`` is None when
-    there is no usable result: the replay failed, the score was refused, the
-    contract was altered, or a check stored in it could not be decided. A stored
-    check that fails counts as not passed (``other_checks`` is then False)."""
-    m = r["measurement"]
-    usable = (r.get("scorable") is not False and r.get("verdict_eligible", True)
-              and r.get("authenticity") != "tampered")
-    code = r["assertions"].get("exit_code") if r.get("assertions") else None
-    if code not in (None, 0, 1):
-        usable = False
-    checks = None if code is None else code == 0
+    """The result and timings of one replayed contract, for the before/after
+    view only: the pass rates above keep their own rule. ``passed`` is None, and
+    ``no_result`` says why, when nothing usable was measured. A check saved in
+    the contract that fails makes it not passed."""
+    m, why = r["measurement"], _no_result(r)
+    checks = None
+    if r.get("assertions"):
+        undecided = r["assertions"]["summary"]["deterministic"]["inconclusive"]
+        checks = ("fail" if r["assertions"]["exit_code"] == 1
+                  else "not decided" if undecided else "pass")
     return {
+        "trial": f"{r['id']}/pinned",
         "expect": r["expect"],
-        "passed": bool(r["passed"]) and checks is not False if usable else None,
-        "other_checks": checks if usable else None,
-        "did_yield": m["did_yield"] if usable else None,
-        "seconds_to_yield": m["seconds_to_yield"] if usable else None,
-        "talk_over_sec": m["talk_over_sec"] if usable else None,
+        "passed": None if why else bool(r["passed"]) and checks != "fail",
+        "no_result": why,
+        "other_checks": None if why else checks,
+        "did_yield": None if why else m["did_yield"],
+        "seconds_to_yield": None if why else m["seconds_to_yield"],
+        "talk_over_sec": None if why else m["talk_over_sec"],
         "caller_pcm_sha256": (r.get("replay") or {}).get("caller_pcm_sha256"),
     }
 
 
-def _pair_pinned(a: Dict[str, dict], b: Dict[str, dict]) -> List[Dict[str, Any]]:
+def _pair_pinned(a: List[dict], b: List[dict]) -> List[Dict[str, Any]]:
+    """Both agents ran the same contracts in the same order, so calls pair by
+    position: two contracts that share an id stay two calls. Nothing is paired
+    when the contracts changed between the two runs."""
+    if [r["trial"] for r in a] != [r["trial"] for r in b]:
+        return []
     out = []
-    for key in sorted(set(a) | set(b)):
-        ra, rb = a.get(key), b.get(key)
-        heard = [r["caller_pcm_sha256"] if r else None for r in (ra, rb)]
+    for ra, rb in zip(a, b):
+        heard = [r["caller_pcm_sha256"] for r in (ra, rb)]
         out.append({
-            "trial": key, "expect": (ra or rb or {})["expect"],
+            "trial": ra["trial"], "expect": ra["expect"],
             "same_caller_audio": heard[0] == heard[1] if all(heard) else None,
-            **{side: {k: v for k, v in r.items() if k not in ("expect", "caller_pcm_sha256")} if r else None
+            **{side: {k: v for k, v in r.items() if k not in ("trial", "expect", "caller_pcm_sha256")}
                for side, r in (("a", ra), ("b", rb))},
         })
     return out
@@ -318,8 +340,8 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
     check_noise_target(noise, ra["target"])
     check_noise_target(noise, rb["target"])
     reserve_calls([ra, rb], contracts, variants)
-    pa: Dict[str, dict] = {}
-    pb: Dict[str, dict] = {}
+    pa: List[dict] = []
+    pb: List[dict] = []
     ta = collect_trials(contracts, ra, variants, seed, noise, pinned=pa)
     tb = collect_trials(contracts, rb, variants, seed, noise, pinned=pb)
     res = compare_trials(ta, tb, confidence=confidence)
@@ -356,12 +378,15 @@ def _pinned_lines(res: Dict[str, Any]) -> List[str]:
     pinned = res.get("pinned") or []
     if len(pinned) != 1:
         return []
-    return [f"pinned call, {side.upper()}: " + (
-                measurement_line(pinned[0][side])
-                if (pinned[0][side] or {}).get("did_yield") is not None else "not measured") + (
-                "; another check saved with it failed"
-                if (pinned[0][side] or {}).get("other_checks") is False else "")
-            for side in ("a", "b")]
+    lines = []
+    for side in ("a", "b"):
+        one = pinned[0][side]
+        said = f"no result: {one['no_result']}" if one["no_result"] else measurement_line(one)
+        if one["other_checks"] in ("fail", "not decided"):
+            said += ("; another check saved with it failed" if one["other_checks"] == "fail"
+                     else "; another check saved with it could not be decided")
+        lines.append(f"pinned call, {side.upper()}: {said}")
+    return lines
 
 
 def render_text(res: Dict[str, Any]) -> str:

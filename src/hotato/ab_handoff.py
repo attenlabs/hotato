@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 from . import audio_scan as _audio_scan
 from . import handoff as _handoff
@@ -45,11 +45,11 @@ def check_path(path: str) -> None:
         raise ValueError(f"--handoff cannot write there: {exc.strerror or exc}") from exc
 
 
-def _usable(side: Optional[dict]) -> bool:
-    return bool(side) and side["passed"] is not None and side["did_yield"] is not None
+def _usable(side: dict) -> bool:
+    return side["passed"] is not None and side["did_yield"] is not None
 
 
-def pair_status(before: Optional[dict], after: Optional[dict]) -> str:
+def pair_status(before: dict, after: dict) -> str:
     """One pinned call's status. Nothing is FIXED unless both sides were
     measured: a crashed or refused replay is NOT SCORABLE."""
     if not (_usable(before) and _usable(after)):
@@ -82,12 +82,12 @@ def _call(n: int, pair: Dict[str, Any]) -> str:
 
     want = ("the agent stops when the caller speaks" if pair["expect"] == "yield"
             else "the agent keeps talking")
-    note = "" if status != UNSCORABLE else (
-        "<p>At least one version could not be measured on this call, so there is no result.</p>")
+    note = "".join(f"<p>{name}: no result, {s['no_result'] or 'the call could not be scored'}.</p>"
+                   for name, s in (("Before", before), ("After", after)) if not _usable(s))
     checks = ""
     if any(_usable(s) and s["other_checks"] is not None for s in (before, after)):
         checks = ("<tr><th>Other checks saved with this call</th>"
-                  f"{cells(lambda s: 'FAIL' if s['other_checks'] is False else 'PASS')}</tr>")
+                  f"{cells(lambda s: (s['other_checks'] or 'none').upper())}</tr>")
     return (
         f'<h2>Pinned call {n}: <span class="sev {status.split()[0]}">{status}</span></h2>'
         f"<p>Expected: {want}.</p>{note}"
@@ -99,8 +99,12 @@ def _call(n: int, pair: Dict[str, Any]) -> str:
 
 def render_html(res: Dict[str, Any]) -> str:
     from . import __version__
+    from ._engine.score import ScoreConfig as _ScoreConfig
 
+    limit = _ScoreConfig().max_search_sec
     pairs: List[Dict[str, Any]] = res["pinned"]
+    if not pairs:
+        raise ValueError("--handoff refused: the pinned contracts changed during the run, so no call can be paired")
     if any(p["same_caller_audio"] is False for p in pairs):
         raise ValueError("--handoff refused: the two versions did not hear the same caller audio")
     found = [pair_status(p["a"], p["b"]) for p in pairs]
@@ -120,8 +124,9 @@ def render_html(res: Dict[str, Any]) -> str:
         f'<p class="banner">{_handoff.NO_AUDIO_BANNER}</p>'
         "<h1>The same calls, before and after</h1>"
         f"<p>{summary}</p>" + "".join(_call(i, p) for i, p in enumerate(pairs, 1))
-        + "<p>Times start when the caller speaks and end at the agent's first stop. "
-        "Anything the agent says after that stop is not measured here.</p>" + same
+        + "<p>Times start when the caller speaks and end at the agent's first stop, or after "
+        f"{limit:g} seconds if it does not stop. Anything the agent says after that is not "
+        "measured here.</p>" + same
         + "<p>Left out on purpose: audio, transcripts, agent commands, call ids, file names "
         f"and paths.</p><p>hotato {_handoff._e(__version__)}</p></body></html>\n")
 

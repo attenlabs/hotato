@@ -181,8 +181,10 @@ def test_ab_and_its_page_agree_on_an_altered_pin(tmp_path, capsys):
     assert cli.main(["ab", "--contracts", pins, "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
                      "--out", str(tmp_path / "o"), "--handoff", str(page), "--format", "json"]) == 0
     res = json.loads(capsys.readouterr().out)
-    assert res["trials"] == 0 and res["trial_results"][0]["b"] is None
-    assert "NOT SCORABLE 1" in page.read_text(encoding="utf-8")
+    assert [t["b"] for t in res["trial_results"]] == [True], "the pass rate keeps its released rule"
+    assert res["pinned"][0]["b"]["passed"] is None
+    html = page.read_text(encoding="utf-8")
+    assert "NOT SCORABLE 1" in html and "After: no result, the pin was altered." in html
 
 
 @pytest.mark.parametrize("name", ["page.txt", "folder.html", "a-file/page.html", "x" * 300 + ".html"])
@@ -207,7 +209,8 @@ def test_ab_handoff_refuses_a_folder_it_cannot_write(tmp_path):
 
 
 def _side(passed, stop=0.2, talk=0.2, checks=None):
-    return {"passed": passed, "other_checks": checks, "did_yield": None if passed is None else stop is not None,
+    return {"passed": passed, "no_result": None if passed is not None else "the replay failed",
+            "other_checks": checks, "did_yield": None if passed is None else stop is not None,
             "seconds_to_yield": stop, "talk_over_sec": talk}
 
 
@@ -226,21 +229,56 @@ def test_ab_handoff_status(before, after, status):
 
 
 def test_ab_handoff_says_when_another_saved_check_is_what_failed():
-    html = ab_handoff.render_html(_result(_side(False), _side(False, checks=False)))
-    assert ">STILL FAILING<" in html and "Other checks saved with this call" in html
+    html = ab_handoff.render_html(_result(_side(False, checks="not decided"), _side(False, checks="fail")))
+    assert ">STILL FAILING<" in html
+    assert "Other checks saved with this call</th><td>NOT DECIDED</td><td>FAIL</td>" in html
     assert "Other checks" not in ab_handoff.render_html(_result(_side(False), _side(True)))
 
 
 def test_ab_terminal_says_when_another_saved_check_failed():
-    lines = ab._pinned_lines(_result(_side(False), _side(False, checks=False)))
+    lines = ab._pinned_lines(_result(_side(False), _side(False, checks="fail")))
     assert "another check" not in lines[0] and lines[1].endswith("; another check saved with it failed")
+    lines = ab._pinned_lines(_result(_side(None), _side(True, checks="not decided")))
+    assert lines[0] == "pinned call, A: no result: the replay failed"
+    assert lines[1].endswith("; another check saved with it could not be decided")
+
+
+def test_ab_page_result_cells_and_the_time_limit():
+    html = ab_handoff.render_html(_result(_side(False, stop=None, talk=3.0), _side(True)))
+    assert "<th>Result</th><td>FAIL</td><td>PASS</td>" in html
+    assert "or after 3 seconds if it does not stop" in html
+
+
+def test_ab_keeps_a_refused_score_as_a_failure_in_the_gate(monkeypatch):
+    """A broken new version must not leave the pass rate: --fail-on-worse reads it."""
+    from hotato import contract
+    row = {"id": "c", "expect": "yield", "passed": False, "scorable": True, "verdict_eligible": False,
+           "assertions": None, "measurement": {"did_yield": None, "seconds_to_yield": None, "talk_over_sec": None}}
+    monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": [row, dict(row, passed=True)]})
+    pinned = []
+    assert ab.collect_trials("x", {"target": {"kind": "cmd"}}, pinned=pinned) == {"c/pinned": True}
+    monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": [row]})
+    assert ab.collect_trials("x", {"target": {"kind": "cmd"}}) == {"c/pinned": False}
+    assert len(pinned) == 2 and pinned[0]["no_result"] == "the score was refused"
+    assert len(ab._pair_pinned(pinned, pinned)) == 2, "two contracts with one id stay two calls"
+    assert ab._pair_pinned(pinned, pinned[:1]) == []
+
+
+def test_ab_prints_the_comparison_even_when_the_page_cannot_be_written(contracts, tmp_path, monkeypatch, capsys):
+    def full(*a):
+        raise ValueError("disk full")
+    monkeypatch.setattr(ab_handoff, "write", full)
+    assert cli.main(["ab", "--contracts", contracts, "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
+                     "--out", str(tmp_path / "o"), "--handoff", str(tmp_path / "p.html")]) == 2
+    assert "B held 2 of 2" in capsys.readouterr().out
 
 
 def test_ab_handoff_refuses_different_caller_audio_and_audio_bytes(tmp_path, monkeypatch):
-    heard = [{"expect": "yield", "caller_pcm_sha256": h, **_side(True)} for h in "xyx"] + [
-        {"expect": "yield", "caller_pcm_sha256": None, **_side(None)}]
-    same = [ab._pair_pinned({"k": heard[0]}, {"k": h})[0]["same_caller_audio"] for h in heard]
+    heard = [{"trial": "k", "expect": "yield", "caller_pcm_sha256": h, **_side(True)} for h in ("x", "y", "x", None)]
+    same = [ab._pair_pinned(heard[:1], [h])[0]["same_caller_audio"] for h in heard]
     assert same == [True, False, True, None]
+    with pytest.raises(ValueError, match="no call can be paired"):
+        ab_handoff.render_html({**_result(_side(False), _side(True)), "pinned": []})
     res = _result(_side(False), _side(True), same_caller_audio=False)
     with pytest.raises(ValueError, match="same caller audio"):
         ab_handoff.write(res, str(tmp_path / "p.html"), cli._atomic_write_text)
@@ -252,15 +290,16 @@ def test_ab_handoff_refuses_different_caller_audio_and_audio_bytes(tmp_path, mon
 
 @pytest.mark.parametrize("change", [
     {"scorable": False}, {"verdict_eligible": False}, {"authenticity": "tampered"},
-    {"assertions": {"exit_code": 2}}])
+    {"assertions": {"exit_code": 2, "summary": {"deterministic": {"inconclusive": 1}}}}])
 def test_a_refused_measurement_is_not_a_result(change):
-    row = {"expect": "yield", "passed": True, "scorable": True, "verdict_eligible": True,
+    row = {"id": "c", "expect": "yield", "passed": True, "scorable": True, "verdict_eligible": True,
            "authenticity": "unsigned", "assertions": None,
            "measurement": {"did_yield": True, "seconds_to_yield": 0.2, "talk_over_sec": 0.2}}
     assert ab._measured(row)["passed"] is True
-    failed = ab._measured({**row, "assertions": {"exit_code": 1}})
-    assert failed["passed"] is False and failed["other_checks"] is False
-    assert ab._measured({**row, "assertions": {"exit_code": 0}})["passed"] is True
+    for code, undecided, passed, shown in ((1, 0, False, "fail"), (0, 0, True, "pass"), (0, 1, True, "not decided")):
+        got = ab._measured({**row, "assertions": {
+            "exit_code": code, "summary": {"deterministic": {"inconclusive": undecided}}}})
+        assert (got["passed"], got["other_checks"]) == (passed, shown)
     refused = ab._measured({**row, **change})
     assert refused["passed"] is None and refused["did_yield"] is None
 

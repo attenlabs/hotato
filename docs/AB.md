@@ -32,9 +32,8 @@ both and `--replay-max-calls` caps that total.
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
 
-A pinned call holds when its timing and every check saved with it pass.
-Trials one agent could not complete (a recording that cannot be scored, a pin
-that was altered, a saved check that cannot be decided, or a call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
+Trials one agent could not complete (a recording that cannot be scored, or a
+call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
 listed. A local agent that dies on a variant counts as failed there. `ab.json` and `ab.md` are written to `--out`
 (default `.hotato/ab/`).
 
@@ -49,11 +48,19 @@ hotato ab --contracts contracts \
 
 The page shows each pinned call before (A) and after (B): pass or fail, how
 long the agent took to first stop, and how long both were talking up to that
-stop. If the agent stops and then talks over the caller again, the page does
-not show it. It holds no audio, transcript, agent command, call id, file name
-or path. A call without a usable result on both versions (the agent crashed,
-the score was refused, the pin was altered, a saved check could not be decided)
-is marked NOT SCORABLE, never FIXED. Variants are not on the page.
+stop (or over 3 seconds, if it does not stop). If the agent stops and then
+talks over the caller again, the page does not show it. It holds no audio,
+transcript, agent command, call id, file name or path.
+
+- NOT SCORABLE, never FIXED: a call without a usable result on both versions.
+  The page says why: the replay failed, the call could not be scored, the score
+  was refused, or the pin was altered.
+- Other checks saved with the call are shown as PASS, FAIL or NOT DECIDED. A
+  failed one makes the call FAIL. One that could not be decided counts the way
+  the pin's `inconclusive_policy` says.
+- The page is stricter than the pass rate above. The pass rate looks at timing
+  only, so it can count a call the page marks FAIL or NOT SCORABLE. Variants
+  are in the pass rate and not on the page.
 
 ## Exit codes
 
