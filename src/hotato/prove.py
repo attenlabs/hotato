@@ -28,7 +28,7 @@ The verdict is FAIL-CLOSED:
 * Zero activated lanes is a usage error (exit 2): a proof of nothing is
   refused, not an empty pass.
 
-Share-safe by construction: the proof carries verdicts, counts, relative
+Share-safe by construction: the proof carries verdicts, counts, timings, relative
 input names, and sha256 digests only -- no transcript text, no audio bytes,
 no absolute path, no environment value. ``content_id`` is a full content
 address (the failure-record pattern): sha256 over the canonical proof JSON
@@ -287,6 +287,27 @@ def _lane(lane: str, verdict: str, counts: Dict[str, Any],
     return entry
 
 
+def _replay_issue(row: dict) -> str:
+    """Never copy agent stderr, target details or free text into a proof."""
+    error = (row.get("replay") or {}).get("error")
+    if error:
+        if error.startswith("the agent process"):
+            return "replay failed: agent process stopped early; check its stderr"
+        if error.startswith("the agent did not answer"):
+            return "replay failed: frame timeout; flush one reply per caller frame"
+        if error.startswith("extra bytes"):
+            return "replay failed: extra stdout bytes; send logs to stderr"
+        if error.startswith(("the agent failed after", "the agent did not exit",
+                             "the agent did not close stdout")):
+            return "replay failed: agent did not shut down cleanly after the last frame"
+        if error.startswith("replay needs a two-channel"):
+            return "replay failed: pin a two-channel recording with a separate caller channel"
+        return "replay failed: no recording scored; check the target and docs/REPLAY.md"
+    if "not talking at the caller onset" in (row.get("not_scorable_reason") or ""):
+        return "not scorable: agent not talking at caller onset; start it mid-answer"
+    return "not scorable: check the caller onset and channel mapping"
+
+
 def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
                     sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from . import contract as _contract
@@ -321,6 +342,14 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     entry = _lane("contracts", verdict, counts, evidence)
     # "frozen": the stored clip was re-scored, the agent was not tested.
     entry["mode"] = _em.of(res)
+    if replay is not None and res["count"] == 1:
+        row = res["results"][0]
+        if not row["scorable"]:
+            entry["replay_issue"] = _replay_issue(row)
+        elif row["verdict_eligible"] and not res["tampered"]:
+            # One pin only: no identifiers needed to match a timing to a call.
+            entry["measurement"] = {k: row["measurement"][k] for k in
+                                    ("did_yield", "seconds_to_yield", "talk_over_sec")}
     return entry
 
 
@@ -607,6 +636,19 @@ def _table_rows(proof: Dict[str, Any]) -> List[Dict[str, str]]:
     return rows
 
 
+def _replay_line(entry: dict) -> Optional[str]:
+    if entry["lane"] != "contracts":
+        return None
+    m = entry.get("measurement")
+    if not m:
+        return entry.get("replay_issue")
+    from .report import _s
+
+    yielded = (f"yielded after {_s(m['seconds_to_yield'])}" if m["did_yield"]
+               else "did not yield")
+    return f"Pinned call: agent {yielded}; talk-over {_s(m['talk_over_sec'])}"
+
+
 def _scope_subline(proof: Dict[str, Any]) -> str:
     """The one line under the headline: what a PASS at this claim scope
     establishes, or why a non-pass did not establish it."""
@@ -682,6 +724,8 @@ def render_text(proof: Dict[str, Any],
     for entry in proof["lanes"]:
         if entry.get("refusal"):
             lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
+        if detail := _replay_line(entry):
+            lines.append(f"  {detail}")
     if proof_path:
         lines.append(f"proof: {proof_path}")
     for entry in proof["lanes"]:
@@ -742,6 +786,9 @@ def render_md(proof: Dict[str, Any]) -> str:
     ]
     for r in _table_rows(proof):
         lines.append(f"| {r['lane']} | {r['verdict']} | {r['counts']} |")
+    for entry in proof["lanes"]:
+        if detail := _replay_line(entry):
+            lines += ["", detail]
     lines += [
         "",
         f"- claim_scope: {proof['claim_scope']}",
@@ -752,7 +799,7 @@ def render_md(proof: Dict[str, Any]) -> str:
         "",
         "Every number above is one existing command's own measurement "
         "(contract verify, suite run, verify, gauntlet); the proof carries "
-        "verdicts, counts, relative input names, and sha256 digests only.",
+        "verdicts, counts, timings, relative input names, and sha256 digests only.",
     ]
     note = _contracts_note(proof)
     if note:

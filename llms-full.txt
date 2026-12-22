@@ -2132,6 +2132,14 @@ with.
 with the interpreter running hotato, so no `python` path is needed.
 `demo:buggy` runs the version that keeps talking.
 
+With one pin, `prove --replay-agent` shows when the agent yielded and how
+long it talked over the caller. `did not yield` is not a zero-second yield.
+The fixed demo goes silent **on** the third consecutive speech frame. With
+20 ms frames that can mean 40 ms of overlap, not 60 ms.
+The contracts lane in `proof.json` carries the scorer's `measurement`.
+If the replay failed or was not scorable, look for `replay_issue` instead.
+For a yield test, the agent must already be speaking when the caller starts.
+
 ## Agent targets
 
 | `--agent` | What it is |
@@ -2171,7 +2179,11 @@ later.
 | `HOTATO_REPLAY_CONTRACT_ID` / `HOTATO_REPLAY_EXPECT` | which contract, and its label |
 
 Read `FRAME_BYTES` from stdin, write `FRAME_BYTES` to stdout and flush,
-until stdin closes. Anything on stderr is kept and shown if the call fails.
+until stdin closes. Then exit zero. Extra stdout bytes, a nonzero exit or
+a shutdown timeout fail the replay even after the last frame. Log to stderr.
+For local debugging, `hotato contract verify contracts --replay --agent TARGET`
+runs the agent again and can show the tail of stderr on a process failure.
+Keep that output private; the contracts lane's `replay_issue` omits stderr.
 
 A minimal agent loop:
 

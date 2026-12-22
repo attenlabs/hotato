@@ -365,23 +365,42 @@ class _PipeAgent:
         del self._buf[:need]
         return out
 
-    def close(self) -> None:
+    def close(self, *, check=False) -> None:
         try:
             if self._proc.stdin and not self._proc.stdin.closed:
                 self._proc.stdin.close()
         except OSError:
             pass
+        timed_out = False
         try:
             self._proc.wait(timeout=self._timeout)
         except subprocess.TimeoutExpired:
+            timed_out = True
             self._proc.kill()
             self._proc.wait()
-        for stream in (self._proc.stdout, self._proc.stderr):
+        try:
+            if not check:
+                return  # don't mask an earlier exchange error
+            if timed_out:
+                raise ReplayError("the agent did not exit after stdin closed")
+            if self._proc.returncode:
+                self._err_reader.join(timeout=1.0)
+                raise ReplayError(self._why(
+                    f"the agent failed after the last frame (exit code {self._proc.returncode})"))
+            # Excess output can be in the last read or still in the pipe.
+            # Require the reader's EOF marker, not just a momentarily empty queue.
             try:
-                if stream:
-                    stream.close()
-            except OSError:
-                pass
+                if self._buf or self._q.get(timeout=self._timeout) is not None:
+                    raise ReplayError("extra bytes on agent stdout; write logs to stderr")
+            except queue.Empty:
+                raise ReplayError("the agent did not close stdout") from None
+        finally:
+            for stream in (self._proc.stdout, self._proc.stderr):
+                try:
+                    if stream:
+                        stream.close()
+                except OSError:
+                    pass
 
 
 class _WsAgent:
@@ -543,6 +562,7 @@ def replay_call(
     echo_used = None
     if echo:
         d, gain, echo_used = _echo_params(echo, rate, frame_ms)
+    complete = False
     try:
         for i in range(n_frames):
             if pace == "realtime":
@@ -554,8 +574,12 @@ def replay_call(
                 frame = _leak(frame, agent_pcm, i * fs, d, gain)
             sent += frame
             agent_pcm += agent.exchange(frame)
+        complete = True
     finally:
-        agent.close()
+        if target["kind"] == "cmd":
+            agent.close(check=complete)
+        else:
+            agent.close()
     if echo_used:
         return _finish(out_wav, bytes(sent[:len(caller)]), bytes(agent_pcm), src,
                        target, rate=rate, frame_ms=frame_ms, n_frames=n_frames,
