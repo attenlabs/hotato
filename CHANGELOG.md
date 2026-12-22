@@ -13,6 +13,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - A report's fix drawer says "First setting to check" once, then gives each platform's setting on its own line and keeps any "only if" condition.
 - A report with no audio clip no longer says it contains a recording, even with `--include-audio` or a file name that looks like a media header.
 - The README says to record the caller and agent on separate channels before its first own-recording command.
+- A replayed `cmd:` agent that crashes, hangs or prints extra bytes on stdout after its last frame now fails the replay; it used to pass. Agents must exit zero when stdin closes and log to stderr.
+- `hotato prove --replay-agent` on one pinned call prints when the agent yielded and how long it talked over the caller, and says why a replay could not be scored. `proof.json` carries the same as `measurement` or `replay_issue`.
 - The listening report prints the exact `hotato pin` command for each moment that can be pinned, and names the caller and agent channels beside the timeline with the flag that swaps them.
 - Docs, generated starter files and the pinning skill say a contract contains call audio, and stage one named contract instead of all of `contracts/`.
 - A mono recording no longer reads as cleared for talk-over: the brief line says mono measures silence only and how to export separate channels, and `--trust-only --diarize` is described as a separation check, not a talk-over score.
