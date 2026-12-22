@@ -8,57 +8,36 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
-- `hotato check` and `hotato scan` no longer hear steady line noise (street, fan, hiss) up to -27 dBFS as nonstop speech, which reported talk-over on calls that had none. Speech less than about 6 dB above that noise is not counted.
-- A listening report that holds call audio opens with a warning not to share the file, and names `--handoff` for a summary without audio.
-- The talk-over tile reads "Talk-over: agent cut in", matching the explanation under it.
-- A report's fix drawer says "First setting to check" once, then gives each platform's setting on its own line and keeps any "only if" condition.
-- A report with no audio clip no longer says it contains a recording, even with `--include-audio` or a file name that looks like a media header.
-- The README says to record the caller and agent on separate channels before its first own-recording command.
-- A replayed `cmd:` agent that crashes, hangs or prints extra bytes on stdout after its last frame now fails the replay; it used to pass. Agents must exit zero when stdin closes and log to stderr.
-- `hotato prove --replay-agent` on one pinned call prints when the agent yielded and how long it talked over the caller, and says why a replay could not be scored. `proof.json` carries the same as `measurement` or `replay_issue`.
-- The listening report prints the exact `hotato pin` command for each moment that can be pinned, and names the caller and agent channels beside the timeline with the flag that swaps them.
-- Docs, generated starter files and the pinning skill say a contract contains call audio, and stage one named contract instead of all of `contracts/`.
-- A mono recording no longer reads as cleared for talk-over: the brief line says mono measures silence only and how to export separate channels, and `--trust-only --diarize` is described as a separation check, not a talk-over score.
-- The report's next step for a pinnable moment is `hotato pin`, before any replay; it no longer suggests replay for moments that cannot be pinned.
-- An unknown `--platform` says to omit the flag to check the recording anyway, instead of suggesting a different platform.
-- The GitHub Action no longer passes `HOTATO_APP_TOKEN` to the `hotato` replay it runs, and it escapes the values in its `::error` and `::warning` lines, so a message with a newline, `%`, `:` or `,` prints as one intact annotation.
-- `hotato report` shows `n/a` for a timing that is not a number instead of stopping with an error.
-- The GitHub Action fails a run that breaches a project limit (it used to report a pass), keeps the transcript by running `contract verify` when one is given, and still posts its pull request comment after a failed gate, so a stale passing comment is replaced.
-- The package lists Python 3.14, which the full test lane already covers.
-- `hotato connect --setup cartesia` prints a recording scaffold for Cartesia: every agent call is already saved with a recording (unless zero data retention is on), hotato reads it as mono (scored only behind `--allow-mono`), and the `hotato scan --from cartesia --allow-mono` command (#298, thanks @kanalia7355).
-- `hotato connect --help` names every `--setup` stack, read from the same list the command accepts (#297, thanks @haseemajaz).
-- JSON: `check --rank` keeps the original rank and ref in `next[]`, but `command` is now nullable. A refused row has `command: null`, `not_pinnable` and empty `eligible_actions`. `candidates[]` in rank state, analyze and demo reports and `scan.unlisted[]` also carry `eligible_actions`. Overlaps can carry `echo_covered` or `verdict_eligible`; folder calls list `pin_refs`. Analyze config records channel indices. Single-recording CLI scans add `folder_path` (the local absolute directory). Monitor and cloud incidents can carry `verdict_eligible` and `two_channel`.
-- Candidate promotion verifies kind and time against the source. A stereo or paired-track onset must match an overlap within 0.02 seconds. Fixture provenance names `hotato pin` or `hotato pin --promote`.
+## [2.10.0](https://github.com/attenlabs/hotato/compare/v2.9.1...v2.10.0) (2026-12-22)
 
-- One shared rule for which moments can become a yield/hold test: only a barge-in or a talk-over. Dead air, a slow reply and a suspected echo are refused, with the same message in `hotato pin` (by id, by `--promote` ref, by `--onset`), `contract create` and the MCP tools, and the refusal names the rows that can be pinned. A refused pin writes no file.
-- `hotato check --rank` and `hotato scan` show no pin command for a row that cannot be pinned; they print `not pinnable: <why>` instead. Check and scan JSON carry an `eligible_actions` field per row.
-- The scan demo page shows pin commands only on rows that can be pinned, using the current `hotato pin --promote` command, and writes the JSON file the commands name beside the page.
-- Removed retired command names (`start`, `analyze`, `fixture promote`, `investigate`) from output text, the failure-record demo line and the docs.
-- `spec/incident_actions_vectors.json` holds shared test vectors for the rule, so a second implementation can be checked against the same cases.
+**In short.** Steady line noise (street, fan, hiss) no longer reads as talk-over. Reports are safer to share: `--handoff` writes a summary with no audio. A replay now fails when your agent crashes, and shows how long the agent talked over the caller. Thanks to @kanalia7355 (Cartesia setup) and @haseemajaz (`connect --help`).
+
+**Read this before you update.** These can change a passing job or a script that reads hotato's files:
+
+- `hotato check call.wav` writes its report to `hotato-output/local/listen-apx-<id>.html`. It no longer writes `hotato-output/autopsy-apx-<id>.html`.
+- `hotato check WAV --out PATH` writes the whole-call report and no longer exits 1 on a failed moment. Add `--score-yield` for the old behaviour.
+- The GitHub Action counts every pinned recording in the talk-over and P95 reply limits. It used to leave out the known-failing ones, so these numbers move and a job can change from pass to fail, or back.
+- The GitHub Action runs `contract verify` when you give it a transcript, so the contract's own checks can now fail the job.
+- A replayed `cmd:` agent that crashes, hangs or prints extra bytes on stdout fails the replay.
+- `hotato pin` accepts only a barge-in or a talk-over. With `--onset`, the time must be within 0.02 s of where one starts.
+- `hotato pin` refuses a call where the caller talks far more than the agent, because the channels may be swapped. Run `hotato check` again with `--caller-channel left` or `right` to confirm them, then pin.
+- JSON: `command` can be null in `check --rank`, `hotato-output/autopsy-apx-<id>.json` drops `source`, `source_path` and `report_path` (local paths are kept in `hotato-output/local/`), and the MCP `check` tool returns an empty `report_path`.
+- The contracts suite name in JUnit files and the badge text changed: a pass on a stored clip now says the agent was not run.
+
+The details are below.
+
 ### Added
 
+- The README says to record the caller and agent on separate channels before its first own-recording command.
+- `hotato prove --replay-agent` on one pinned call prints when the agent yielded and how long it talked over the caller, and says why a replay could not be scored. `proof.json` carries the same as `measurement` or `replay_issue`.
+- The listening report prints the exact `hotato pin` command for each moment that can be pinned, and names the caller and agent channels beside the timeline with the flag that swaps them.
+- The package lists Python 3.14, which the full test lane already covers.
+- `hotato connect --setup cartesia` prints a recording scaffold for Cartesia: every agent call is already saved with a recording (unless zero data retention is on), hotato reads it as mono (scored only behind `--allow-mono`), and the `hotato scan --from cartesia --allow-mono` command (#298, thanks @kanalia7355).
+- `spec/incident_actions_vectors.json` holds shared test vectors for the rule, so a second implementation can be checked against the same cases.
 - `spec/swap_check_vectors.json` holds golden cases (including the 1.0 s, 1.5 times and two-turn edges and missing first speech) for the channel-swap check. These cases are also available for browser parity checks.
 - `check` and `pin` accept `--aligned` with `--caller`/`--agent` (`aligned=True` in Python). This attests a common start, required when lengths differ by more than 0.5 s. Direct pair scores include `pair_alignment`. The same guard applies to mono pairs in `prove` and Deepgram ingest.
 - `hotato check` and `hotato check --trust-only` warn when the two channels are almost the same signal (a mono call copied to both, then re-encoded or given a different gain). Exactly equal channels were already refused; this only warns.
 - `channel_mapping.source` may be `browser-toggle`, and `swap_check` may carry `suspected_under_default`, in reports made on the hotato.dev/try page. See `docs/CHANNELS.md`.
-
-### Changed
-
-- `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
-- Short mono gaps are labeled SILENCE, not LATENCY SPIKE. Mono findings no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
-- `contract verify` JSON adds `evidence_mode` (replay, frozen, none). Proof JSON still uses the contracts lane's `mode`. Machine verdicts and exit codes are unchanged. Frozen successes display as RE-SCORED.
-- A replay with no recording due to replay errors reports `none` in verify and proof. Badge JSON also distinguishes mock suites and unsuccessful replay attempts. Verify notification `text` includes evidence; `describe` help strings reflect the new wording.
-- JUnit: contract create, contract verify and prove now qualify the contracts `testsuite` name by evidence and add the `hotato.evidence` property. Testcase IDs are unchanged.
-- Badge endpoint JSON changes `label`, `message` and `color` for frozen and empty results. Incident JSON keeps `kind` but updates `fix` strings `why` and `text`. `pin` text and unsigned label output are shorter; `prove` omits the text content ID.
-
-- Every result now carries one evidence mode: replay, frozen or none. A pass from a stored clip says the agent was not run in prove, contract verify, the PR comment, the job summary, JUnit and the README badge. The badge reads "stored clip | hotato N/M re-scored" in grey for a stored-clip pass, "voice tested" in green only after a replay, and "no contracts" when nothing is pinned.
-- The starter CI step is named "Re-score pinned clips (stored evidence; does not run your agent)", prints a notice when no contracts are pinned, and ships a commented replay step.
-- `check`, `scan` and `pin` use plain incident names ("Did not stop when interrupted", "Started before the caller finished"), say "first setting to check", and hedge the cause. The default channel-mapping line only prints when the swap check is suspected or with `--verbose`. The pin output drops the `next:` block.
-- Tagline: names the setting to check, and replays the caller against your agent in CI.
-## [Unreleased]
-
-### Added
-
 - `hotato check call.wav --handoff [PATH]` writes `handoff-apx-<id>.html` and `.json` (schema `hotato.handoff.v1`): the file to send to engineering. It never holds audio, the file name, a local path or a transcript, and it scans its own output and deletes it (exit 2) on any sign of audio. It holds a recording fingerprint and the call id when known; `--no-call-id` drops the call id. The retest command appears only for barge-in and talk-over incidents. The exit code comes from `--fail-on` only.
 - `--include-audio` writes a report that contains audio: the file name says `contains-audio`, with a red banner and `<meta name="hotato-contains-audio">`. `--embed-audio` is a deprecated alias and prints a warning.
 - `--score-yield` keeps the older scored-moment report for `check WAV --out`.
@@ -66,10 +45,28 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Changed
 
+- A listening report that holds call audio opens with a warning not to share the file, and names `--handoff` for a summary without audio.
+- Docs, generated starter files and the pinning skill say a contract contains call audio, and stage one named contract instead of all of `contracts/`.
+- `hotato connect --help` names every `--setup` stack, read from the same list the command accepts (#297, thanks @haseemajaz).
+- JSON: `check --rank` keeps the original rank and ref in `next[]`, but `command` is now nullable. A refused row has `command: null`, `not_pinnable` and empty `eligible_actions`. `candidates[]` in rank state, analyze and demo reports and `scan.unlisted[]` also carry `eligible_actions`. Overlaps can carry `echo_covered` or `verdict_eligible`; folder calls list `pin_refs`. Analyze config records channel indices. Single-recording CLI scans add `folder_path` (the local absolute directory). Monitor and cloud incidents can carry `verdict_eligible` and `two_channel`.
+- Candidate promotion verifies kind and time against the source. A stereo or paired-track onset must match an overlap within 0.02 seconds. Fixture provenance names `hotato pin` or `hotato pin --promote`.
+- One shared rule for which moments can become a yield/hold test: only a barge-in or a talk-over. Dead air, a slow reply and a suspected echo are refused, with the same message in `hotato pin` (by id, by `--promote` ref, by `--onset`) and the MCP tools, and the refusal names the rows that can be pinned. A refused pin writes no file.
+- `hotato check --rank` and `hotato scan` show no pin command for a row that cannot be pinned; they print `not pinnable: <why>` instead. Check and scan JSON carry an `eligible_actions` field per row.
+- The scan demo page shows pin commands only on rows that can be pinned, using the current `hotato pin --promote` command, and writes the JSON file the commands name beside the page.
+- Removed retired command names (`start`, `analyze`, `fixture promote`, `investigate`) from output text, the failure-record demo line and the docs.
+- `hotato check` and `hotato scan --stereo` read the channel-swap check through one function (`channels.assess_mapping`).
+- Short mono gaps are labeled SILENCE, not LATENCY SPIKE. Mono findings no longer carry the "dead-air-after-caller" failure-pattern link: one mixed channel cannot say who stopped.
+- `contract verify` JSON adds `evidence_mode` (replay, frozen, none). Proof JSON still uses the contracts lane's `mode`. Machine verdicts and exit codes are unchanged. Frozen successes display as RE-SCORED.
+- A replay with no recording due to replay errors reports `none` in verify and proof. Badge JSON also distinguishes mock suites and unsuccessful replay attempts. Verify notification `text` includes evidence; `describe` help strings reflect the new wording.
+- JUnit: contract create, contract verify and prove now qualify the contracts `testsuite` name by evidence and add the `hotato.evidence` property. Testcase IDs are unchanged.
+- Badge endpoint JSON changes `label`, `message` and `color` for frozen and empty results. Incident JSON keeps `kind` but updates `fix` strings `why` and `text`. `pin` text and unsigned label output are shorter; `prove` omits the text content ID.
+- Every result now carries one evidence mode: replay, frozen or none. A pass from a stored clip says the agent was not run in prove, contract verify, the PR comment, the job summary, JUnit and the README badge. The badge reads "stored clip | hotato N/M re-scored" in grey for a stored-clip pass, "voice tested" in green only after a replay, and "no contracts" when nothing is pinned.
+- The starter CI step is named "Re-score pinned clips (stored evidence; does not run your agent)", prints a notice when no contracts are pinned, and ships a commented replay step.
+- `check`, `scan` and `pin` use plain incident names ("Did not stop when interrupted", "Started before the caller finished"), say "first setting to check", and hedge the cause. The default channel-mapping line only prints when the swap check is suspected or with `--verbose`. The pin output drops the `next:` block.
+- Tagline: names the setting to check, and replays the caller against your agent in CI.
 - `check --handoff --format json` adds `schema`, `audio_included`, `json_path`, fingerprints and the handoff fields to the v1 required keys; `incidents[].t_sec`/`fix` mirror `start_sec`/`platform_fix`. CLI `report_path` identifies the actual destination. MCP `check` keeps v1 but withholds paths (`report_path` is empty; no `source`, `source_path`, `envelope_path`, `json_path` or file links), omits raw arguments from `command` and replaces raw errors with safe diagnostics.
 - Persisted `autopsy-<id>.json` drops `source`, `report_path`, `envelope_path`, `trace.source_format` and incident `trace_evidence`; `source_path` moves to `local/autopsy-<id>.json`. `pin` can still read older inline paths. Folder summaries omit `directory_path`, use ids for `directory`, `calls[].source` and swap filenames, relative report names and generic `refused` entries.
 - Audio-free `--out` omits raw trace and live settings. Scored copies and CSV exports use `recording` for the single event id and title label and blank the provenance side `path`. The demo battery's `--out` copy also omits audio unless requested.
-
 - **Default report moves.** `hotato check call.wav` writes the listening view (with audio) to `hotato-output/local/listen-apx-<id>.html` with a "contains audio, not for sharing" banner. `hotato-output/autopsy-apx-<id>.html` is no longer written; `autopsy-apx-<id>.json` (used by `pin`) stays.
 - `check WAV --out PATH` no longer silently switches to the scored-moment yield report and its exit 1; it writes the same whole-call report as `check WAV` (no audio unless `--include-audio`). Use `--score-yield` (or `--onset`/`--expect`) for the old behaviour.
 - Library `run_autopsy(embed_audio=...)` now defaults to `False`.
@@ -77,6 +74,18 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ### Fixed
 
+- `--caller-channel` now confirms the channels: a call that looked swapped can then be pinned and gives a verdict. Before, naming the channel changed nothing.
+- `hotato check` and `hotato scan` no longer hear steady line noise (street, fan, hiss) below about -27 dBFS as nonstop speech, which reported talk-over on calls that had none. Speech less than about 6 dB above that noise is not counted.
+- The talk-over tile reads "Talk-over: agent cut in", matching the explanation under it.
+- A report's fix drawer says "First setting to check" once, then gives each platform's setting on its own line and keeps any "only if" condition.
+- A report with no audio clip no longer says it contains a recording, even with `--include-audio` or a file name that looks like a media header.
+- A replayed `cmd:` agent that crashes, hangs or prints extra bytes on stdout after its last frame now fails the replay; it used to pass. Agents must exit zero when stdin closes and log to stderr.
+- A mono recording no longer reads as cleared for talk-over: the brief line says mono measures silence only and how to export separate channels, and `--trust-only --diarize` is described as a separation check, not a talk-over score.
+- The report's next step for a pinnable moment is `hotato pin`, before any replay; it no longer suggests replay for moments that cannot be pinned.
+- An unknown `--platform` says to omit the flag to check the recording anyway, instead of suggesting a different platform.
+- The GitHub Action no longer passes `HOTATO_APP_TOKEN` to the `hotato` replay it runs, and it escapes the values in its `::error` and `::warning` lines, so a message with a newline, `%`, `:` or `,` prints as one intact annotation.
+- `hotato report` shows `n/a` for a timing that is not a number instead of stopping with an error.
+- The GitHub Action counts known-failing recordings in the project limits (a breach on one of those used to pass), keeps the transcript by running `contract verify` when one is given, and still posts its pull request comment after a failed gate, so a stale passing comment is replaced.
 - `check WAV --no-audio --out FILE` exited 2 ("unrecognized arguments"); `--no-audio` is accepted wherever `--out` is.
 - README, SECURITY.md and docs no longer tell people to share with `--no-audio`.
 

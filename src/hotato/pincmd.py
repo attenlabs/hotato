@@ -272,6 +272,7 @@ def run_pin(
         agent_channel=agent_ch,
         max_time_to_yield_sec=max_time_to_yield_sec,
         max_talk_over_sec=max_talk_over_sec,
+        confirm_channels=mapping.get("source") == "flag",
         reviewer_principal=reviewer,
         force=force,
     )
@@ -282,7 +283,7 @@ def run_pin(
         "incident_kind": inc["kind"],
         "scan_kind": scan_kind,
         "t_sec": inc["t_sec"],
-        "source": doc.get("source"),
+        "source": doc.get("source") or os.path.basename(source_path),
         "expect": chosen,
         "expect_source": "--expect" if expect else "incident kind",
         "max_time_to_yield_sec": max_time_to_yield_sec,

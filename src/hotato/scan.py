@@ -644,7 +644,7 @@ def scan_recording(
         health = trust.trust_report(path, caller_channel=caller_channel,
                                     agent_channel=agent_channel, cfg=cfg,
                                     mode=trust.VERDICT_MODE_CONTRACT, frames_out=shared,
-                                    channel_map_confirmed=channel_map_confirmed)
+                                    channel_map_confirmed=channel_map_confirmed or channel_explicit)
         frames = shared.get("frames")
         if frames is None:
             raise ValueError("recording has one channel; supply separate caller and agent channels")

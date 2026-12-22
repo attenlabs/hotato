@@ -678,6 +678,13 @@ def _score_exit(env, no_fail, *, list_unjudged=False, local_names=None):
     return process_exit_code(env)
 
 
+def _channels_confirmed(args) -> bool:
+    """The user confirmed which channel is the caller: --confirm-channels, or by
+    naming it with --caller-channel."""
+    return bool(getattr(args, "confirm_channels", False)
+                or getattr(args, "channel_explicit", False))
+
+
 def _cmd_run(args) -> int:
     backend = getattr(args, "backend", "energy")
     # A battery runs on an explicit --suite, OR on --scenarios and --audio given
@@ -771,7 +778,7 @@ def _cmd_run(args) -> int:
             mono=getattr(args, "mono", None),
             caller_channel=args.caller_channel,
             agent_channel=args.agent_channel,
-            channel_map_confirmed=getattr(args, "confirm_channels", False),
+            channel_map_confirmed=_channels_confirmed(args),
             # K6: the `hotato run` COMMAND is a load-bearing verdict surface, so
             # it routes the stereo verdict through the channel-mapping
             # verdict-eligibility gate (a swapped/high-crosstalk recording refuses
@@ -1437,7 +1444,7 @@ def _cmd_investigate(args) -> int:
             min_gap=args.min_gap,
             top=args.top,
             state_path=args.state,
-            channel_map_confirmed=args.confirm_channels,
+            channel_map_confirmed=_channels_confirmed(args),
             demo=args.demo,
         )
     if args.format == "json":
@@ -1589,7 +1596,7 @@ def _cmd_contract_create(args) -> int:
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
         include_identifiers=args.include_identifiers,
-        confirm_channels=args.confirm_channels,
+        confirm_channels=_channels_confirmed(args),
         require_eligible=getattr(args, "require_eligible", False),
         reviewer_principal=args.reviewer,
         human_review_attested=args.i_attest_human_review,

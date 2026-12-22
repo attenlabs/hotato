@@ -770,7 +770,8 @@ def _resolve_raw_input(*, from_candidate, stereo, caller, agent, folder,
         if "channel_mapping" in doc or "caller_channel" in (doc.get("config") or {}):
             caller_ch, agent_ch = _fixture.candidate_channels(doc, 0, 1)
             inputs.update(caller_channel=caller_ch, agent_channel=agent_ch)
-        if (doc.get("trust") or {}).get("channel_map_confirmed"):
+        if ((doc.get("trust") or {}).get("channel_map_confirmed")
+                or (doc.get("channel_mapping") or {}).get("source") == "flag"):
             inputs["confirm_channels"] = True
         return (
             inputs,

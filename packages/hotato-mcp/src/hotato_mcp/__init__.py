@@ -1,7 +1,7 @@
 """hotato-mcp: runs hotato's MCP server (stdio). All behaviour lives in hotato."""
 
 # The hotato release number; scripts/sync_version.py moves it with each release.
-__version__ = "2.9.1"
+__version__ = "2.10.0"
 
 
 def main(argv=None) -> int:
