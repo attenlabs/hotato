@@ -666,7 +666,8 @@ def scan_recording(
     if blocked:
         for candidate in result["candidates"] + result["unlisted"]:
             if candidate["eligible_actions"]:
-                candidate.update(verdict_eligible=False, eligible_actions={})
+                trust.mark_verdict_refused(candidate, health)
+                candidate["eligible_actions"] = {}
         result["note"] = "Advisory timing only; the channel verdict was refused."
     from . import channels as _channels
 

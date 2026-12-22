@@ -287,6 +287,7 @@ VERDICT_INELIGIBLE_REASON = (
     "channel mapping unconfirmed: suspected swap/crosstalk; confirm mapping "
     "or supply provider metadata"
 )
+LEAKAGE_REASON = "cross-channel leakage; export the two voices separately"
 
 # The reason the `run` / MCP run gate emits when it refuses a verdict for
 # genuine CROSS-CHANNEL LEAKAGE (the principled, correlation-based signal: one
@@ -1262,7 +1263,8 @@ def trust_report(
         verdict_ineligible_reason = None  # not_scorable_reason already explains
     elif verdict_conflict:
         verdict_eligible = False
-        verdict_ineligible_reason = VERDICT_INELIGIBLE_REASON
+        verdict_ineligible_reason = (LEAKAGE_REASON if channel_map_confirmed
+                                     else VERDICT_INELIGIBLE_REASON)
     else:
         verdict_eligible = True
         verdict_ineligible_reason = None
@@ -1311,6 +1313,13 @@ def _clip_block(peak: float, clipped_fraction: float) -> dict:
         "clipped_fraction": round(clipped_fraction, 6),
         "clipped": clipped_fraction >= CLIP_WARN_FRACTION,
     }
+
+
+def mark_verdict_refused(row: dict, report: dict) -> None:
+    """Keep the cause on saved rows so pin can explain the same refusal."""
+    row["verdict_eligible"] = False
+    if report.get("channel_map_confirmed") and report.get("crosstalk_verdict_refused"):
+        row["crosstalk_verdict_refused"] = True
 
 
 def _finalize(base: dict, *, channels, crosstalk, scorability, warnings,

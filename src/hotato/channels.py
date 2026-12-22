@@ -74,12 +74,19 @@ def settle_agent_channel(args, argv: Optional[List[str]]) -> None:
     was not given, the agent is the other channel (0), not the default 1."""
     if not hasattr(args, "caller_channel") or not hasattr(args, "agent_channel"):
         return
-    args.channel_explicit = any(
-        a == "--caller-channel" or a.startswith("--caller-channel=")
-        for a in (argv or []))
-    given = any(a == "--agent-channel" or a.startswith("--agent-channel=")
-                for a in (argv or []))
-    if (not given and isinstance(args.caller_channel, int)
+    # Keep the user's spelling for follow-up commands, not inferred defaults.
+    args.channel_flags = []
+    given = set()
+    argv = argv or []
+    for i, token in enumerate(argv):
+        if token == "--":
+            break
+        flag = token.split("=", 1)[0]
+        if flag in ("--caller-channel", "--agent-channel"):
+            given.add(flag)
+            args.channel_flags.extend(argv[i:i + (1 if "=" in token else 2)])
+    args.channel_explicit = "--caller-channel" in given
+    if ("--agent-channel" not in given and isinstance(args.caller_channel, int)
             and args.caller_channel == 1 and args.agent_channel == 1):
         args.agent_channel = 0
 

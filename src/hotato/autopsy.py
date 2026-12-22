@@ -781,7 +781,7 @@ def run_autopsy(
 
     for inc in incidents:
         if mode == "stereo" and not trust_rep.get("verdict_eligible", True):
-            inc["verdict_eligible"] = False
+            _trust.mark_verdict_refused(inc, trust_rep)
         inc["eligible_actions"] = _rule.eligible_actions_json(_rule.normalize(
             inc, two_channel=bool(mode == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind"))))
 
@@ -992,6 +992,8 @@ def pin_line(result: dict, brief: bool = False) -> str:
     if not no and any(i.get("severity") == "CRITICAL" for i in incs):
         if brief:
             return f"pin: {apx}"
+        if len(incs) == 1:
+            return f"pin: {apx}  (incident {apx}#1)"
         return f"pin: {apx}  (incidents {apx}#1..#{len(incs)})"
     if not ok:
         return f"pin: {apx}  (nothing to pin; {'; '.join(no)})"

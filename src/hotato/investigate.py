@@ -548,7 +548,8 @@ def run_investigate(
     if not verdict_status["eligible"]:
         scan_note = "Advisory timing only; the channel verdict was refused."
         for c in candidates:
-            c.update(verdict_eligible=False, eligible_actions={})
+            _trust.mark_verdict_refused(c, trust_rep)
+            c["eligible_actions"] = {}
 
     prior = load_state(state_path)
     run_no = (prior.get("run", 0) if prior else 0) + 1
@@ -893,11 +894,16 @@ def _capture_and_health_lines(result: dict) -> list:
 
 
 def _verdict_lines(vs: dict) -> list:
+    from . import trust
+
     if vs["eligible"]:
         return ["  verdict path: eligible (a labeled event here can carry a "
                 "yield/hold verdict)"]
+    refusal = f"  verdict path: REFUSED ({vs['mode']} mode): {vs['reason']}"
+    if vs["reason"] == trust.LEAKAGE_REASON:
+        return [refusal]
     return [
-        f"  verdict path: REFUSED ({vs['mode']} mode): {vs['reason']}",
+        refusal,
         "    the candidates shown are still timing facts, never a "
         "verdict; fix crosstalk or rerun check --rank with "
         "--confirm-channels after verifying the mapping",
@@ -947,7 +953,7 @@ def _story_lead_index(nexts: list, cands: list) -> int:
     return min(enumerate(nexts), key=key)[0]
 
 
-def render_text(result: dict, *, show_all: bool = False) -> str:
+def render_text(result: dict, *, show_all: bool = False, channel_flags=()) -> str:
     from . import scan as _scan
 
     t = result["trust"]
@@ -1016,9 +1022,10 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
                                        else n["not_pinnable"]))
     elif len(nexts) > 1:
         more = len(nexts) - 1
+        flags = shlex.join(["--rank", "--all", *channel_flags])
         lines.append(
             f"  {more} more candidate(s). See all: hotato check "
-            f"{_investigate_input_ref(result)} --rank --all"
+            f"{_investigate_input_ref(result)} {flags}"
         )
     lines.append(f"  state remembered at: {result['state_path']}")
     return "\n".join(lines)
