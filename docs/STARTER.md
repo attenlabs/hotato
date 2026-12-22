@@ -145,13 +145,13 @@ hotato pin --stereo call.wav --onset 42.18 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
-Commit the resulting `contracts/refund-cutoff-001.hotato/` directory. The
-next push runs it through the CI gate above.
-
 **A contract bundle contains call audio** (`audio/event.wav`). If this
 repo is or could become public, commit a sanitized fixture (synthetic or
 consent-cleared) and keep customer contracts in a private repository or
 controlled artifact storage. See [`CONTRACTS.md`](CONTRACTS.md).
+
+If approved, commit only `contracts/refund-cutoff-001.hotato/`. The next
+push runs it through the CI gate above.
 
 ## Read more
 

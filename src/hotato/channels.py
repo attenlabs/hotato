@@ -89,6 +89,16 @@ def _at_least(value: float, threshold: float) -> bool:
     return value >= threshold or math.isclose(value, threshold, rel_tol=1e-12)
 
 
+def swap_flag(caller_channel: Optional[int], agent_channel: Optional[int]) -> str:
+    """Reverse the selected pair, keeping both tracks on multichannel input."""
+    if agent_channel is None:
+        return "--caller-channel (the other side)"
+    if caller_channel is not None and max(caller_channel, agent_channel) > 1:
+        return f"--caller-channel {agent_channel} --agent-channel {caller_channel}"
+    side = side_name(agent_channel) if agent_channel in (0, 1) else str(agent_channel)
+    return f"--caller-channel {side}"
+
+
 def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[float],
                active_caller_sec: float, active_agent_sec: float,
                caller_turns: Optional[dict] = None,
@@ -114,14 +124,7 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
         and _at_least(active_caller_sec, SHAPE_RATIO * active_agent_sec)
         and _at_least(longest_caller_sec, SHAPE_RATIO * longest_agent_sec))
     suspected = by_first or by_shape
-    if agent_channel is not None and caller_channel is not None and max(
-            caller_channel, agent_channel) > 1:
-        flag = f"--caller-channel {agent_channel} --agent-channel {caller_channel}"
-    elif agent_channel is not None:
-        side = side_name(agent_channel) if agent_channel in (0, 1) else str(agent_channel)
-        flag = f"--caller-channel {side}"
-    else:
-        flag = "--caller-channel (the other side)"
+    flag = swap_flag(caller_channel, agent_channel)
     reason = None
     if by_first:
         when = (f"{fc:.1f} s" if fa is None else

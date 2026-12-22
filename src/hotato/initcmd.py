@@ -534,7 +534,8 @@ def _starter_hotato_md(stack: str) -> str:
         "\n"
         "## Next steps\n"
         "\n"
-        "1. Pin your first bad call as a contract and commit it.\n"
+        "1. Pin your first bad call. A contract contains call audio. "
+        "Commit only a bundle approved for this repo.\n"
         "2. Push; `.github/workflows/hotato-contracts.yml` re-scores the "
         "stored\n"
         "   clip on every pull request from here on (it does not run your "
@@ -927,7 +928,8 @@ def scaffold_ci(system: str, out_dir: str, *, force: bool = False) -> dict:
             "hotato pin --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts",
             "hotato prove --contracts contracts",
-            f"git add {shlex.quote(_as_posix(rel))} contracts",
+            "# A contract contains call audio. Stage it only if approved for this repo.",
+            f"git add {shlex.quote(_as_posix(rel))} contracts/refund-cutoff-001.hotato",
         ],
     }
 

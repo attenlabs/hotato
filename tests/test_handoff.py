@@ -460,6 +460,43 @@ def test_local_warning_no_clips():
     assert 'not for sharing' in handoff_mod.label_local_view('<body></body>').lower()
 
 
+def test_local_warning_for_audio_uri_without_player():
+    page = '<html><head></head><body><a href="data:audio/wav;base64,AAAA">Clip</a></body></html>'
+    labelled = handoff_mod.label_local_view(page)
+    assert "Local view: contains audio" in labelled
+    assert audio_scan.AUDIO_META.decode() in labelled
+
+
+def test_listening_command_pins_only_the_eligible_moment(work, private_call, capsys, monkeypatch):
+    args = ["check", str(private_call)]
+    code, out, err = _run([*args, "--format", "json"], capsys)
+    assert code == 0, err
+    path = next(work.glob("hotato-output/local/listen-*.html"))
+    page = path.read_bytes()
+    assert cli.main(args) == 0
+    assert path.read_bytes() == page
+
+    result = json.loads(out)
+    refs = [i["id"] for i in result["incidents"] if i["eligible_actions"].get("pin")]
+    assert len(refs) == 1 < len(result["incidents"])
+    assert re.findall(r'<code class="pin-cmd">hotato pin ([^<]+)</code>', page.decode()) == refs
+    assert cli.main(["pin", refs[0]]) == 0
+
+    from hotato import fixline
+
+    monkeypatch.setattr(fixline, "live_context", lambda *a, **kw: ({}, []))
+    assert cli.main([*args, "--from", "vapi", "--call-id", "private-call-937",
+                     "--handoff", "--no-call-id"]) == 0
+    htmls, docs = _handoff_files(work)
+    assert len(htmls) == len(docs) == 1
+    assert json.loads(docs[0].read_text())["source_call_id"] is None
+    for file in htmls + docs:
+        text = file.read_text()
+        assert "private-call-937" not in text
+        assert private_call.name not in text and str(work) not in text
+        assert not audio_scan.scan_file(file)
+
+
 @pytest.mark.parametrize("extra", [[], ["--include-audio"]])
 def test_clean_call_does_not_claim_to_contain_audio(work, capsys, extra):
     from hotato.turn_checks import write_stereo_wav

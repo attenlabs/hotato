@@ -110,12 +110,11 @@ talk-over figures differ because they are two measurements: `check` counts the
 overlap inside the caller's burst (2.48 s); the contract counts from the
 caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
-This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
-is content-addressed: the clipped audio, the frame-level evidence, the policy,
-and its own attestation. Commit it:
+**A contract contains call audio.** Only commit recordings you have permission
+to share with everyone who can read the repository. Stage just the demo contract:
 
 ```bash
-git add contracts/
+git add contracts/pin-6b6440627a76-1-barge-in.hotato
 git commit -m 'Pin the demo talk-over as a hotato contract'
 ```
 
@@ -145,7 +144,7 @@ If `python` is not found, use `python3` or the interpreter hotato was
 installed with; `hotato pin` prints the exact command. Use `--buggy` instead
 of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
 place of the stand-in. `check` writes `hotato-output/` and `prove` writes
-`.hotato/`; add both to `.gitignore` and commit `contracts/`.
+`.hotato/`; add both to `.gitignore`.
 
 Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
 while the failure reproduces. Run the same check on every pull request with the

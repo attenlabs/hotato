@@ -5757,8 +5757,8 @@ def build_parser(include_registered: bool = True,
             "  hotato contract create --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
             "  hotato contract verify contracts --junit hotato.xml\n"
-            "  Commit the config and the contract; the pipeline gates every "
-            "push from here on."
+            "  A contract contains call audio. Commit the config and only "
+            "contracts approved for this repo."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
