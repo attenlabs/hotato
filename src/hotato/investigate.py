@@ -1201,7 +1201,8 @@ def _next_ladder(result: dict) -> list:
     if not m.get("scorable") or not m.get("verdict_eligible", True):
         return []
     return [
-        "commit the bundle; this is the CI gate that re-checks it:",
+        "This bundle contains call audio. Commit it only if approved for this repo.",
+        "Re-check it in CI:",
         f"  {_pr_create_command(result)}",
     ]
 

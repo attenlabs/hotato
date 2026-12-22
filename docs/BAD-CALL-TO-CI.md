@@ -18,7 +18,8 @@ or talk-over row carries the exact label command; a dead-air or slow-reply
 row says `not pinnable` (a yield/hold test measures what the agent does when
 the caller cuts in, so it would test a different moment), so pick the
 number of a barge-in or talk-over row. `pin` writes a contract bundle (signed only with a key and human review) to
-`contracts/<contract-id>.hotato/`. Commit it, and CI gates on
+`contracts/<contract-id>.hotato/`. **The contract contains call audio.**
+Only commit it if approved for this repository. CI gates on
 `hotato prove --contracts contracts/`, which exits non-zero when a contract
 regresses.
 

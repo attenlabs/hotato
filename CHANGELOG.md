@@ -8,6 +8,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+- A listening report that holds call audio opens with a warning not to share the file, and names `--handoff` for a summary without audio.
+- The talk-over tile reads "Talk-over: agent cut in", matching the explanation under it.
+- A report's fix drawer says "First setting to check" once, then gives each platform's setting on its own line and keeps any "only if" condition.
+- A report with no audio clip no longer says it contains a recording, even with `--include-audio` or a file name that looks like a media header.
+- The README says to record the caller and agent on separate channels before its first own-recording command.
+- The listening report prints the exact `hotato pin` command for each moment that can be pinned, and names the caller and agent channels beside the timeline with the flag that swaps them.
+- Docs, generated starter files and the pinning skill say a contract contains call audio, and stage one named contract instead of all of `contracts/`.
 - A mono recording no longer reads as cleared for talk-over: the brief line says mono measures silence only and how to export separate channels, and `--trust-only --diarize` is described as a separation check, not a talk-over score.
 - The report's next step for a pinnable moment is `hotato pin`, before any replay; it no longer suggests replay for moments that cannot be pinned.
 - An unknown `--platform` says to omit the flag to check the recording anyway, instead of suggesting a different platform.

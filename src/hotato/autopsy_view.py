@@ -22,9 +22,11 @@ import wave
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
 
+from . import channels as _channels
 from . import errors as _errors
 from . import fixmap as _fixmap
 from . import scan as _scan
+from .handoff import CLIP_WARNING
 
 __all__ = [
     "MERGE_WINDOW_SEC", "CLIP_PAD_SEC", "CLIP_MAX_SEC", "AUDIO_CAP_BYTES",
@@ -691,7 +693,7 @@ text-decoration:none;background:var(--amber);z-index:2}
 .stem{position:absolute;width:2px;margin-left:-1px;background:var(--amber);opacity:.85}
 .stem.critical{background:var(--red)}
 .tick{position:absolute;font-size:11.5px;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
-.legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted);margin:0 0 8px}
 .sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .pcard{border-left:5px solid var(--amber)}
 .pcard.critical{border-left-color:var(--red)}
@@ -714,6 +716,7 @@ font:600 14px/1 ui-sans-serif,system-ui,sans-serif;padding:10px 16px;cursor:poin
 .mini .ax{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:2px}
 .row{margin:6px 0 0;font-size:14px}
 .row b{font-weight:650}
+.pin-cmd{user-select:all;overflow-wrap:anywhere}
 .small{color:var(--muted);font-size:12.5px;margin:8px 0 0}
 .well{border-left:5px solid var(--green)}
 .foot{margin:22px 0 0;font-size:14px}
@@ -952,7 +955,7 @@ def _tiles(card: dict, *, mono: bool = False) -> str:
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Talk-over: agent started first",
+        out.append(_tile("talk_over", to["severity"], "Talk-over: agent cut in",
                          f'{n} time{"" if n == 1 else "s"}',
                          "the agent started while the caller was still talking; "
                          "talking on through an interruption counts under barge-in"))
@@ -994,11 +997,11 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
         if generic:
             parts.append('<div class="small">Running on LiveKit, Pipecat, Vapi, Retell or Twilio? '
                          'Re-run with <code>--stack</code> and your platform\'s name for its exact setting name.</div>')
-    if (inc.get("eligible_actions") or {}).get("pin"):
-        # Cards can merge moments. Use the representative's rank, not the card number.
-        parts.append('<div class="row"><b>Save this moment as a test.</b> Run '
-                     f'<code>hotato pin ID#{_esc(inc["rank"])}</code> in the same folder. '
-                     'Replace ID with the ID after <code>pin:</code>, without any # suffix.</div>')
+    if inc.get("id") and (inc.get("eligible_actions") or {}).get("pin"):
+        # A merged card's number need not match its representative's rank.
+        command = f'hotato pin {inc["id"]}'
+        parts.append('<div class="row"><b>Save this moment as a test.</b> Run in the same folder: '
+                     f'<code class="pin-cmd">{_esc(command)}</code></div>')
     small = _smallprint(p, seen)
     if inc.get("trace_evidence"):
         parts.append(f'<div class="small itrace">Trace: {_esc(inc["trace_evidence"])}</div>')
@@ -1157,14 +1160,33 @@ def _fix_slot(p: dict) -> str:
         line = f"{name} {a} → {b}" if (a is not None and b is not None) else str(name)
         if fx.get("why"):
             line += f" ({fx['why']})"
+        advice = [line]
     elif isinstance(fx, list):
-        line = "; ".join(str(f.get("text", "")) for f in fx if isinstance(f, dict) and f.get("text"))
-        if not line:
+        # The card above already gives the full reason for each platform.
+        advice = []
+        for f in fx:
+            if not isinstance(f, dict) or not f.get("text"):
+                continue
+            text = str(f["text"])
+            platform = f.get("platform")
+            prefix = f"first setting to check ({platform}): "
+            if text.startswith(prefix):
+                action = text[len(prefix):]
+                why = f.get("why")
+                if f.get("setting") and why and action.endswith(f"; {why}"):
+                    # Pipecat's non-default strategy is a condition on the
+                    # setting, not part of the measurement we can omit.
+                    _, sep, condition = str(why).partition("; only if ")
+                    action = action.removesuffix(f"; {why}") + sep + condition
+                text = f"{action} ({_PLATFORM_NAMES.get(platform, platform)})"
+            advice.append(text)
+        if not advice:
             return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
     else:
-        line = str(fx)
+        advice = [str(fx)]
+    lines = "<br>".join(_esc(text) for text in advice)
     return ('<!-- SLOT change-this-setting -->'
-            f'<div class="fixslot" data-slot="change-this-setting"><b>First setting to check:</b> {_esc(line)}</div>')
+            f'<div class="fixslot" data-slot="change-this-setting"><b>First setting to check:</b> {lines}</div>')
 
 
 def _drawer(p, tracks, hop_by_track, duration, speech, words, clip=None) -> str:
@@ -1273,10 +1295,18 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
     body.append(_tiles(scorecard, mono=result["mode"] == "mono"))
     body.append(_incident_list(problems))
     # timeline
-    legend = ('<span><span class="sw" style="background:var(--caller)"></span>caller</span>'
-              '<span><span class="sw" style="background:var(--agent)"></span>agent</span>'
-              if result["mode"] != "mono" else
-              '<span><span class="sw" style="background:var(--caller)"></span>mixed audio</span>')
+    if result["mode"] == "mono":
+        legend = '<span><span class="sw" style="background:var(--caller)"></span>mixed audio</span>'
+    else:
+        caller, agent, hint = "caller", "agent", ""
+        if mapping and mapping.get("caller_channel") is not None:
+            caller += f': {mapping["caller_side"]}'
+            agent += f': {mapping["agent_side"]}'
+            flag = _channels.swap_flag(mapping["caller_channel"], mapping["agent_channel"])
+            hint = f'<span>Reversed? Use <code>{_esc(flag)}</code></span>'
+        legend = (f'<span><span class="sw" style="background:var(--caller)"></span>{_esc(caller)}</span>'
+                  f'<span><span class="sw" style="background:var(--agent)"></span>{_esc(agent)}</span>'
+                  + hint)
     body.append(f'<section class="card tl"><div class="legend">{legend}</div>'
                 + _timeline(problems, tracks, dur, result["mode"]) + "</section>")
     if trace is not None:
@@ -1334,8 +1364,10 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         '</details>')
     body.append("</main>")
     title = f'hotato: {result["source"]}, {verdict}'
+    has_audio = any(clips.get(p["number"]) for p in problems)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{_esc(title)}</title><style>{_CSS}</style></head><body>'
-            + "".join(body) + (f"<script>{_JS}</script>" if clips else "")
+            + (CLIP_WARNING if has_audio else "")
+            + "".join(body) + (f"<script>{_JS}</script>" if has_audio else "")
             + f"{attribution}</body></html>\n")

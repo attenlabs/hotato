@@ -460,6 +460,83 @@ def test_local_warning_no_clips():
     assert 'not for sharing' in handoff_mod.label_local_view('<body></body>').lower()
 
 
+def test_local_warning_for_audio_uri_without_player():
+    page = '<html><head></head><body><a href="data:audio/wav;base64,AAAA">Clip</a></body></html>'
+    labelled = handoff_mod.label_local_view(page)
+    assert "Local view: contains audio" in labelled
+    assert audio_scan.AUDIO_META.decode() in labelled
+
+
+def test_listening_command_pins_only_the_eligible_moment(work, private_call, capsys, monkeypatch):
+    args = ["check", str(private_call)]
+    code, out, err = _run([*args, "--format", "json"], capsys)
+    assert code == 0, err
+    path = next(work.glob("hotato-output/local/listen-*.html"))
+    page = path.read_bytes()
+    assert cli.main(args) == 0
+    assert path.read_bytes() == page
+
+    result = json.loads(out)
+    refs = [i["id"] for i in result["incidents"] if i["eligible_actions"].get("pin")]
+    assert len(refs) == 1 < len(result["incidents"])
+    assert re.findall(r'<code class="pin-cmd">hotato pin ([^<]+)</code>', page.decode()) == refs
+    assert cli.main(["pin", refs[0]]) == 0
+
+    from hotato import fixline
+
+    monkeypatch.setattr(fixline, "live_context", lambda *a, **kw: ({}, []))
+    assert cli.main([*args, "--from", "vapi", "--call-id", "private-call-937",
+                     "--handoff", "--no-call-id"]) == 0
+    htmls, docs = _handoff_files(work)
+    assert len(htmls) == len(docs) == 1
+    assert json.loads(docs[0].read_text())["source_call_id"] is None
+    for file in htmls + docs:
+        text = file.read_text()
+        assert "private-call-937" not in text
+        assert private_call.name not in text and str(work) not in text
+        assert not audio_scan.scan_file(file)
+
+
+@pytest.mark.parametrize("extra", [[], ["--include-audio"]])
+def test_clean_call_does_not_claim_to_contain_audio(work, capsys, extra):
+    from hotato.turn_checks import write_stereo_wav
+
+    from ._turn_audio import SR, clean_call
+
+    # ID3 is a media signature to the handoff scanner, not an embedded clip.
+    path = write_stereo_wav(work / "ID3.wav", *clean_call(), SR)
+    code, out, err = _run(["check", str(path), *extra], capsys)
+    assert code == 0, err
+    page = next(work.glob("hotato-output/local/listen-*.html")).read_text()
+    assert "<audio" not in page
+    assert audio_scan.AUDIO_META.decode() not in page
+    assert "contains audio" not in (page + out).lower()
+    assert "Contains a recording" not in page
+
+
+def test_listening_banners_match_rendered_clips(private_call):
+    from hotato import autopsy
+
+    _, page = autopsy.run_autopsy(str(private_call), embed_audio=True)
+    assert page.count(handoff_mod.CLIP_WARNING) == 1
+    assert "Talk-over: agent cut in" in page
+    for label, warning in [(handoff_mod.label_local_view, "Not for sharing"),
+                           (handoff_mod.label_audio_view, "Contains a recording"),
+                           (handoff_mod.label_demo_view, "Contains audio:")]:
+        labelled = label(page)
+        assert handoff_mod.CLIP_WARNING not in labelled
+        assert labelled.count(warning) == 1
+        assert "data:audio/wav" in labelled
+        assert labelled.count(audio_scan.AUDIO_META.decode()) == 1
+        empty = label("<html><head></head><body></body></html>")
+        assert audio_scan.AUDIO_META.decode() not in empty
+
+
+def test_audio_without_a_player_still_counts_as_audio():
+    assert handoff_mod.has_audio_player('<a href="data:audio/wav;base64,UklGRg==">clip</a>')
+    assert not handoff_mod.has_audio_player("<h1>ID3.wav</h1>")
+
+
 def test_folder_out_no_clips(work, private_call):
     assert cli.main(['check', '.', '--out', 'folder.html']) == 0
     assert not audio_scan.scan_file('folder.html')

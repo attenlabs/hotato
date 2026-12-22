@@ -20,12 +20,11 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from . import audio_scan as _audio_scan
-from . import pincmd as _pincmd
 
 __all__ = [
     "SCHEMA", "AudioInHandoff", "build_handoff", "render_handoff_html",
     "write_handoff", "label_local_view", "label_audio_view", "label_demo_view",
-    "contains_audio_name",
+    "contains_audio_name", "has_audio_player",
 ]
 
 SCHEMA = "hotato.handoff.v1"
@@ -73,6 +72,8 @@ def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Op
     if not pin:
         line = _rule.not_pinnable_line(_rule.normalize(inc))
         return None, line.replace("not pinnable: ", "no retest: ", 1)
+    from . import pincmd as _pincmd
+
     expect = pin["default_expect"]
     cmd = (f"hotato check <recording> --onset {float(inc['t_sec']):.2f} "
            f"--expect {expect} "
@@ -358,6 +359,9 @@ def contains_audio_name(path: str) -> str:
 
 def _inject(page: str, banner: str, meta: str) -> str:
     page = page.replace("</head>", meta + "</head>", 1) if meta else page
+    # Replace the standalone report warning with the output-specific banner.
+    if CLIP_WARNING in page:
+        return page.replace(CLIP_WARNING, banner, 1)
     return re.sub(r"<body([^>]*)>", lambda m: f"<body{m.group(1)}>{banner}",
                   page, count=1)
 
@@ -365,11 +369,21 @@ def _inject(page: str, banner: str, meta: str) -> str:
 _BANNER_STYLE = ("padding:10px 14px;font:700 15px system-ui,sans-serif;"
                  "color:#fff;background:%s")
 
+CLIP_WARNING = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">'
+                'This HTML file contains call audio. Do not share it. '
+                'Use <code>--handoff</code> for a summary without audio.</div>')
+
+
+def has_audio_player(page: str) -> bool:
+    """True when the page embeds call audio. The stricter handoff scan also
+    matches ordinary text, such as a file name with 'ID3' in it."""
+    return re.search(r"<audio\b|data:audio/", page, re.I) is not None
+
 
 def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
     """The local listening view: a banner, and the audio meta tag when the
     page really holds a clip."""
-    has_audio = bool(_audio_scan.scan_bytes(page.encode("utf-8")))
+    has_audio = has_audio_player(page)
     if has_audio:
         text = ("Local view: contains audio. Not for sharing. To send this "
                 f"call to engineering: hotato check {html.escape(recording_hint)} --handoff")
@@ -385,6 +399,8 @@ def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
 
 def label_audio_view(page: str) -> str:
     """A file written with ``--include-audio``: red banner and meta tag."""
+    if not has_audio_player(page):
+        return label_local_view(page)
     banner = (f'<div style="{_BANNER_STYLE % "#b00020"}">Contains a recording '
               "of the call. Do not forward.</div>")
     return _inject(page, banner, _audio_scan.AUDIO_META.decode())
@@ -393,6 +409,8 @@ def label_audio_view(page: str) -> str:
 def label_demo_view(page: str) -> str:
     """The bundled demo report: it plays the audio of the two bundled demo
     calls, so it says so (the audio is not anyone's call)."""
+    if not has_audio_player(page):
+        return page
     banner = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">Contains audio: the '
               "two bundled demo calls, played in this page. Do not forward.</div>")
     return _inject(page, banner, _audio_scan.AUDIO_META.decode())

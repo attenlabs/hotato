@@ -367,6 +367,31 @@ def test_a_pipecat_wait_names_the_strategy_that_has_it(kind):
     assert "only if the bot uses SpeechTimeoutUserTurnStopStrategy" in fix["text"]
 
 
+@pytest.mark.parametrize("kind", ["talk-over", "latency-spike"])
+def test_drawer_keeps_pipecat_condition(kind):
+    from hotato.autopsy_view import _fix_slot
+
+    fix = fixline.fix_for(INCIDENTS[kind], "pipecat")
+    slot = _fix_slot({"representative": {"fix": [fix]}})
+    assert "only if the bot uses SpeechTimeoutUserTurnStopStrategy" in slot
+    assert slot.lower().count("first setting to check") == 1
+
+
+def test_drawer_separates_platforms_even_at_live_limit():
+    from hotato.autopsy_view import _fix_slot
+
+    live = {"retell": {"config": {"interruption_sensitivity": 1}}}
+    fixes = fixline.fixes_for(INCIDENTS["barge-in"], fixline.PLATFORMS, live)
+    slot = _fix_slot({"representative": {"fix": fixes}})
+    assert slot.lower().count("first setting to check") == 1
+    lines = slot.split("<br>")
+    assert len(lines) == 4
+    assert "lower stopSpeakingPlan.voiceSeconds to 0.1 s (Vapi)" in lines[0]
+    assert "its maximum; no retell setting moves this further (Retell)" in lines[1]
+    assert "lower turn_handling.interruption.min_duration to 0.4 s (LiveKit)" in lines[2]
+    assert "lower VADParams.start_secs to 0.1 s (Pipecat)" in lines[3]
+
+
 def test_echo_and_short_sounds_are_not_proven_causes():
     assert 'may' in fixline.fix_for(INCIDENTS['echo-suspected'], 'vapi')['why']
     assert 'may' in fixline.fix_for(INCIDENTS['stopped-for-backchannel'], 'vapi')['why']

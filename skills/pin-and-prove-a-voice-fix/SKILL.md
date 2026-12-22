@@ -35,4 +35,5 @@ license: MIT
    re-scores the frozen clip, which only shows the failure was recorded.
 
 Rules: never delete or relabel a contract to turn CI green. Report a fix as
-done only after `hotato prove` exits 0. Commit `contracts/`.
+done only after `hotato prove` exits 0. A contract contains call audio.
+Commit only the specific `.hotato/` bundle the user approved for this repository.

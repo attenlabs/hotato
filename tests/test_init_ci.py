@@ -12,6 +12,7 @@ currently-registered CLI flag (cross-checked against `hotato describe`'s own
 manifest, so the configs cannot silently drift from the CLI)."""
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -213,6 +214,42 @@ def test_render_text_names_the_gate_and_the_docs(tmp_path):
     assert ".gitlab-ci.yml" in text
     assert f"hotato=={__version__}" in text
     assert "docs/CI.md" in text
+
+
+@pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
+def test_ci_stages_only_the_named_contract_after_audio_warning(tmp_path, system):
+    result = initcmd.scaffold_ci(system, str(tmp_path))
+    steps = result["next"]
+    assert [s for s in steps if s.startswith("git add ")] == [
+        f"git add {EXPECTED_FILES[system]} contracts/refund-cutoff-001.hotato"]
+    for text in ("\n".join(steps), initcmd.render_ci_text(result)):
+        assert text.index("contains call audio") < text.index("git add ")
+
+
+def test_ci_help_warns_before_commit(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        cli.build_parser().parse_args(["init", "ci", "--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    assert help_text.index("contains call audio") < help_text.index("Commit")
+
+
+@pytest.mark.parametrize("guide", ["AGENTS.md", "HOTATO.md"])
+def test_starter_guidance_does_not_commit_all_contracts(guide):
+    from hotato import initwire
+
+    text = (initwire._section_text("livekit") if guide == "AGENTS.md"
+            else initcmd._starter_hotato_md("livekit"))
+    assert "contains call audio" in text
+    assert "commit `contracts/`" not in text.lower()
+
+
+def test_quickstart_stages_only_the_demo_bundle():
+    guide = (Path(__file__).resolve().parents[1] / "docs/GETTING-STARTED.md").read_text(encoding="utf-8")
+    assert re.findall(r"^git add .*", guide, re.M) == [
+        "git add contracts/pin-6b6440627a76-1-barge-in.hotato"]
+    assert guide.index("contains call audio") < guide.index("git add ")
+    assert "commit `contracts/`" not in guide.lower()
 
 
 # --- every hotato flag in a generated config is a real CLI flag --------------

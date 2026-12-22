@@ -517,6 +517,13 @@ def test_investigate_label_prints_the_prove_next_step(call_wav, tmp_path):
     assert (tmp_path / "contracts").as_posix() in cmds[0]
 
 
+def test_investigate_label_warns_before_commit():
+    result = {"contract": {"measurement": {"scorable": True}}, "dir": "contracts/example.hotato"}
+    text = "\n".join(_investigate._next_ladder(result))
+    assert text.index("contains call audio") < text.lower().index("commit")
+    assert "hotato prove --contracts contracts" in text
+
+
 def test_investigate_label_ladder_hidden_when_not_ci_ready():
     # a not-scorable contract must not point at a CI gate that would refuse
     assert _investigate._next_ladder(

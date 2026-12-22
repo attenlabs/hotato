@@ -2,7 +2,7 @@
 
 import pytest
 
-from hotato import autopsy, autopsy_view, fixline, incident_actions
+from hotato import autopsy, autopsy_view, channels, fixline, incident_actions
 
 
 def test_mono_zero_does_not_clear_the_call_for_talk_over():
@@ -33,10 +33,37 @@ def test_report_points_to_pin_before_replay():
             autopsy_view.merge_problems([inc]), {}, {}, 0, version="test")
 
     html = page(True)
-    assert "hotato pin ID#2" in html and "pin:" in html
+    # Card 1 represents incident 2. The command must pin the incident.
+    assert '>hotato pin apx-0123456789ab#2</code>' in html and "pin:" in html
+    assert html.count("hotato pin ") == 1
+    assert "hotato pin ID" not in html and "Replace ID" not in html
     assert "--replay-agent ..." not in html
     blocked = page(False)
     assert "hotato pin" not in blocked and "hotato prove" not in blocked
+
+
+@pytest.mark.parametrize("caller,agent,flag", [
+    (0, 1, "--caller-channel right"),
+    (1, 0, "--caller-channel left"),
+    (2, 3, "--caller-channel 3 --agent-channel 2"),
+])
+def test_timeline_shows_selected_channels_and_how_to_swap(caller, agent, flag):
+    mapping = channels.mapping_block(caller, agent, caller != 0)
+    result = dict(source="call.wav", mode="stereo", channels=max(caller, agent) + 1,
+                  duration_sec=6, total_incidents=0, channel_mapping=mapping)
+    html = autopsy_view.render_page(result, [("caller", [0.1]), ("agent", [0.2])],
+                                   [], {}, {}, 0, version="test")
+    legend = html.split('<div class="legend">', 1)[1].split("</div>", 1)[0]
+    assert f'caller: {mapping["caller_side"]}' in legend
+    assert f'agent: {mapping["agent_side"]}' in legend
+    assert f"<code>{flag}</code>" in legend
+
+
+def test_mono_timeline_has_no_swap_instruction():
+    result = dict(source="mixed.wav", mode="mono", channels=1, duration_sec=6,
+                  total_incidents=0, channel_mapping=channels.mapping_block(None, None, False))
+    html = autopsy_view.render_page(result, [("audio", [0.1])], [], {}, {}, 0, version="test")
+    assert "mixed audio" in html and "--caller-channel" not in html
 
 
 def test_unknown_platform_can_still_check_the_recording():

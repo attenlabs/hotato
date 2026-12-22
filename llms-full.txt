@@ -84,6 +84,9 @@ Run the demo in an empty directory so its contract stays separate from yours.
 
 3. **Find.** Have your own recording? Choose one command below. Otherwise skip to step 4.
 
+   To detect talk-over and missed interruptions, record the caller and agent on separate channels.
+   A local mono file measures silence only.
+
    ```bash
    hotato check path/to/your-call.wav --platform vapi
    hotato scan --from vapi
@@ -547,12 +550,11 @@ talk-over figures differ because they are two measurements: `check` counts the
 overlap inside the caller's burst (2.48 s); the contract counts from the
 caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
-This writes `contracts/pin-6b6440627a76-1-barge-in.hotato`. The contract bundle
-is content-addressed: the clipped audio, the frame-level evidence, the policy,
-and its own attestation. Commit it:
+**A contract contains call audio.** Only commit recordings you have permission
+to share with everyone who can read the repository. Stage just the demo contract:
 
 ```bash
-git add contracts/
+git add contracts/pin-6b6440627a76-1-barge-in.hotato
 git commit -m 'Pin the demo talk-over as a hotato contract'
 ```
 
@@ -582,7 +584,7 @@ If `python` is not found, use `python3` or the interpreter hotato was
 installed with; `hotato pin` prints the exact command. Use `--buggy` instead
 of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
 place of the stand-in. `check` writes `hotato-output/` and `prove` writes
-`.hotato/`; add both to `.gitignore` and commit `contracts/`.
+`.hotato/`; add both to `.gitignore`.
 
 Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
 while the failure reproduces. Run the same check on every pull request with the
@@ -4835,7 +4837,8 @@ or talk-over row carries the exact label command; a dead-air or slow-reply
 row says `not pinnable` (a yield/hold test measures what the agent does when
 the caller cuts in, so it would test a different moment), so pick the
 number of a barge-in or talk-over row. `pin` writes a contract bundle (signed only with a key and human review) to
-`contracts/<contract-id>.hotato/`. Commit it, and CI gates on
+`contracts/<contract-id>.hotato/`. **The contract contains call audio.**
+Only commit it if approved for this repository. CI gates on
 `hotato prove --contracts contracts/`, which exits non-zero when a contract
 regresses.
 
@@ -12748,13 +12751,13 @@ hotato pin --stereo call.wav --onset 42.18 \
     --expect yield --id refund-cutoff-001 --out contracts
 ```
 
-Commit the resulting `contracts/refund-cutoff-001.hotato/` directory. The
-next push runs it through the CI gate above.
-
 **A contract bundle contains call audio** (`audio/event.wav`). If this
 repo is or could become public, commit a sanitized fixture (synthetic or
 consent-cleared) and keep customer contracts in a private repository or
 controlled artifact storage. See [`CONTRACTS.md`](CONTRACTS.md).
+
+If approved, commit only `contracts/refund-cutoff-001.hotato/`. The next
+push runs it through the CI gate above.
 
 ## Read more
 
