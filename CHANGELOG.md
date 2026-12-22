@@ -13,6 +13,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - In the terminal, `hotato ab` says that one call is too few to compare pass rates, instead of "no difference detected".
 - `hotato ab` says when its pass rate, which looks at timing only, counts a pinned call as held although a usable result is missing or another saved check failed.
 - `hotato ab` counts two contracts that share an id as two calls. The second one used to replace the first in the pass rate.
+- The commands hotato prints for you to copy keep the file, channels and settings you used, so they run as printed.
+- When hotato refuses a recording, it names the real reason, and "See all" keeps the transcript's speaker roles.
+- Two programs that save the same recording at the same time no longer fail on Windows.
 
 ## [2.10.0](https://github.com/attenlabs/hotato/compare/v2.9.1...v2.10.0) (2026-12-22)
 
