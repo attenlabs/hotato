@@ -411,7 +411,7 @@ def _two_contracts(tmp_path, contracts, *, mono_copies=0):
 def test_ab_hands_noise_and_the_cap_to_both_agents_and_the_trials(contracts, tmp_path, monkeypatch):
     from hotato import ab
     seen = []
-    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise:
+    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise, pinned=None:
                         seen.append((replay["max_calls"], variants, list(noise or []))) or {"x/pinned": True})
     agent = f"cmd:{sys.executable} {FAKE_AGENT} --fixed"
     res = ab.run_ab(contracts, agent, agent, variants=2, noise=["babble", "tv"], max_calls=7,
@@ -451,7 +451,7 @@ def test_improve_runs_every_round_with_the_same_noise(contracts, tmp_path, monke
     cfg.write_text("a\n")
     seen = []
     results = iter([{"x/pinned": False}, {"x/pinned": True}])
-    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise:
+    monkeypatch.setattr(ab, "collect_trials", lambda c, replay, variants, seed, noise, pinned=None:
                         seen.append((variants, list(noise or []))) or next(results))
     improve.run_improve(contracts, str(cfg), f"cmd:{sys.executable} {FAKE_AGENT} {{config}}",
                         lambda ctx: {"config": "b\n", "rationale": "r"}, rounds=1, variants=2,

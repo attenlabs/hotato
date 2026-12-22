@@ -275,7 +275,7 @@ hotato pr comment result.json --out pr-report.md
 
 Replay the same pinned calls (and optionally the same caller variants) against two agent versions and report the pass-rate difference with a confidence interval. Also reachable as `hotato prove --ab ...`.
 
-Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--noise`, `--confidence`, `--out`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--fail-on-worse`, `--format`.
+Flags: `--contracts`, `--agent-a`, `--agent-b`, `--variants`, `--variants-seed`, `--noise`, `--confidence`, `--out`, `--handoff`, `--replay-pace`, `--replay-allow-remote`, `--replay-max-calls`, `--fail-on-worse`, `--format`.
 
 Exit codes:
 

@@ -833,6 +833,7 @@ def mcp():
     ("redteam", {"out": "../report", "chat_url": "http://localhost"}),
     ("load", {"action": "caller_verify", "directory": "../package"}),
     ("improve", {"contracts": "../c", "agent_a": "demo", "agent_b": "demo"}),
+    ("improve", {"contracts": "c", "agent_a": "demo", "agent_b": "demo", "handoff_page": "../p.html"}),
     ("monitor", {"action": "alerts", "store": "../store"}), ("ui", {"watch": ["../reports"]}),
 ])
 def test_workspace_boundary_for_each_registered_tool(mcp, chdir, monkeypatch, name, args):

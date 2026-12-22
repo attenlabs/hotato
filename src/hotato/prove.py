@@ -642,11 +642,16 @@ def _replay_line(entry: dict) -> Optional[str]:
     m = entry.get("measurement")
     if not m:
         return entry.get("replay_issue")
+    return "Pinned call: " + measurement_line(m)
+
+
+def measurement_line(m: Dict[str, Any]) -> str:
+    """One replayed call's timing in words."""
     from .report import _s
 
     yielded = (f"yielded after {_s(m['seconds_to_yield'])}" if m["did_yield"]
                else "did not yield")
-    return f"Pinned call: agent {yielded}; talk-over {_s(m['talk_over_sec'])}"
+    return f"agent {yielded}; talk-over {_s(m['talk_over_sec'])}"
 
 
 def _scope_subline(proof: Dict[str, Any]) -> str:
