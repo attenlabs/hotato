@@ -66,7 +66,8 @@ def _sec(x: Any) -> str:
 def _call(n: int, pair: Dict[str, Any]) -> str:
     before, after = pair["a"], pair["b"]
     status = pair_status(before, after)
-    longest = max([s["talk_over_sec"] or 0.0 for s in (before, after) if _usable(s)] or [0.0])
+    # The bars compare the two sides, so there is none unless both were measured.
+    longest = 0.0 if status == UNSCORABLE else max(s["talk_over_sec"] or 0.0 for s in (before, after))
 
     def cells(show: Callable[[dict], str]) -> str:
         return "".join(f"<td>{show(s) if _usable(s) else 'not measured'}</td>"
