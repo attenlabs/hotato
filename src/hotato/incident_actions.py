@@ -115,7 +115,8 @@ class Incident:
     agent_channel: Optional[int] = None
     source_digest: str = ""         # apx id or file hash
     two_channel: bool = True        # False: measured best-effort on one channel
-    verdict_eligible: bool = True   # False: channel mapping not confirmed
+    verdict_eligible: bool = True
+    crosstalk_verdict_refused: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -204,6 +205,7 @@ def normalize(obj: dict, **extra) -> Incident:
         source_digest=str(obj.get("source_digest") or ""),
         two_channel=bool(obj.get("two_channel", True)),
         verdict_eligible=bool(obj.get("verdict_eligible", True)),
+        crosstalk_verdict_refused=bool(obj.get("crosstalk_verdict_refused")),
     )
     fields.update(extra)
     return Incident(**fields)
@@ -267,6 +269,8 @@ def not_pinnable_line(inc: Incident) -> str:
     if not inc.two_channel:
         return "not pinnable: mono recording (a test needs two channels)"
     if inc.kind in PINNABLE_KINDS and not inc.verdict_eligible:
+        if inc.crosstalk_verdict_refused:
+            return "not pinnable: cross-channel leakage"
         return "not pinnable: channel mapping not confirmed"
     why = {
         "dead-air": "silence timing",
@@ -288,6 +292,10 @@ def check_action(inc: Incident, action: str = "pin",
     if inc.kind not in PINNABLE_KINDS:
         raise ActionRefused("not-pinnable", refusal_message(inc, alternatives))
     if not inc.verdict_eligible:
+        if inc.crosstalk_verdict_refused:
+            from .trust import LEAKAGE_REASON
+
+            raise ActionRefused("channels", f"Cannot pin: {LEAKAGE_REASON}.")
         raise ActionRefused("channels", _NOT_ELIGIBLE_MESSAGE)
     act = eligible_actions(inc)["pin"]
     chosen = (str(expect).strip().lower() if expect else act.default_expect)

@@ -69,17 +69,38 @@ def parse_channel(value: str) -> int:
     return n  # a negative or too-large index is refused later, as a usage error
 
 
+def _channel_flag(token: str, args) -> Optional[str]:
+    """The channel flag an argv token names, in full or shortened the way
+    argparse allows (``--caller-chan``); None for any other token."""
+    flag = token.split("=", 1)[0]
+    if flag in ("--caller", "--agent") and hasattr(args, flag[2:]):
+        return None  # this command has its own --caller / --agent
+    if len(flag) > 2:
+        for full in ("--caller-channel", "--agent-channel"):
+            if full.startswith(flag):
+                return full
+    return None
+
+
 def settle_agent_channel(args, argv: Optional[List[str]]) -> None:
     """After parsing: when the caller was put on channel 1 and ``--agent-channel``
     was not given, the agent is the other channel (0), not the default 1."""
     if not hasattr(args, "caller_channel") or not hasattr(args, "agent_channel"):
         return
-    args.channel_explicit = any(
-        a == "--caller-channel" or a.startswith("--caller-channel=")
-        for a in (argv or []))
-    given = any(a == "--agent-channel" or a.startswith("--agent-channel=")
-                for a in (argv or []))
-    if (not given and isinstance(args.caller_channel, int)
+    # Keep what the user chose for follow-up commands, not inferred defaults.
+    args.channel_flags = []
+    given = set()
+    argv = argv or []
+    for i, token in enumerate(argv):
+        if token == "--":
+            break
+        flag = _channel_flag(token, args)
+        if flag:
+            given.add(flag)
+            value = token.split("=", 1)[1:] or argv[i + 1:i + 2]
+            args.channel_flags.extend([flag, *value])
+    args.channel_explicit = "--caller-channel" in given
+    if ("--agent-channel" not in given and isinstance(args.caller_channel, int)
             and args.caller_channel == 1 and args.agent_channel == 1):
         args.agent_channel = 0
 

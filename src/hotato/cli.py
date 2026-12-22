@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import sys
 import tempfile
 
@@ -1450,7 +1451,26 @@ def _cmd_investigate(args) -> int:
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
-        print(_investigate.render_text(result, show_all=args.all))
+        from .scan import DEFAULT_MIN_GAP_SEC
+
+        flags = list(args.channel_flags)
+        if args.confirm_channels:
+            flags.append("--confirm-channels")
+        if args.min_gap != DEFAULT_MIN_GAP_SEC:
+            flags += ["--min-gap", str(args.min_gap)]
+        for name, value in (("--caller-role", args.caller_role), ("--agent-role", args.agent_role)):
+            if value:
+                flags += [name, value]
+        if args.state:
+            flags += ["--state", _path_arg(args.state)]
+        source = None  # a pulled call: render_text names its --stack and --call-id
+        if args.source:
+            source = _recording_ref(args.source, [])
+        elif args.transcript:
+            source = shlex.join(["--transcript", _path_arg(args.transcript)])
+        elif args.demo:
+            source = "--demo"
+        print(_investigate.render_text(result, show_all=args.all, source_ref=source, flags=flags))
     return code
 
 
@@ -1972,7 +1992,6 @@ def _cmd_record_verify(args) -> int:
         return 0 if valid else 2
 
     if valid:
-        import shlex
         print(f"VALID {record_id}")
         print(f"  status: {status} · privacy profile: {privacy_profile}")
         print(f"  checks: {', '.join(checks)}")
@@ -2063,6 +2082,16 @@ def _cmd_compare(args) -> int:
     if args.fail_on_worse and cmp_env["result"] in ("regressed", "worse"):
         return 1
     return 0
+
+
+def _path_arg(path):
+    """A path that argparse cannot take for an option."""
+    return os.path.join(".", path) if path.startswith("-") else path
+
+
+def _recording_ref(path, channel_flags):
+    """Shell arguments for checking the same file with the same channels."""
+    return shlex.join([_path_arg(path), *channel_flags])
 
 
 def _cmd_autopsy(args) -> int:
@@ -2265,7 +2294,8 @@ def _cmd_autopsy(args) -> int:
             print("  local view: contains audio, not for sharing"
                   if _handoff.has_audio_player(html_str) else
                   "  local view: not a handoff file")
-            print("  to send this call to engineering: hotato check call.wav --handoff")
+            source = _recording_ref(args.recording, args.channel_flags)
+            print(f"  to send this call to engineering: hotato check {source} --handoff")
         elif include_audio:
             print("  contains audio: do not forward" if _handoff.has_audio_player(html_str)
                   else "  no audio clips in this copy; not a handoff file")
@@ -2500,6 +2530,18 @@ def _cmd_scan(args) -> int:
             "--stereo WAV (one recording's candidate moments), not both."
         )
     if args.directory is not None:
+        if os.path.isfile(args.directory):
+            from . import audioin
+
+            # Only inspect the WAV header; don't decode a file to print a hint.
+            try:
+                with audioin._open_wav(args.directory) as wav:
+                    stereo = wav.getnchannels() == 2
+            except (OSError, ValueError):
+                stereo = False
+            command = "scan --stereo" if stereo else "check"
+            source = _recording_ref(args.directory, args.channel_flags)
+            raise ValueError(f"{args.directory!r} is not a directory. Try: hotato {command} {source}")
         if args.out:
             raise ValueError(
                 "--out names the single-recording candidates file; the "
@@ -2536,10 +2578,8 @@ def _cmd_scan(args) -> int:
     if args.out:
         # The file gets EVERY candidate; --top caps only the stdout listing.
         _atomic_write_json(args.out, result)
-        print(
-            f"wrote {result['total_candidates']} candidates to {args.out}",
-            file=sys.stderr,
-        )
+        count = result["total_candidates"]
+        print(f"wrote {count} candidate{'s' if count != 1 else ''} to {args.out}", file=sys.stderr)
     if args.format == "json":
         capped = dict(result)
         if args.top > 0:
@@ -2558,6 +2598,7 @@ def _cmd_trust(args) -> int:
 
     report = _trust.trust_report(
         args.stereo,
+        channel_map_confirmed=_channels_confirmed(args),
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
         diarize=getattr(args, "diarize", False),
