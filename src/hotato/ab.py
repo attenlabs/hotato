@@ -397,15 +397,17 @@ def _pinned_lines(res: Dict[str, Any]) -> List[str]:
 
 
 def _timing_only(res: Dict[str, Any]) -> List[str]:
-    """Say so when a pass rate counts a pinned call as held although it has no
-    usable result or failed another check saved with it."""
-    sides = [(s, sum(1 for p in res.get("pinned") or []
-                     if p[s].get("held") and not p[s]["passed"])) for s in ("a", "b")]
+    """Say so when a pass rate counts a pinned call as held although either
+    agent has no usable result for it, or this one failed another saved check."""
+    counted = [p for p in res.get("pinned") or [] if p["trial"] not in res["excluded"]]
+    sides = [(s, sum(1 for p in counted if p[s].get("held")
+                     and (not p[s]["passed"] or p["a"]["passed"] is None or p["b"]["passed"] is None)))
+             for s in ("a", "b")]
     odd = " and ".join(f"{n} for {s.upper()}" for s, n in sides if n)
     if not odd:
         return []
-    return [f"the pass rate looks at timing only. Pinned calls it counts as held that have no "
-            f"usable result or failed another saved check: {odd}."]
+    return ["the pass rate looks at timing only. Pinned calls it counts as held although a usable "
+            f"result is missing or another saved check failed: {odd}."]
 
 
 def render_text(res: Dict[str, Any]) -> str:

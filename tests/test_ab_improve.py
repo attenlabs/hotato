@@ -185,17 +185,25 @@ def test_ab_and_its_page_agree_on_an_altered_pin(tmp_path, capsys):
     assert res["pinned"][0]["b"]["passed"] is None
     html = page.read_text(encoding="utf-8")
     assert "NOT SCORABLE 1" in html and "After: no result, the pin was altered." in html
-    said = "looks at timing only. Pinned calls it counts as held that have no usable result or failed another saved check: 1 for B."
+    said = ("looks at timing only. Pinned calls it counts as held although a usable result is missing "
+            "or another saved check failed: 1 for B.")
     assert said in ab.render_text(res) and said in ab.render_md(res)
 
 
 def test_ab_says_nothing_about_timing_when_the_pass_rate_and_the_page_agree():
     held, not_held = {**_side(True), "held": True}, {**_side(False), "held": False}
     unscored = {**_side(None), "held": None}
-    assert ab._timing_only(_result(not_held, held)) == [] == ab._timing_only(_result(unscored, held))
+    assert ab._timing_only(_result(not_held, held)) == []
     failed_check = {**_side(False, checks="fail"), "held": True}
     line, = ab._timing_only(_result(failed_check, failed_check))
-    assert line.endswith("failed another saved check: 1 for A and 1 for B.")
+    assert line.endswith("another saved check failed: 1 for A and 1 for B.")
+    # B was refused, so the page calls this NOT SCORABLE while the rate still counts A as held.
+    refused = {**_side(None), "held": False}
+    line, = ab._timing_only(_result(held, refused))
+    assert line.endswith(": 1 for A.")
+    # A call left out of the pass rate is not counted by it, whatever its checks said.
+    left_out = {**_result(failed_check, unscored), "excluded": ["x/pinned"]}
+    assert ab._timing_only(left_out) == []
 
 
 def test_ab_handoff_says_a_call_could_not_be_scored(monkeypatch):

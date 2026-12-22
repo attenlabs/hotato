@@ -10,8 +10,8 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 - `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to first stop, and how long both talked up to that stop (or during the first 3 seconds, if it does not stop). It holds no audio, transcript, agent command, call id or path.
 - `hotato ab` shows what each agent did when there is one pinned call, and `ab.json` has the timings of every pinned call.
-- `hotato ab` says that one call is too few to compare pass rates, instead of "no difference detected".
-- `hotato ab` says when its pass rate, which looks at timing only, counts a pinned call as held that has no usable result or failed another saved check.
+- In the terminal, `hotato ab` says that one call is too few to compare pass rates, instead of "no difference detected".
+- `hotato ab` says when its pass rate, which looks at timing only, counts a pinned call as held although a usable result is missing or another saved check failed.
 - `hotato ab` counts two contracts that share an id as two calls. The second one used to replace the first in the pass rate.
 
 ## [2.10.0](https://github.com/attenlabs/hotato/compare/v2.9.1...v2.10.0) (2026-12-22)

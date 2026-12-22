@@ -4728,7 +4728,8 @@ transcript, agent command, call id, file name or path.
 
 - NOT SCORABLE, never FIXED: a call without a usable result on both versions.
   The page says why: the replay failed, the call could not be scored, the score
-  was refused, or the pin was altered.
+  was refused, the pin was altered, or a check saved with it could not be
+  decided.
 - Other checks saved with the call are shown as PASS, FAIL or NOT DECIDED. A
   failed one makes the call FAIL. One that could not be decided counts the way
   the pin's `inconclusive_policy` says: `report` (the default) leaves the
