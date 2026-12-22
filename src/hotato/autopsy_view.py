@@ -25,6 +25,7 @@ from urllib.parse import quote
 from . import errors as _errors
 from . import fixmap as _fixmap
 from . import scan as _scan
+from .handoff import CLIP_WARNING
 
 __all__ = [
     "MERGE_WINDOW_SEC", "CLIP_PAD_SEC", "CLIP_MAX_SEC", "AUDIO_CAP_BYTES",
@@ -952,7 +953,7 @@ def _tiles(card: dict, *, mono: bool = False) -> str:
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Talk-over: agent started first",
+        out.append(_tile("talk_over", to["severity"], "Talk-over: agent cut in",
                          f'{n} time{"" if n == 1 else "s"}',
                          "the agent started while the caller was still talking; "
                          "talking on through an interruption counts under barge-in"))
@@ -1158,7 +1159,21 @@ def _fix_slot(p: dict) -> str:
         if fx.get("why"):
             line += f" ({fx['why']})"
     elif isinstance(fx, list):
-        line = "; ".join(str(f.get("text", "")) for f in fx if isinstance(f, dict) and f.get("text"))
+        # The card above already gives the full reason for each platform.
+        advice = []
+        for f in fx:
+            if not isinstance(f, dict) or not f.get("text"):
+                continue
+            text = str(f["text"])
+            platform = f.get("platform")
+            prefix = f"first setting to check ({platform}): "
+            if text.startswith(prefix):
+                action = text[len(prefix):]
+                if f.get("setting") and f.get("why"):
+                    action = action.removesuffix(f"; {f['why']}")
+                text = f"{action} ({_PLATFORM_NAMES.get(platform, platform)})"
+            advice.append(text)
+        line = "; ".join(advice)
         if not line:
             return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
     else:
@@ -1334,8 +1349,10 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         '</details>')
     body.append("</main>")
     title = f'hotato: {result["source"]}, {verdict}'
+    has_audio = any(clips.get(p["number"]) for p in problems)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{_esc(title)}</title><style>{_CSS}</style></head><body>'
-            + "".join(body) + (f"<script>{_JS}</script>" if clips else "")
+            + (CLIP_WARNING if has_audio else "")
+            + "".join(body) + (f"<script>{_JS}</script>" if has_audio else "")
             + f"{attribution}</body></html>\n")

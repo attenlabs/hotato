@@ -81,4 +81,6 @@ def test_demo_report_names_the_fault_it_counts(demo):
     # ... and the talk-over tile says what it counts instead of reading as a
     # contradiction ("talked over the caller: 0 times")
     assert "Agent talked over the caller" not in text
-    assert "Talk-over: agent started first" in text
+    assert "Talk-over: agent cut in" in text
+    assert "agent started first" not in text
+    assert "the agent started while the caller was still talking" in text

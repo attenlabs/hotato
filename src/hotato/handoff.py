@@ -20,7 +20,6 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from . import audio_scan as _audio_scan
-from . import pincmd as _pincmd
 
 __all__ = [
     "SCHEMA", "AudioInHandoff", "build_handoff", "render_handoff_html",
@@ -73,6 +72,8 @@ def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Op
     if not pin:
         line = _rule.not_pinnable_line(_rule.normalize(inc))
         return None, line.replace("not pinnable: ", "no retest: ", 1)
+    from . import pincmd as _pincmd
+
     expect = pin["default_expect"]
     cmd = (f"hotato check <recording> --onset {float(inc['t_sec']):.2f} "
            f"--expect {expect} "
@@ -358,12 +359,19 @@ def contains_audio_name(path: str) -> str:
 
 def _inject(page: str, banner: str, meta: str) -> str:
     page = page.replace("</head>", meta + "</head>", 1) if meta else page
+    # Replace the standalone report warning with the output-specific banner.
+    if CLIP_WARNING in page:
+        return page.replace(CLIP_WARNING, banner, 1)
     return re.sub(r"<body([^>]*)>", lambda m: f"<body{m.group(1)}>{banner}",
                   page, count=1)
 
 
 _BANNER_STYLE = ("padding:10px 14px;font:700 15px system-ui,sans-serif;"
                  "color:#fff;background:%s")
+
+CLIP_WARNING = (f'<div style="{_BANNER_STYLE % "#8a4b00"}">'
+                'This HTML file contains call audio. Do not share it. '
+                'Use <code>--handoff</code> for a summary without audio.</div>')
 
 
 def label_local_view(page: str, recording_hint: str = "call.wav") -> str:

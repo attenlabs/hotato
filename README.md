@@ -80,6 +80,9 @@ Run the demo in an empty directory so its contract stays separate from yours.
 
 3. **Find.** Have your own recording? Choose one command below. Otherwise skip to step 4.
 
+   To detect talk-over and missed interruptions, record the caller and agent on separate channels.
+   Mono measures silence only.
+
    ```bash
    hotato check path/to/your-call.wav --platform vapi
    hotato scan --from vapi

@@ -135,7 +135,9 @@ def test_scorecard_values():
     assert "1 missed" in html_tiles
     # the talk-over tile names what it counts, so a missed barge-in (the agent
     # talking on through an interruption) never reads as "0 talk-overs"
-    assert "Talk-over: agent started first" in html_tiles
+    assert "Talk-over: agent cut in" in html_tiles
+    assert "agent started first" not in html_tiles
+    assert "the agent started while the caller was still talking" in html_tiles
     assert "Agent talked over the caller" not in html_tiles
     assert card["talk_over"] == {"times": 1, "severity": "warning"}
     assert card["silence"]["gaps"] == 1 and card["silence"]["longest_sec"] == 2.4
@@ -197,6 +199,28 @@ def test_report_never_leaks_the_file_name_into_the_feedback_link(faulty, monkeyp
 
 # --- audio -------------------------------------------------------------------
 
+def test_listening_page_warns_once_only_with_audio(faulty):
+    result = dict(source="call.wav", duration_sec=12, mode="stereo", channels=2,
+                  total_incidents=1)
+    problems = V.merge_problems([barge(5, 2, rank=1)])
+
+    def page(clips):
+        return V.render_page(result, [("caller", [0.1]), ("agent", [0.2])],
+                             problems, {}, clips, 0, version="test")
+
+    wav, _ = V.extract_clip(faulty, 4, 8)
+    html = page({1: base64.b64encode(wav).decode("ascii")})
+    warning = "This HTML file contains call audio. Do not share it."
+    assert html.index("<body>") < html.index(warning) < html.index("<h1>")
+    assert "--handoff" in html and "data:audio/wav" in html
+    assert warning not in page({})
+
+    from hotato import handoff
+    local = handoff.label_local_view(html)
+    assert warning not in local and local.count("Not for sharing") == 1
+    assert "--handoff" in local and "data:audio/wav" in local
+
+
 def test_clip_is_16k_stereo_and_the_right_moment(faulty):
     np = pytest.importorskip("numpy")
     wav, ch = V.extract_clip(faulty, 4.0, 8.0)
@@ -248,6 +272,21 @@ def test_report_embeds_decodable_audio_and_no_audio_flag(faulty, monkeypatch, tm
             assert w.getnframes() / 16000 <= V.CLIP_MAX_SEC + 0.01
     _r, html2 = A.run_autopsy(faulty, embed_audio=False)
     assert "data:audio" not in html2 and "Play the moment" not in html2
+
+
+def test_drawer_has_one_heading_for_platform_advice():
+    from hotato import fixline
+
+    incident = barge(2, 2.52)
+    fixline.attach([incident], ["vapi", "retell"], None)
+    slot = V._fix_slot({"representative": incident})
+    assert slot.lower().count("first setting to check") == 1
+    assert "lower stopSpeakingPlan.voiceSeconds to 0.1 s (Vapi)" in slot
+    assert "raise interruption_sensitivity to 1.0, its maximum (Retell)" in slot
+
+    live = {"retell": {"config": {"interruption_sensitivity": 1}}}
+    fixline.attach([incident], ["retell"], live)
+    assert "no retell setting moves this further" in V._fix_slot({"representative": incident})
 
 
 def test_fix_map_covers_slow_reply_and_agent_silence():
