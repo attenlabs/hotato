@@ -126,21 +126,28 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
 
     hosted = replay["target"].get("kind") in HOSTED_KINDS
     trials: Dict[str, Optional[bool]] = {}
+
+    def key(name: str) -> str:
+        # Two contracts may share an id: each keeps its own trial.
+        n, unique = 1, name
+        while unique in trials:
+            n += 1
+            unique = f"{name}#{n}"
+        return unique
+
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
-        if r.get("scorable") is False:
-            trials[f"{r['id']}/pinned"] = None
-        else:
-            trials[f"{r['id']}/pinned"] = bool(r["passed"])
+        trial = key(f"{r['id']}/pinned")
+        trials[trial] = None if r.get("scorable") is False else bool(r["passed"])
         if pinned is not None:
-            pinned.append(_measured(r))
+            pinned.append({**_measured(r), "trial": trial, "held": trials[trial]})
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
             # A hosted call that never completed may be the vendor's outage, so it
             # says nothing about the agent. A local agent that dies did fail.
             scored = row.get("scored", True) and not (row.get("replay_failed") and hosted)
-            trials[f"{row['contract']}/{row['id']}"] = bool(row["held"]) if scored else None
+            trials[key(f"{row['contract']}/{row['id']}")] = bool(row["held"]) if scored else None
     return trials
 
 
@@ -389,6 +396,18 @@ def _pinned_lines(res: Dict[str, Any]) -> List[str]:
     return lines
 
 
+def _timing_only(res: Dict[str, Any]) -> List[str]:
+    """Say so when a pass rate counts a pinned call as held although it has no
+    usable result or failed another check saved with it."""
+    sides = [(s, sum(1 for p in res.get("pinned") or []
+                     if p[s].get("held") and not p[s]["passed"])) for s in ("a", "b")]
+    odd = " and ".join(f"{n} for {s.upper()}" for s, n in sides if n)
+    if not odd:
+        return []
+    return [f"the pass rate looks at timing only. Pinned calls it counts as held that have no "
+            f"usable result or failed another saved check: {odd}."]
+
+
 def render_text(res: Dict[str, Any]) -> str:
     c = int(round(res["confidence"] * 100))
     lines = [f"hotato prove --ab: A {res['agent_a']}  vs  B {res['agent_b']}"]
@@ -400,7 +419,7 @@ def render_text(res: Dict[str, Any]) -> str:
     n = res["trials"]
     lines.append(f"  A held {a['held']} of {n} ({_pct(a['rate'])})")
     lines.append(f"  B held {b['held']} of {n} ({_pct(b['rate'])})")
-    lines += ["  " + x for x in _pinned_lines(res)]
+    lines += ["  " + x for x in _pinned_lines(res) + _timing_only(res)]
     lo, hi = res["interval"]
     lines.append(f"  B - A = {100 * res['difference']:+.1f} points  "
                  f"({c}% interval {100 * lo:+.1f} to {100 * hi:+.1f})")
@@ -434,6 +453,8 @@ def render_md(res: Dict[str, Any]) -> str:
         f"B - A = {100 * res['difference']:+.1f} points, {c}% interval "
         f"{100 * lo:+.1f} to {100 * hi:+.1f}. Only A held: {res['only_a_held']}; "
         f"only B held: {res['only_b_held']}; McNemar p = {res['mcnemar_p']}.", "",
-        *([_ONE_CALL.capitalize(), ""] if res["trials"] == 1 else []), res["note"], "",
+        *([_ONE_CALL.capitalize(), ""] if res["trials"] == 1 else []),
+        *[x for line in _timing_only(res) for x in (line[0].upper() + line[1:], "")],
+        res["note"], "",
     ]
     return "\n".join(out)

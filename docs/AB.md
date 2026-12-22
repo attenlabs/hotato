@@ -48,7 +48,7 @@ hotato ab --contracts contracts \
 
 The page shows each pinned call before (A) and after (B): pass or fail, how
 long the agent took to first stop, and how long both were talking up to that
-stop (or over 3 seconds, if it does not stop). If the agent stops and then
+stop (or during the first 3 seconds, if it does not stop). If the agent stops and then
 talks over the caller again, the page does not show it. It holds no audio,
 transcript, agent command, call id, file name or path.
 
@@ -57,10 +57,13 @@ transcript, agent command, call id, file name or path.
   was refused, or the pin was altered.
 - Other checks saved with the call are shown as PASS, FAIL or NOT DECIDED. A
   failed one makes the call FAIL. One that could not be decided counts the way
-  the pin's `inconclusive_policy` says.
+  the pin's `inconclusive_policy` says: `report` (the default) leaves the
+  result to the timing, `fail` makes the call FAIL, and `refuse` makes it NOT
+  SCORABLE.
 - The page is stricter than the pass rate above. The pass rate looks at timing
-  only, so it can count a call the page marks FAIL or NOT SCORABLE. Variants
-  are in the pass rate and not on the page.
+  only, so it can count as held a call the page marks FAIL or NOT SCORABLE. The
+  terminal and `ab.md` say so when that happens. Variants are in the pass rate
+  and not on the page.
 
 ## Exit codes
 

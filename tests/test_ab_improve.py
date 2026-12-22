@@ -185,6 +185,36 @@ def test_ab_and_its_page_agree_on_an_altered_pin(tmp_path, capsys):
     assert res["pinned"][0]["b"]["passed"] is None
     html = page.read_text(encoding="utf-8")
     assert "NOT SCORABLE 1" in html and "After: no result, the pin was altered." in html
+    said = "looks at timing only. Pinned calls it counts as held that have no usable result or failed another saved check: 1 for B."
+    assert said in ab.render_text(res) and said in ab.render_md(res)
+
+
+def test_ab_says_nothing_about_timing_when_the_pass_rate_and_the_page_agree():
+    held, not_held = {**_side(True), "held": True}, {**_side(False), "held": False}
+    unscored = {**_side(None), "held": None}
+    assert ab._timing_only(_result(not_held, held)) == [] == ab._timing_only(_result(unscored, held))
+    failed_check = {**_side(False, checks="fail"), "held": True}
+    line, = ab._timing_only(_result(failed_check, failed_check))
+    assert line.endswith("failed another saved check: 1 for A and 1 for B.")
+
+
+def test_ab_handoff_says_a_call_could_not_be_scored(monkeypatch):
+    row = {"id": "c", "expect": "yield", "passed": False, "scorable": False, "not_scorable_reason": "caller silent",
+           "measurement": {"did_yield": None, "seconds_to_yield": None, "talk_over_sec": None}}
+    side = ab._measured(row)
+    html = ab_handoff.render_html(_result(side, _side(True)))
+    assert "Before: no result, the call could not be scored." in html and "caller silent" not in html
+    assert ">NOT SCORABLE<" in html
+    assert 'class="bar"' not in html, "one measured side has nothing to be compared with"
+    assert 'class="bar"' in ab_handoff.render_html(_result(_side(False), _side(True)))
+
+
+def test_ab_keeps_the_variants_of_two_contracts_with_one_id(monkeypatch):
+    from hotato import contract, variants
+    row = dict(contract="c", id="v0", held=True)
+    monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": []})
+    monkeypatch.setattr(variants, "run_variants", lambda *a, **k: {"variants": [row, dict(row, held=False)]})
+    assert ab.collect_trials("x", {"target": {"kind": "cmd"}}, variants=1) == {"c/v0": True, "c/v0#2": False}
 
 
 @pytest.mark.parametrize("name", ["page.txt", "folder.html", "a-file/page.html", "x" * 300 + ".html"])
@@ -256,12 +286,14 @@ def test_ab_keeps_a_refused_score_as_a_failure_in_the_gate(monkeypatch):
            "assertions": None, "measurement": {"did_yield": None, "seconds_to_yield": None, "talk_over_sec": None}}
     monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": [row, dict(row, passed=True)]})
     pinned = []
-    assert ab.collect_trials("x", {"target": {"kind": "cmd"}}, pinned=pinned) == {"c/pinned": True}
+    assert ab.collect_trials("x", {"target": {"kind": "cmd"}}, pinned=pinned) == {
+        "c/pinned": False, "c/pinned#2": True}, "two contracts with one id both count"
     monkeypatch.setattr(contract, "verify_contracts", lambda *a, **k: {"results": [row]})
     assert ab.collect_trials("x", {"target": {"kind": "cmd"}}) == {"c/pinned": False}
     assert len(pinned) == 2 and pinned[0]["no_result"] == "the score was refused"
     assert len(ab._pair_pinned(pinned, pinned)) == 2, "two contracts with one id stay two calls"
     assert ab._pair_pinned(pinned, pinned[:1]) == []
+    assert [p["held"] for p in pinned] == [False, True]
 
 
 def test_ab_prints_the_comparison_even_when_the_page_cannot_be_written(contracts, tmp_path, monkeypatch, capsys):
