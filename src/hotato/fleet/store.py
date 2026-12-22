@@ -108,6 +108,17 @@ def _canonical_digest(digest):
     return digest
 
 
+def _plain_path(path: str) -> str:
+    """``path`` without Windows' extended-length prefix.
+
+    On Windows, ``os.path.realpath`` can return ``\\\\?\\C:\\...`` for a file
+    another writer is publishing at that moment, and ``C:\\...`` for its folder.
+    Both name the same place, so the containment check compares them without it."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path[4:] if path.startswith("\\\\?\\") else path
+
+
 class ArtifactStore:
     def __init__(self, root: str, *, registry=None):
         self.root = os.path.abspath(root)
@@ -151,8 +162,8 @@ class ArtifactStore:
         validation + containment uniform."""
         _canonical_digest(digest)
         path = self._blob_path(digest)
-        root = os.path.realpath(self.blobs)
-        resolved = os.path.realpath(path)
+        root = _plain_path(os.path.realpath(self.blobs))
+        resolved = _plain_path(os.path.realpath(path))
         if resolved != root and not resolved.startswith(root + os.sep):
             raise ValueError(
                 "blob path for %s resolves outside the content store" % digest)
