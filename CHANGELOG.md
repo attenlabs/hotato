@@ -8,8 +8,9 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
-- `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to stop, and how long both talked. It holds no audio, transcript, agent command, call id or path.
+- `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to first stop, and how long both talked up to that stop. It holds no audio, transcript, agent command, call id or path.
 - `hotato ab` shows what each agent did when there is one pinned call, and `ab.json` has the timings of every pinned call.
+- `hotato ab` no longer counts a pinned call as held when the pin was altered, the score was refused or a check saved with it fails.
 
 ## [2.10.0](https://github.com/attenlabs/hotato/compare/v2.9.1...v2.10.0) (2026-12-22)
 

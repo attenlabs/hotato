@@ -136,7 +136,8 @@ def test_ab_handoff_shows_timings_and_nothing_private(tmp_path, capsys):
     html = page.read_text(encoding="utf-8")
     assert "Contains no audio" in html and ">FIXED<" in html and "did not stop for the caller" in html
     assert f"{pair['b']['seconds_to_yield']:.2f} s" in html and "2.00 s" in html
-    assert "Before passed 0 of 1; after passed 1 of 1." in html
+    assert "Pinned calls: 1. FIXED 1. One call shows this call only" in html
+    assert "One call is too few" in (tmp_path / "o" / "ab.md").read_text(encoding="utf-8")
     for private in ("secret-call-id", "private-call-name", str(tmp_path), "python", "buggy", "cmd:",
                     os.path.basename(FAKE_AGENT)):
         assert private not in html, private
@@ -150,19 +151,63 @@ def test_ab_handoff_never_calls_a_crashed_agent_fixed_or_worse(tmp_path, capsys)
                          "--out", str(tmp_path / "o"), "--handoff", str(page)]) == 0
         html = page.read_text(encoding="utf-8")
         assert ">NOT SCORABLE<" in html and ">FIXED<" not in html and ">WORSE<" not in html
-        assert "SystemExit" not in html
+        assert "SystemExit" not in html and "Pinned calls: 1. NOT SCORABLE 1." in html
 
 
-@pytest.mark.parametrize("name", ["page.txt", "folder.html"])
+def test_ab_handoff_counts_come_from_the_calls_it_shows(contracts, tmp_path, capsys):
+    """Two pins, variants on, and one agent that always crashes."""
+    page = tmp_path / "p.html"
+    args = ["ab", "--contracts", contracts, "--variants", "1", "--out", str(tmp_path / "o"), "--handoff", str(page)]
+    assert cli.main(args + ["--agent-a", _agent("buggy"), "--agent-b", _agent("fixed")]) == 0
+    html = page.read_text(encoding="utf-8")
+    assert "Pinned calls: 2. FIXED 2." in html and "One call" not in html
+    assert "Pinned call 1:" in html and "Pinned call 2:" in html
+    assert "this page shows the pinned calls only" in html
+    assert "pinned call, A:" not in capsys.readouterr().out
+    dead = f"cmd:{sys.executable} -c raise(SystemExit(3))"
+    assert cli.main(args + ["--agent-a", dead, "--agent-b", _agent("fixed")]) == 0
+    html = page.read_text(encoding="utf-8")
+    assert "Pinned calls: 2. NOT SCORABLE 2." in html and "passed" not in html and "SHA-256" not in html
+
+
+def test_ab_and_its_page_agree_on_an_altered_pin(tmp_path, capsys):
+    pins, page = _one_pin(tmp_path), tmp_path / "p.html"
+    f, = (os.path.join(d, "contract.json") for d, _, names in os.walk(pins) if "contract.json" in names)
+    doc = json.loads(open(f, encoding="utf-8").read())
+    doc["policy"]["pass_conditions"]["max_time_to_yield_sec"] = 9.0
+    with open(f, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    capsys.readouterr()
+    assert cli.main(["ab", "--contracts", pins, "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
+                     "--out", str(tmp_path / "o"), "--handoff", str(page), "--format", "json"]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["trials"] == 0 and res["trial_results"][0]["b"] is None
+    assert "NOT SCORABLE 1" in page.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["page.txt", "folder.html", "a-file/page.html", "x" * 300 + ".html"])
 def test_ab_handoff_refuses_a_bad_path_before_any_replay(tmp_path, monkeypatch, name):
     (tmp_path / "folder.html").mkdir()
+    (tmp_path / "a-file").write_text("")
     monkeypatch.setattr(ab, "run_ab", lambda *a, **k: pytest.fail("an agent was started"))
     assert cli.main(["ab", "--contracts", str(tmp_path), "--agent-a", _agent("buggy"),
                      "--agent-b", _agent("fixed"), "--handoff", str(tmp_path / name)]) == 2
 
 
-def _side(passed, stop=0.2, talk=0.2):
-    return {"passed": passed, "did_yield": None if passed is None else stop is not None,
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs folder permissions")
+def test_ab_handoff_refuses_a_folder_it_cannot_write(tmp_path):
+    shut = tmp_path / "shut"
+    shut.mkdir()
+    shut.chmod(0o500)
+    for path in (shut / "p.html", shut / "new" / "p.html"):
+        with pytest.raises(ValueError, match="cannot write there"):
+            ab_handoff.check_path(str(path))
+    ab_handoff.check_path(str(tmp_path / "ok" / "p.html"))
+    assert list((tmp_path / "ok").iterdir()) == []
+
+
+def _side(passed, stop=0.2, talk=0.2, checks=None):
+    return {"passed": passed, "other_checks": checks, "did_yield": None if passed is None else stop is not None,
             "seconds_to_yield": stop, "talk_over_sec": talk}
 
 
@@ -180,7 +225,22 @@ def test_ab_handoff_status(before, after, status):
     assert f">{status}<" in ab_handoff.render_html(_result(_side(before), _side(after)))
 
 
+def test_ab_handoff_says_when_another_saved_check_is_what_failed():
+    html = ab_handoff.render_html(_result(_side(False), _side(False, checks=False)))
+    assert ">STILL FAILING<" in html and "Other checks saved with this call" in html
+    assert "Other checks" not in ab_handoff.render_html(_result(_side(False), _side(True)))
+
+
+def test_ab_terminal_says_when_another_saved_check_failed():
+    lines = ab._pinned_lines(_result(_side(False), _side(False, checks=False)))
+    assert "another check" not in lines[0] and lines[1].endswith("; another check saved with it failed")
+
+
 def test_ab_handoff_refuses_different_caller_audio_and_audio_bytes(tmp_path, monkeypatch):
+    heard = [{"expect": "yield", "caller_pcm_sha256": h, **_side(True)} for h in "xyx"] + [
+        {"expect": "yield", "caller_pcm_sha256": None, **_side(None)}]
+    same = [ab._pair_pinned({"k": heard[0]}, {"k": h})[0]["same_caller_audio"] for h in heard]
+    assert same == [True, False, True, None]
     res = _result(_side(False), _side(True), same_caller_audio=False)
     with pytest.raises(ValueError, match="same caller audio"):
         ab_handoff.write(res, str(tmp_path / "p.html"), cli._atomic_write_text)
@@ -191,15 +251,26 @@ def test_ab_handoff_refuses_different_caller_audio_and_audio_bytes(tmp_path, mon
 
 
 @pytest.mark.parametrize("change", [
-    {"scorable": False}, {"verdict_eligible": False}, {"authenticity": "tampered"}])
+    {"scorable": False}, {"verdict_eligible": False}, {"authenticity": "tampered"},
+    {"assertions": {"exit_code": 2}}])
 def test_a_refused_measurement_is_not_a_result(change):
     row = {"expect": "yield", "passed": True, "scorable": True, "verdict_eligible": True,
            "authenticity": "unsigned", "assertions": None,
            "measurement": {"did_yield": True, "seconds_to_yield": 0.2, "talk_over_sec": 0.2}}
     assert ab._measured(row)["passed"] is True
-    assert ab._measured({**row, "assertions": {"exit_code": 1}})["passed"] is False
+    failed = ab._measured({**row, "assertions": {"exit_code": 1}})
+    assert failed["passed"] is False and failed["other_checks"] is False
+    assert ab._measured({**row, "assertions": {"exit_code": 0}})["passed"] is True
     refused = ab._measured({**row, **change})
     assert refused["passed"] is None and refused["did_yield"] is None
+
+
+def test_prove_names_the_pinned_call_and_its_timing():
+    from hotato import prove
+    entry = {"lane": "contracts", "measurement": _side(True)}
+    assert prove._replay_line(entry) == "Pinned call: agent yielded after 0.20s; talk-over 0.20s"
+    entry["measurement"] = _side(False, stop=None, talk=2.0)
+    assert prove._replay_line(entry) == "Pinned call: agent did not yield; talk-over 2.00s"
 
 
 def test_agent_labels():

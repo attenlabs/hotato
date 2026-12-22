@@ -62,14 +62,14 @@ def run(args) -> int:
     with open(os.path.join(out, "ab.md"), "w", encoding="utf-8") as f:
         f.write(ab.render_md(res))
     _record("ab", res, res["verdict"] != "b_worse")
-    if args.handoff is not None:
-        from hotato.cli import _atomic_write_text
-        ab_handoff.write(res, args.handoff, _atomic_write_text)
-        print(f"wrote {args.handoff}: before and after, no audio", file=sys.stderr)
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:
         print(ab.render_text(res), end="")
+    if args.handoff is not None:
+        from hotato.cli import _atomic_write_text
+        ab_handoff.write(res, args.handoff, _atomic_write_text)
+        print(f"wrote {args.handoff}: before and after, no audio", file=sys.stderr)
     return 1 if args.fail_on_worse and res["verdict"] == "b_worse" else 0
 
 

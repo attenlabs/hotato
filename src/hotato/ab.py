@@ -128,12 +128,10 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     trials: Dict[str, Optional[bool]] = {}
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
-        if r.get("scorable") is False:
-            trials[f"{r['id']}/pinned"] = None
-        else:
-            trials[f"{r['id']}/pinned"] = bool(r["passed"])
+        one = _measured(r)
+        trials[f"{r['id']}/pinned"] = one["passed"]
         if pinned is not None:
-            pinned[f"{r['id']}/pinned"] = _measured(r)
+            pinned[f"{r['id']}/pinned"] = one
     if variants:
         vres = _variants.run_variants(contracts, replay, variants, seed=seed, noise=noise)
         for row in vres["variants"]:
@@ -146,15 +144,20 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
 
 def _measured(r: Dict[str, Any]) -> Dict[str, Any]:
     """The verdict and timings of one replayed contract. ``passed`` is None when
-    the replay gave no usable measurement (it failed, or the score was refused);
-    a failed check stored in the contract counts as not passed."""
+    there is no usable result: the replay failed, the score was refused, the
+    contract was altered, or a check stored in it could not be decided. A stored
+    check that fails counts as not passed (``other_checks`` is then False)."""
     m = r["measurement"]
     usable = (r.get("scorable") is not False and r.get("verdict_eligible", True)
               and r.get("authenticity") != "tampered")
-    checks = (r.get("assertions") or {}).get("exit_code", 0) == 0
+    code = r["assertions"].get("exit_code") if r.get("assertions") else None
+    if code not in (None, 0, 1):
+        usable = False
+    checks = None if code is None else code == 0
     return {
         "expect": r["expect"],
-        "passed": bool(r["passed"]) and checks if usable else None,
+        "passed": bool(r["passed"]) and checks is not False if usable else None,
+        "other_checks": checks if usable else None,
         "did_yield": m["did_yield"] if usable else None,
         "seconds_to_yield": m["seconds_to_yield"] if usable else None,
         "talk_over_sec": m["talk_over_sec"] if usable else None,
@@ -342,6 +345,9 @@ def _pct(x: Optional[float]) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
 
+_ONE_CALL = "one call is too few to compare pass rates: pin more calls or add --variants."
+
+
 def _pinned_lines(res: Dict[str, Any]) -> List[str]:
     """What each agent did on the one pinned call. With more than one, the
     timings are in ab.json."""
@@ -352,7 +358,9 @@ def _pinned_lines(res: Dict[str, Any]) -> List[str]:
         return []
     return [f"pinned call, {side.upper()}: " + (
                 measurement_line(pinned[0][side])
-                if (pinned[0][side] or {}).get("did_yield") is not None else "not measured")
+                if (pinned[0][side] or {}).get("did_yield") is not None else "not measured") + (
+                "; another check saved with it failed"
+                if (pinned[0][side] or {}).get("other_checks") is False else "")
             for side in ("a", "b")]
 
 
@@ -380,7 +388,7 @@ def render_text(res: Dict[str, Any]) -> str:
                                    "includes zero (not proof the agents are equal)."),
     }[res["verdict"]]
     if n == 1 and res["verdict"] == "no_difference_detected":
-        verdict = "one call is too few to compare pass rates: pin more calls or add --variants."
+        verdict = _ONE_CALL
     lines.append(f"  {verdict}")
     if res["excluded"]:
         lines.append(f"  {len(res['excluded'])} trial(s) could not be scored on both agents and are left out.")
@@ -401,6 +409,6 @@ def render_md(res: Dict[str, Any]) -> str:
         f"B - A = {100 * res['difference']:+.1f} points, {c}% interval "
         f"{100 * lo:+.1f} to {100 * hi:+.1f}. Only A held: {res['only_a_held']}; "
         f"only B held: {res['only_b_held']}; McNemar p = {res['mcnemar_p']}.", "",
-        res["note"], "",
+        *([_ONE_CALL.capitalize(), ""] if res["trials"] == 1 else []), res["note"], "",
     ]
     return "\n".join(out)

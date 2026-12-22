@@ -1,7 +1,8 @@
 """``hotato ab --handoff FILE.html``: the before/after page you can send.
 
-It holds verdicts and timings of the pinned calls, and counts for the
-variants. Agent commands, contract ids, file names, paths, transcripts and
+It holds the results and timings of the pinned calls. Every count on it is
+counted from the calls it shows, so the top line cannot disagree with them;
+variants are not on it. Agent commands, contract ids, file names, paths, transcripts and
 audio are never read into it: every field is copied by name from the
 ``hotato.ab`` result. The bytes are scanned for audio before they are written.
 """
@@ -9,6 +10,7 @@ audio are never read into it: every field is copied by name from the
 from __future__ import annotations
 
 import os
+import tempfile
 from typing import Any, Callable, Dict, List, Optional
 
 from . import audio_scan as _audio_scan
@@ -24,11 +26,23 @@ _CSS = (".FIXED,.PASSES{color:#0b6b2e}.STILL,.WORSE{color:#a00000}"
 
 
 def check_path(path: str) -> None:
-    """Refuse a bad destination before any agent is started or billed."""
+    """Refuse a bad destination before any agent is started or billed: the
+    folder is made and a file is written there and removed."""
     if not path.lower().endswith((".html", ".htm")):
         raise ValueError("--handoff needs a file name ending in .html")
     if os.path.isdir(path):
         raise ValueError("--handoff names a folder; give a file name ending in .html")
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        try:
+            os.lstat(path)  # a name the system refuses (too long) fails here
+        except FileNotFoundError:
+            pass
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except OSError as exc:
+        raise ValueError(f"--handoff cannot write there: {exc.strerror or exc}") from exc
 
 
 def _usable(side: Optional[dict]) -> bool:
@@ -70,13 +84,17 @@ def _call(n: int, pair: Dict[str, Any]) -> str:
             else "the agent keeps talking")
     note = "" if status != UNSCORABLE else (
         "<p>At least one version could not be measured on this call, so there is no result.</p>")
+    checks = ""
+    if any(_usable(s) and s["other_checks"] is not None for s in (before, after)):
+        checks = ("<tr><th>Other checks saved with this call</th>"
+                  f"{cells(lambda s: 'FAIL' if s['other_checks'] is False else 'PASS')}</tr>")
     return (
         f'<h2>Pinned call {n}: <span class="sev {status.split()[0]}">{status}</span></h2>'
         f"<p>Expected: {want}.</p>{note}"
         "<table><tr><th></th><th>Before</th><th>After</th></tr>"
-        f"<tr><th>Check</th>{cells(lambda s: 'PASS' if s['passed'] else 'FAIL')}</tr>"
-        f"<tr><th>Agent stopped after</th>{cells(stop)}</tr>"
-        f"<tr><th>Both talking</th>{cells(talk)}</tr></table>")
+        f"<tr><th>Result</th>{cells(lambda s: 'PASS' if s['passed'] else 'FAIL')}</tr>{checks}"
+        f"<tr><th>Agent first stopped after</th>{cells(stop)}</tr>"
+        f"<tr><th>Both talking, up to that stop</th>{cells(talk)}</tr></table>")
 
 
 def render_html(res: Dict[str, Any]) -> str:
@@ -85,19 +103,15 @@ def render_html(res: Dict[str, Any]) -> str:
     pairs: List[Dict[str, Any]] = res["pinned"]
     if any(p["same_caller_audio"] is False for p in pairs):
         raise ValueError("--handoff refused: the two versions did not hear the same caller audio")
-    n, a, b = res["trials"], res["a"]["held"], res["b"]["held"]
-    counts = f"Before passed {a} of {n}; after passed {b} of {n}." if n else \
-        "No call could be measured on both versions."
+    found = [pair_status(p["a"], p["b"]) for p in pairs]
+    summary = f"Pinned calls: {len(pairs)}. " + ", ".join(
+        f"{s} {found.count(s)}" for s in (FIXED, STILL, WORSE, SAME, UNSCORABLE) if s in found) + "."
+    if len(pairs) == 1:
+        summary += " One call shows this call only, not calls in general."
     if res["variants_per_contract"]:
-        counts += (" This counts each pinned call plus "
-                   f"{res['variants_per_contract']} timing variants of it.")
-    if n == 1:
-        counts += " One call shows this call only, not calls in general."
-    if res["excluded"]:
-        counts += f" Left out because a version could not be measured: {len(res['excluded'])}."
-    same = ("<p>In every pinned call measured on both versions, the caller audio "
-            "sent to each was identical (SHA-256).</p>"
-            if any(p["same_caller_audio"] for p in pairs) else "")
+        summary += " Timing variants were also run; this page shows the pinned calls only."
+    same = ("<p>Both versions heard identical caller audio (SHA-256) in every call "
+            "with a result.</p>" if any(s != UNSCORABLE for s in found) else "")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -105,7 +119,9 @@ def render_html(res: Dict[str, Any]) -> str:
         f"<title>hotato: before and after</title><style>{_handoff._CSS}{_CSS}</style></head><body>"
         f'<p class="banner">{_handoff.NO_AUDIO_BANNER}</p>'
         "<h1>The same calls, before and after</h1>"
-        f"<p>{counts}</p>" + "".join(_call(i, p) for i, p in enumerate(pairs, 1)) + same
+        f"<p>{summary}</p>" + "".join(_call(i, p) for i, p in enumerate(pairs, 1))
+        + "<p>Times start when the caller speaks and end at the agent's first stop. "
+        "Anything the agent says after that stop is not measured here.</p>" + same
         + "<p>Left out on purpose: audio, transcripts, agent commands, call ids, file names "
         f"and paths.</p><p>hotato {_handoff._e(__version__)}</p></body></html>\n")
 

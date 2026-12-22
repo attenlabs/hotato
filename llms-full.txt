@@ -4706,8 +4706,9 @@ both and `--replay-max-calls` caps that total.
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
 
-Trials one agent could not complete (a recording that cannot be scored, or a
-call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
+A pinned call holds when its timing and every check saved with it pass.
+Trials one agent could not complete (a recording that cannot be scored, a pin
+that was altered, a saved check that cannot be decided, or a call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
 listed. A local agent that dies on a variant counts as failed there. `ab.json` and `ab.md` are written to `--out`
 (default `.hotato/ab/`).
 
@@ -4721,10 +4722,12 @@ hotato ab --contracts contracts \
 ```
 
 The page shows each pinned call before (A) and after (B): pass or fail, how
-long the agent took to stop, and how long both were talking. It holds no
-audio, transcript, agent command, call id, file name or path. A call that one
-version could not finish is marked NOT SCORABLE, never FIXED. The full numbers
-stay in `ab.json` on your machine.
+long the agent took to first stop, and how long both were talking up to that
+stop. If the agent stops and then talks over the caller again, the page does
+not show it. It holds no audio, transcript, agent command, call id, file name
+or path. A call without a usable result on both versions (the agent crashed,
+the score was refused, the pin was altered, a saved check could not be decided)
+is marked NOT SCORABLE, never FIXED. Variants are not on the page.
 
 ## Exit codes
 
