@@ -50,6 +50,7 @@ from .attribution import footer_html as _attribution_footer
 from .errors import ChannelRangeError, open_regular
 from .errors import wav_read as _wav_read
 from .scan import SCAN_NOTE, activity_tracks, scan_recording, visible_note
+from .signal_check import is_judged
 
 __all__ = [
     "analyze_folder",
@@ -355,6 +356,9 @@ def analyze_folder(
             "source": rel,
             "duration_sec": scan["duration_sec"],
             "total_candidates": scan["total_candidates"],
+            # Why "0 candidates" is not a clean call, when it is not.
+            **({} if is_judged(scan) else
+               {"not_judged": scan["signal_check"]["message"]}),
         })
         for c in scan["candidates"]:
             t = c["t_sec"]
@@ -367,7 +371,8 @@ def analyze_folder(
                 "salience": round(_salience(c), 3),
                 "durations": c["durations"],
                 "agent_reaction": c["agent_reaction"],
-                **{k: c[k] for k in ("echo_covered", "verdict_eligible") if k in c},
+                **{k: c[k] for k in ("echo_covered", "verdict_eligible",
+                                    "crosstalk_verdict_refused") if k in c},
                 "eligible_actions": c.get("eligible_actions", {}),
                 "window": {"start_sec": w0, "end_sec": w1},
             })
@@ -852,7 +857,9 @@ def build_dashboard_html(
             f'<div class="callrow"><span class="callf">{esc(s["source"])}</span>'
             f'<span class="calln">{s["duration_sec"]:.1f}s &middot; '
             f'{s["total_candidates"]} candidate'
-            f'{"" if s["total_candidates"] == 1 else "s"}</span></div>'
+            f'{"" if s["total_candidates"] == 1 else "s"}'
+            + (f' &middot; {esc(s["not_judged"])}' if s.get("not_judged") else '')
+            + '</span></div>'
             for s in aggregate["scanned"]
         )
         body.append(

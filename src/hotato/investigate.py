@@ -512,6 +512,7 @@ def run_investigate(
 
     candidates: list = []
     scan_note = _scan.SCAN_NOTE
+    signal: dict = {}
     if trust_rep.get("scorable"):
         # Only scan a candidate-eligible input: scan_recording itself raises
         # a hard ValueError on a mono/undersized file, which trust's own
@@ -520,7 +521,9 @@ def run_investigate(
         scan_result = _scan.scan_recording(
             path, caller_channel=caller_channel, agent_channel=agent_channel,
             cfg=cfg, min_gap_sec=min_gap, frames=shared.get("frames"),
+            health=trust_rep,
         )
+        signal = {k: scan_result[k] for k in ("signal_check", "short_overlaps")}
         candidates = scan_result["candidates"]
         scan_note = scan_result["note"]
 
@@ -601,7 +604,8 @@ def run_investigate(
     next_cmds = [
         _next_entry(i, f"{state_path}#{i}", shown[i - 1],
                     two_channel=True,
-                    verdict_eligible=bool(verdict_status["eligible"]))
+                    verdict_eligible=bool(verdict_status["eligible"] and shown[
+                        i - 1].get("verdict_eligible", True)))
         for i in range(1, top_n + 1)
     ]
 
@@ -622,6 +626,7 @@ def run_investigate(
             "warnings": trust_rep.get("warnings"),
         },
         "acoustic": acoustic,
+        **signal,
         "verdict_status": verdict_status,
         "note": _scan.visible_note(scan_note, shown),
         "total_candidates": len(candidates),
@@ -968,6 +973,7 @@ def render_text(result: dict, *, show_all: bool = False, source_ref=None, flags=
         lines.append(f"  state remembered at: {result['state_path']}")
         return "\n".join(lines)
 
+    lines.extend(f"  {line}" for line in _scan.signal_lines(result))
     nexts = result["next"]
     cands = result["candidates"]
     vs = result["verdict_status"]
@@ -975,7 +981,11 @@ def render_text(result: dict, *, show_all: bool = False, source_ref=None, flags=
     if not nexts:
         lines.extend(_capture_and_health_lines(result))
         lines.extend(_verdict_lines(vs))
-        lines.append("  no candidate moments found in this recording.")
+        lines.append(
+            "  no candidate moments found in this recording."
+            if (result.get("signal_check") or {}).get("judged", True) else
+            "  no candidate moments found, but this call was not judged: do "
+            "not read it as clean.")
         lines.append(f"  state remembered at: {result['state_path']}")
         return "\n".join(lines)
 

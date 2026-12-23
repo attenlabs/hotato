@@ -294,6 +294,7 @@ def _demo():
         "fd-01-missed-interruption.example.wav"))
 
 
+_IF = ' if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s)'
 _TAIL = "; the audio shows that it kept going, not why, so this is the first setting to check"
 
 
@@ -305,13 +306,13 @@ def test_check_demo_prints_one_change_line_per_platform(tmp_path, monkeypatch, c
     out = capsys.readouterr().out
     lines = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("first setting to check ")]
     assert lines == [
-        "first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; "
+        "first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s" + _IF + "; "
         "talked over the caller for 2.48 s without stopping"+_TAIL,
         "first setting to check (retell): raise interruption_sensitivity to 1.0, its "
-        "maximum; talked over the caller for 2.48 s without stopping"+_TAIL,
+        "maximum" + _IF + "; talked over the caller for 2.48 s without stopping"+_TAIL,
         "first setting to check (livekit): lower turn_handling.interruption.min_duration "
-        "to 0.4 s; talked over the caller for 2.48 s without stopping"+_TAIL,
-        "first setting to check (pipecat): lower VADParams.start_secs to 0.1 s; talked "
+        "to 0.4 s" + _IF + "; talked over the caller for 2.48 s without stopping"+_TAIL,
+        "first setting to check (pipecat): lower VADParams.start_secs to 0.1 s" + _IF + "; talked "
         "over the caller for 2.48 s without stopping"+_TAIL,
     ]
     report = [ln for ln in out.splitlines() if "report:" in ln][0].split()[-1]
@@ -401,7 +402,8 @@ def test_published_fix_advice_does_not_infer_a_cause():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    advice = fixline.fix_for(INCIDENTS['barge-in'], 'vapi')['text']
+    # the demo call's cut-in is at 2.00 s
+    advice = fixline.fix_for(dict(INCIDENTS['barge-in'], t_sec=2.0), 'vapi')['text']
     for name in ('docs/FIX.md', 'docs/MIGRATE.md', 'examples/livekit-pytest/README.md', 'llms-full.txt'):
         text = (root / name).read_text(encoding="utf-8")
         assert 'so the stop threshold is too high' not in text, name

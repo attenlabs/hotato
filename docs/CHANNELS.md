@@ -45,7 +45,9 @@ Rule 1, who speaks first. Both of these hold:
 
 1. the channel mapped as the caller starts speaking first, at least 1.0 s before
    the channel mapped as the agent (or the agent channel never speaks), and
-2. the channel mapped as the caller speaks for longer overall.
+2. the channel mapped as the caller speaks for longer overall: at least 1.5 times
+   as long when each channel has 2 or more speech turns, since about equal talk
+   time in an exchange is an ordinary call the caller opened.
 
 Rule 2, talk-time shape, for calls where the caller really does speak first.
 Each channel has at least 2 speech turns, and the channel mapped as the caller:
@@ -85,6 +87,17 @@ the caller-first call rule 1 cannot see: a new user's own caller-first call,
 and a caller-first test call built from the bundled demo calls, both warn
 swapped and stay quiet in order. The 2-turn floor keeps it off one-turn clips
 where the caller cuts the agent off at once (two suite clips fire without it).
+
+The 1.5 margin in rule 1 (22 Dec 2026), both rules on, measured without and with
+it, each recording in its correct order and swapped:
+
+| Set | Recordings | False warnings, without | with | Warned when swapped, without | with |
+|---|---:|---:|---:|---:|---:|
+| TurnFault-2ch labelled calls (from their labelled speech times) | 300 | 82 | 21 | 141 | 119 |
+| This repository's two-channel recordings | 186 | 0 | 0 | 152 | 135 |
+
+The labelled calls often open with the caller, which this repository's own
+recordings do not, so they are where a false warning shows.
 
 Limits: all but the 12 Vapi test calls are this repository's fixtures, which
 put the agent first by design. An outbound call where the person answers,

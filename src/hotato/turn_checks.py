@@ -312,6 +312,9 @@ def check_recording(
     # Pass 1: the scanner at its default reportable-gap floor, exactly the
     # walk `hotato check` runs, so incidents match the autopsy report.
     scan = _scan.scan_recording(p, cfg=cfg)
+    if not scan["candidates"] and not scan["signal_check"]["judged"]:
+        # Nothing was found because nothing could be heard: not a pass.
+        raise ValueError(f"{p!r}: {scan['signal_check']['message']}")
     # Pass 2: every caller turn end with its response gap (a floor of one
     # hop), read ONLY for the per-turn response latency list.
     hop = cfg.hop_ms / 1000.0

@@ -10,8 +10,10 @@ swaps) when the audio itself looks reversed.
 The swap heuristic is two rules; either one warns:
 
 1. who speaks first: the channel mapped as the caller starts speaking at least
-   ``FIRST_BY_SEC`` before the one mapped as the agent, AND it holds the floor
-   longer overall;
+   ``FIRST_BY_SEC`` before the one mapped as the agent, AND it talks longer
+   overall: at least ``SHAPE_RATIO`` times as long when each side has
+   ``SHAPE_MIN_TURNS`` turns or more (about equal talk time in an exchange is an
+   ordinary call the caller opened);
 2. talk-time shape (for calls where the caller speaks first): the channel
    mapped as the caller talks at least ``SHAPE_RATIO`` times as long as the
    agent overall, AND its longest turn is at least ``SHAPE_RATIO`` times the
@@ -36,9 +38,11 @@ SHAPE_MIN_TURNS = 2
 
 RULE = (
     "the channel mapped as the caller speaks first, at least 1.0 s before the "
-    "channel mapped as the agent, and also speaks for longer overall; or it "
-    "talks at least 1.5 times as long overall and its longest turn is at "
-    "least 1.5 times the agent's longest turn, with 2 or more turns each"
+    "channel mapped as the agent, and also speaks for longer overall "
+    "(at least 1.5 times as long when each side has 2 or more turns); or it "
+    "talks at least 1.5 times as long overall and its longest "
+    "turn is at least 1.5 times the agent's longest turn, with 2 or more "
+    "turns each"
 )
 
 DEFAULT_WHY = (
@@ -132,17 +136,22 @@ def swap_check(first_caller_sec: Optional[float], first_agent_sec: Optional[floa
     ``agent_channel`` let the warning name the exact flag to re-run with."""
     fc, fa = first_caller_sec, first_agent_sec
     first_early = fc is not None and (fa is None or _at_least(fa - fc, FIRST_BY_SEC))
-    by_first = bool(first_early and active_caller_sec > active_agent_sec)
-    longest_caller_sec = (caller_turns or {}).get("longest_sec")
-    longest_agent_sec = (agent_turns or {}).get("longest_sec")
-    # Shape needs an exchange: at least SHAPE_MIN_TURNS turns on each side.
-    # A one-turn clip (an agent cut off at once by an interruption) has no
-    # turn-taking shape to read.
-    by_shape = bool(
+    # An exchange is at least SHAPE_MIN_TURNS turns on each side; a one-turn
+    # clip (an agent cut off at once by an interruption) has no turn-taking
+    # shape to read.
+    exchange = bool(
         caller_turns and agent_turns
         and caller_turns.get("turns", 0) >= SHAPE_MIN_TURNS
-        and agent_turns.get("turns", 0) >= SHAPE_MIN_TURNS
-        and _at_least(active_caller_sec, SHAPE_RATIO * active_agent_sec)
+        and agent_turns.get("turns", 0) >= SHAPE_MIN_TURNS)
+    much_longer = _at_least(active_caller_sec, SHAPE_RATIO * active_agent_sec)
+    # In an exchange "longer" needs that margin: about equal talk time is an
+    # ordinary call the caller opened.
+    by_first = bool(first_early and active_caller_sec > active_agent_sec
+                    and (much_longer or not exchange))
+    longest_caller_sec = (caller_turns or {}).get("longest_sec")
+    longest_agent_sec = (agent_turns or {}).get("longest_sec")
+    by_shape = bool(
+        exchange and much_longer
         and _at_least(longest_caller_sec, SHAPE_RATIO * longest_agent_sec))
     suspected = by_first or by_shape
     flag = swap_flag(caller_channel, agent_channel)

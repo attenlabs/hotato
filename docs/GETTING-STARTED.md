@@ -32,7 +32,7 @@ hotato check --demo --platform vapi
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
@@ -95,6 +95,7 @@ created hotato contract: pin-6b6440627a76-1-barge-in
   scorable: yes
   stored clip within limits: False
   measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
+            (check's 2.48s is the overlap inside the caller's speech; this 2.50s runs to the agent's yield or the window end)
 
 To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
 (plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)

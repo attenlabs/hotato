@@ -111,6 +111,20 @@ crosstalk, mu-law) stay hard: 11.6% per-event precision on the held-out half
 9 of 20) and missed barge-ins (3 to 7 of 21), and no longer finds one planted
 dead-air fault (18/18 to 17/18); unanswered turns stay 15/15.
 
+Taking one voice's leak out of the other's channel before anything is counted
+(22 Dec 2026, `METHODOLOGY.md`, "When a recording is not judged") changes only
+the stress calls. The clean halves and the dev set above give the same flags.
+
+| Stress calls | Flags | Per-event precision | False alarms per clean minute | Talk-overs found | Missed barge-ins found |
+|---|---|---|---|---|---|
+| held-out half, before | 641 | 11.6% | 16.10 | 9/20 | 7/21 |
+| held-out half, after | 163 | 45.4% | 3.18 | 20/20 | 21/21 |
+| development half, before | 122 | 47.5% | 2.23 | 13/14 | 15/15 |
+| development half, after | 123 | 47.2% | 2.23 | 13/14 | 15/15 |
+
+The one added flag on the development half is a real 0.27 s overlap in a noisy
+call, just over the 0.25 s a talk-over needs to be listed.
+
 One talk-over stays one incident across a pause of up to 0.25 s in either voice,
 and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
 (2.50 s planted). A caller sound of 1.0 s or less inside a wait does not split

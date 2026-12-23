@@ -211,6 +211,7 @@ LEAKAGE_GATE_MARGIN_DB = 6.0
 # low-gain reproduction (~ -31 dBFS) and far below any normal capture (the corpus
 # loudest channels sit at -4 to -1 dBFS), so a normal recording never trips it.
 LOW_SIGNAL_WARN_DBFS = -30.0
+LOW_SIGNAL_WARNING_PREFIX = "signal level very low"
 
 CAUTION_RECOMMENDATION = "scan with caution"
 
@@ -1198,7 +1199,7 @@ def trust_report(
     loudest_peak_dbfs = max(_peak_dbfs(c_peak), _peak_dbfs(a_peak))
     if loudest_peak_dbfs < LOW_SIGNAL_WARN_DBFS:
         low_msg = (
-            f"signal level very low (loudest channel peaks at "
+            f"{LOW_SIGNAL_WARNING_PREFIX} (loudest channel peaks at "
             f"{loudest_peak_dbfs:.1f} dBFS); timing may be underestimated -- "
             "re-capture at a higher input level for an exact measurement"
         )
