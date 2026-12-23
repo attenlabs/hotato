@@ -136,6 +136,8 @@ def _real_labels():
             yield json.load(fh)
 
 
+@pytest.mark.skipif(not os.path.isdir(os.path.join(_REAL, "audio")),
+                    reason="the real recordings are not in the source package")
 def test_real_clips_lose_two_false_yields_and_no_real_one():
     counts = {}
     for off in (True, False):
