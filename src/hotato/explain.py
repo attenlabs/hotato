@@ -223,15 +223,15 @@ def _classify_diagnosis(d: dict, *, coverage: dict, funnel: bool) -> dict:
             ),
             evidence_for=evidence_for,
             evidence_against=[
-                "this battery ALSO fails on the opposite axis (see the "
-                "threshold_funnel attribution); a single-threshold theory "
-                "does not explain a safe fix here",
+                "this battery ALSO fails the opposite way (see the "
+                "threshold_funnel attribution); changing one threshold "
+                "would not fix both",
             ],
             unknowns=[],
             safe_next_action=(
-                "do not tune a single threshold; recommend engagement-"
-                "control (adaptive interruption handling or a "
-                "backchannel-aware classifier), not calibration"
+                "do not tune a single threshold: one value cannot fix both "
+                "calls. Where the platform has it, require a minimum number "
+                "of words before an interruption counts, then re-run both"
             ),
         )
 
@@ -291,9 +291,9 @@ def _funnel_attribution(diagnoses: list) -> dict:
         "evidence_against": [],
         "unknowns": [],
         "safe_next_action": (
-            "recommend engagement-control (examples: "
+            "one setting cannot fix both calls. Try: "
             + "; ".join(ENGAGEMENT_CONTROL_FIX["examples"])
-            + "); verify against BOTH a should-yield and a should-hold "
+            + ". Verify against BOTH a should-yield and a should-hold "
             "fixture before shipping any change"
         ),
     }

@@ -113,31 +113,36 @@ Run the demo in an empty directory so its contract stays separate from yours.
    `hotato check call.wav --handoff` (no audio). To listen yourself:
    `hotato check call.wav`; that view, in `hotato-output/local/`, contains audio. [Audio handling](SECURITY.md#audio-handling)
 
-5. **Prove.** Check the saved recording first.
-
-   ```bash
-   hotato prove --contracts contracts
-   ```
-
-   The first line tells you what failed:
-
-   ```text
-   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
-   ```
-
-   This exits 1. Editing your agent can't change the recording.
-   Now replay the same caller against a bundled stand-in that yields:
+5. **Prove.** Replay the pinned caller against an agent and score the new call.
+   This uses a bundled stand-in that yields. It is not your agent.
+   `demo` runs `python -m hotato.demo_agent --fixed` with hotato's own Python.
 
    ```bash
    hotato prove --contracts contracts --replay-agent demo
    ```
 
-   This passes on the demo contract. `demo` runs the equivalent of
-   `python -m hotato.demo_agent --fixed`. Replace it with your own [replay target](docs/REPLAY.md).
+   ```text
+   PASS: pinned caller replayed against the agent.
+   ```
+
+   **Your agent goes here:** replace `demo` with your own, for example
+   `--replay-agent 'cmd:python your_agent.py'`. That program reads the caller audio and writes agent audio
+   using the [replay protocol](docs/REPLAY.md#the-protocol-hotatoreplayv1). LiveKit, Pipecat and Vapi have
+   [their own targets](docs/REPLAY.md#agent-targets).
+
+   Second option, with no agent: re-score the saved recording.
+
+   ```bash
+   hotato prove --contracts contracts
+   ```
+
+   ```text
+   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
+   ```
+
+   This exits 1: the saved clip still has the talk-over. Editing your agent can't change the recording.
 
    To run on pull requests, save this workflow as `.github/workflows/voice-qa.yml`.
-   This runs the frozen check and stays red on the demo. To test your PR build,
-   add `replay-agent` under `with` as shown in the [replay workflow](docs/CI.md#replay-the-pinned-caller-against-the-pr-build).
 
    ```yaml
    on: [pull_request]
@@ -150,7 +155,12 @@ Run the demo in an empty directory so its contract stays separate from yours.
            with:
              contracts: contracts/
              hotato-version: 2.10.0
+             replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
    ```
+
+   With `demo` left in, a pass says nothing about your agent. See the
+   [replay workflow](docs/CI.md#replay-the-pinned-caller-against-the-pr-build) for a real one.
+   Delete the `replay-agent` line to run the frozen check instead; it stays red on the demo.
 
    [Full walkthrough and output](docs/GETTING-STARTED.md) · [Action inputs](action.yml) · [CI setup](docs/CI.md)
 
@@ -161,6 +171,11 @@ without seeing the annotated start time. The benchmark takes the absolute differ
 
 On 13 clips from the [AMI Meeting Corpus](corpus/real/README.md), the
 median error between measured caller-onset and the human word-alignment label is **20 ms**.
+
+That figure is about onset time, not about the verdict. Two limits on the yield verdict:
+
+- On 6 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
+- In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](docs/BENCHMARK.md).
 
 <img src="docs/media/onset-error.svg" alt="Absolute caller-onset error on 13 AMI clips: median 20 ms. One clip had 1,430 ms error at the default settings." width="820">
 
@@ -1626,7 +1641,7 @@ It writes these files, and refuses to overwrite one that is there unless you pas
 
 | File | What it is |
 |---|---|
-| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato contract verify contracts --junit hotato.xml`. Passes while `contracts/` is empty. |
+| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato prove --contracts contracts`. Passes while `contracts/` is empty. |
 | `hotato.yaml` | the folders and the stack you chose |
 | `HOTATO.md` | the next steps |
 | `contracts/` | where `hotato pin` puts the moments CI checks |
@@ -2050,7 +2065,7 @@ hotato init ci --system circleci   # .circleci/config.yml
 
 Every generated config does the same three things: install the pinned
 hotato version (the one that generated the file), verify `contracts/`
-with `hotato contract verify`, and publish its JSON result
+with `hotato prove --contracts contracts`, and publish its JSON result
 (`contracts-verify.json`) and the JUnit file (`hotato.xml`). A regression exits
 non-zero and fails the pipeline. An empty `contracts/` directory is a normal
 starting state: the gate does nothing until your first contract lands.
@@ -6103,7 +6118,7 @@ recordings to pin and gate the timing failures.
 A hotato example that shows a call failing on a named stack is labelled a
 **provider-default** run: one assistant, one configuration, one date, one
 scripted caller, on that provider's out-of-the-box interruption settings. It
-demonstrates the threshold funnel scoped to that one run. Any stack, tuned, can
+shows that one setting could not fix both calls, in that one run. Any stack, tuned, can
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 
@@ -6438,10 +6453,10 @@ matrix whose off-diagonal (false-yield / missed-yield) cells are small and
 individually inspectable. A poor result: wide error spread or a heavy
 off-diagonal -- pointing you toward a concrete fix in the call.
 
-Where a call fails, the fix map names candidate remedies, including a
-learned engagement-control layer at that level. Audio alone is the weaker
-modality for that fix class; the corpus measures how it holds up on the
-room it was recorded in.
+Where a call fails, the fix map names candidate remedies. Where one setting
+cannot fix both failures, it lists what to try. Audio alone is weak evidence for
+that fix class; the corpus measures how it holds up on the room it was
+recorded in.
 
 
 ================================================================================
@@ -6966,7 +6981,7 @@ a version bump.
 * `do_not_patch` -- the threshold funnel: the battery missed an
   interruption it should have caught AND false-stopped on a backchannel.
   No single sensitivity threshold fixes both; the fix class is
-  engagement-control. This adds one COMPOSITE battery-level attribution
+  `engagement-control` ([FIX.md](FIX.md#when-one-setting-cannot-fix-both)). This adds one COMPOSITE battery-level attribution
   (`event_id: null`, `type: threshold_funnel`) alongside the two
   per-event attributions it explains.
 
@@ -7106,6 +7121,20 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 - `SpeechTimeoutUserTurnStopStrategy` is not Pipecat's default. The setting applies only to a bot that uses that strategy.
 - The step is hotato's: one bounded move per round.
 - The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
+
+## When one setting cannot fix both
+
+One call misses a real interruption and another stops for "mhm": moving one sensitivity setting trades one failure for the other.
+Try these where your platform has them, then re-run both calls:
+
+| Platform | What to try |
+|---|---|
+| Vapi | `stopSpeakingPlan.numWords` (words before the agent stops); `stopSpeakingPlan.acknowledgementPhrases` (words that do not interrupt) |
+| LiveKit Agents | `turn_handling.interruption.min_words`; `interruption.mode` set to `adaptive` |
+| Pipecat | `MinWordsUserTurnStartStrategy(min_words=N)` |
+| Retell | no word-count setting that hotato knows of; only `interruption_sensitivity` |
+
+- A higher word count can also delay or drop a one-word "stop".
 
 ## Prove the fix
 
@@ -7260,7 +7289,8 @@ reproducible with the command shown beside it.
 
 ## The bundled demo, rendered
 
-`hotato check --demo --all` writes a self-contained dashboard with embedded audio and a
+`hotato check --demo --all` writes `hotato-output/local/hotato-demo-report.html`, a
+self-contained dashboard with embedded audio and a
 hear-the-bug playhead. The report and the terminal walkthrough that produced
 it:
 
@@ -12759,7 +12789,7 @@ Both APIs move. Full field-level detail, with the verified-against date:
 weekly. Once you add a contract, the verification step runs:
 
 ```bash
-hotato contract verify contracts --junit hotato.xml --format json > contracts-verify.json
+hotato prove --contracts contracts --contracts-junit hotato.xml --contracts-result contracts-verify.json --step-summary "$GITHUB_STEP_SUMMARY"
 ```
 
 The gate skips verification until there is a contract in `contracts/`.
@@ -14125,7 +14155,7 @@ hotato [suite] stack=generic offline=True
          fix[config]: Missed interruption: the agent kept talking over the caller
   [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.19s talk_over=0.17s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
-  note: no single sensitivity threshold satisfies this battery
+  note: one sensitivity setting cannot fix both failing calls; docs/FIX.md lists what to try per platform.
   exit_code=1
 ```
 
@@ -14157,7 +14187,7 @@ Read this as the scope of the claim, stated once, plainly.
   resolved the ticket, or satisfied the caller is a QA platform's job (see
   [COMPARE.md](COMPARE.md)).
 - **A demonstration, not a vendor ranking.** Hotato scores calls, not
-  platforms. A provider-default example demonstrates the threshold funnel on
+  platforms. A provider-default example shows one setting failing both ways on
   one assistant, one config, one date, one scripted caller.
 - **Timing, not tone.** Sentiment, satisfaction, and CSAT sit outside what
   Hotato measures.
@@ -14295,8 +14325,8 @@ recorded calls, not synthetic fixtures (`corpus/vapi-defaults/README.md`).
   isn't scorable yet -- a turn-taking regression blocks a merge like a
   failing unit test.
 - **Routes every failure to a fix class.** `config` names the setting to
-  change; `engagement-control` names it as a classification problem
-  (telling "mhm" from "stop") so you don't retune a setting that can't win.
+  change; `engagement-control` says one setting cannot fix both calls
+  ("mhm" and "stop"), and what to try instead.
 
 ## What Hotato measures, and where it stops
 
@@ -16268,7 +16298,7 @@ FILE: src/hotato/schema/envelope.v2.json
     },
     "engagement_pointer": {
       "type": "object",
-      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Names the problem class and the KIND of fix (a learned engagement-control / addressee-detection layer); names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
+      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Says that one setting cannot fix both calls and what to try; names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
       "required": ["layer", "what", "honest_scope"],
       "additionalProperties": true,
       "properties": {
@@ -16506,7 +16536,7 @@ FILE: src/hotato/schema/envelope.v1.json
     },
     "engagement_pointer": {
       "type": "object",
-      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Names the problem class and the KIND of fix (a learned engagement-control / addressee-detection layer); names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
+      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Says that one setting cannot fix both calls and what to try; names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
       "required": ["layer", "what", "honest_scope"],
       "additionalProperties": true,
       "properties": {

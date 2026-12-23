@@ -13,6 +13,7 @@ starter's docs cannot silently drift from the CLI)."""
 
 import os
 import re
+import shlex
 
 import pytest
 
@@ -180,7 +181,11 @@ def test_workflow_is_valid_yaml(tmp_path, stack):
     assert "verify" in jobs
     steps = jobs["verify"]["steps"]
     run_steps = "\n".join(s.get("run", "") for s in steps if "run" in s)
-    assert "hotato contract verify contracts --junit hotato.xml" in run_steps
+    # The same command the README teaches, writing the per-contract JUnit,
+    # JSON result and job summary.
+    assert ("hotato prove --contracts contracts --contracts-junit hotato.xml "
+            "--contracts-result contracts-verify.json --step-summary") in run_steps
+    assert "hotato contract verify" not in run_steps
     assert "hotato run" not in run_steps
     # Never hard-fails on a fresh repo with no contracts yet.
     assert "compgen -G" in run_steps or "if [ -d" in run_steps
@@ -347,3 +352,27 @@ def test_no_generated_file_names_a_removed_command(tmp_path):
                                  p.read_text(encoding="utf-8")):
                 words = [w for w in m.groups() if w]
                 assert retire.removed_row(words) is None, (p, m.group(0))
+
+
+def test_gate_command_matches_contract_verify_in_ci(tmp_path, monkeypatch):
+    """The workflow's `prove --contracts` gate fails the same job and writes
+    the same JUnit and JSON documents `contract verify` wrote."""
+    from hotato import __file__ as pkg
+
+    wav = os.path.join(os.path.dirname(pkg), "data", "demo", "failing", "audio",
+                       "fd-01-missed-interruption.example.wav")
+    monkeypatch.chdir(tmp_path)
+    assert _scaffold(tmp_path, "generic") == 0
+    assert cli._dispatch(["contract", "create", "--stereo", wav, "--onset", "2.0",
+                          "--expect", "yield", "--id", "one", "--out", "contracts"]) == 0
+    text = (tmp_path / ".github" / "workflows" / "hotato-contracts.yml").read_text(
+        encoding="utf-8")
+    line = next(x.strip() for x in text.splitlines()
+                if x.strip().startswith("hotato prove --contracts"))
+    argv = shlex.split(line.replace("$GITHUB_STEP_SUMMARY", "summary.md"))[1:]
+    new_exit = cli._dispatch(argv)
+    old_exit = cli._dispatch(["contract", "verify", "contracts", "--junit", "old.xml"])
+    assert new_exit == old_exit == 1
+    assert (tmp_path / "hotato.xml").read_text() == (tmp_path / "old.xml").read_text()
+    assert (tmp_path / "contracts-verify.json").is_file()
+    assert (tmp_path / "summary.md").read_text().strip()

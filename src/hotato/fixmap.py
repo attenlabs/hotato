@@ -6,17 +6,10 @@ Every failing event is labelled with exactly one ``fix_class``:
                           No upsell. The knob is named and the direction to
                           move it is stated, with an honest note about the
                           trade-off it makes.
-* ``engagement-control``- the failure is a *discrimination* problem (telling a
-                          genuine bid for the floor apart from a backchannel or
-                          side-speech that is not addressed to the agent). No
-                          single timing threshold separates them, so this points
-                          at the *kind* of fix the failure needs: where the stack
-                          provides an interruption/backchannel classifier, use
-                          it; the general case calls for a learned
-                          engagement-control / addressee-detection layer. The
-                          pointer is VENDOR-NEUTRAL and deliberately high level:
-                          it names the problem class and the kind of fix, names
-                          no product, vendor, or component you can adopt, and
+* ``engagement-control``- one setting cannot fix both failures: a threshold that
+                          ignores a backchannel also delays or drops a real
+                          interruption. The pointer says what to try where the
+                          platform has it. It names no product or vendor and
                           carries no numbers or accuracy claims.
 
 A config fix is rendered only where the ingested stack exposes a user-facing
@@ -192,33 +185,26 @@ def gap_fix(intent: str, stack: Optional[str] = None) -> Optional[dict]:
     }
 
 
-# High-level, numbers-free, VENDOR-NEUTRAL pointer for the engagement-control
-# fix class. This text ships in the machine output, so it names the PROBLEM CLASS
-# (discriminating a genuine floor-bid from a backchannel / speech not addressed
-# to the agent) and the KIND of fix that class needs: where the stack provides
-# an interruption/backchannel classifier, use it; the general case calls for a
-# learned engagement-control / addressee-detection layer. It deliberately names
-# NO vendor, NO product, and nothing you can adopt, license, or buy. No accuracy
-# figures, no numbers, no learn-more link - so the pointer can never read as
-# lead-gen.
+# Plain, numbers-free, VENDOR-NEUTRAL help for the ``engagement-control`` fix
+# class. It ships in the machine output, so it names things a developer can try
+# and no vendor or product; docs/FIX.md carries the per-platform setting names.
+# The key names are part of the envelope schema and stay as they are.
 ENGAGEMENT_CONTROL_POINTER = {
-    "layer": "a learned engagement-control / addressee-detection layer",
+    "layer": (
+        "one setting cannot fix both calls; where your platform has it, require "
+        "a minimum number of words before an interruption counts, then re-run "
+        "both calls"
+    ),
     "what": (
-        "This is a discrimination problem, not a threshold problem: telling a "
-        "genuine bid for the floor apart from a backchannel or speech that was "
-        "not addressed to the agent. No single timing threshold separates them "
-        "- you can raise a words-to-interrupt threshold, but the same threshold "
-        "that ignores 'mhm' also ignores 'stop'. Separating them needs a signal "
-        "for 'is this speech addressed to me, and is it a real bid for the "
-        "floor' - not a config knob."
+        "A threshold that ignores 'mhm' also delays or drops 'stop', so moving "
+        "it trades one failing call for the other."
     ),
     "honest_scope": (
-        "No single timing threshold separates them. Where your stack provides "
-        "an interruption/backchannel classifier, use it; the general case calls "
-        "for a learned engagement-control / addressee-detection layer. The "
-        "audio-only turn-taking case shown here is the hardest modality for it. "
-        "Treat this as a pointer to the KIND of fix the failure needs, not a "
-        "benchmarked claim: bring your own recordings and measure."
+        "What to try, where your platform has it: a minimum number of words "
+        "before an interruption counts, a list of backchannel words that do not "
+        "interrupt, or a backchannel-aware interruption mode. None of these is "
+        "certain to separate the two calls, so re-run both after each change. "
+        "docs/FIX.md lists the settings per platform."
     ),
 }
 
@@ -454,8 +440,7 @@ def classify_event(
             "False barge-in: a backchannel was treated as a bid for the floor",
             "The caller only signalled 'I'm listening' (mhm / right / okay) but the agent "
             "stopped mid-thought. You can raise a words-to-interrupt threshold, but the "
-            "same threshold that ignores 'mhm' will also ignore 'stop'. This is a "
-            "discrimination problem, not a threshold problem.",
+            "same threshold that ignores 'mhm' will also ignore 'stop'.",
         )
 
     # Case B: the agent should have yielded.
@@ -530,7 +515,7 @@ def downgrade_lone_engagement_fix(event: dict, stack: Optional[str] = None) -> N
         "one-word 'stop', so add an opposite-risk real-interruption fixture and "
         "re-run. Only a battery that fails on BOTH axes at once (a missed real "
         "interruption AND a backchannel false-stop) is beyond any single "
-        "threshold and needs a discriminating engagement-control layer.",
+        "threshold.",
     )
 
 
@@ -553,9 +538,8 @@ def systemic_pointer(events: list) -> Optional[dict]:
 
     If the battery contains BOTH a missed real interruption (should-yield that
     did not) AND a false barge-in on a backchannel (should-not-yield that did),
-    then no single sensitivity setting can satisfy both cases at once. That is
-    the honest, strongest case for a discriminating engagement-control layer.
-    Returns a high-level, numbers-free pointer, or None.
+    then no single sensitivity setting can satisfy both cases at once.
+    Returns a numbers-free reason and pointer, or None.
     """
     missed_real = any(
         e.get("scorable") is not False
@@ -576,12 +560,10 @@ def systemic_pointer(events: list) -> Optional[dict]:
     if missed_real and false_barge:
         return {
             "reason": (
-                "This battery fails on BOTH axes at once: it missed a genuine "
-                "interruption AND it false-triggered on a backchannel. No single "
-                "sensitivity threshold can fix both - turning it up to catch the "
-                "interruption makes the backchannel worse, and vice versa. That is "
-                "the signal that the agent needs a discriminating layer, not a "
-                "different threshold."
+                "This battery fails on BOTH axes at once: the agent missed a "
+                "real interruption AND stopped for a backchannel. One setting "
+                "cannot fix both calls: a more sensitive agent stops for more "
+                "backchannels, a less sensitive one misses more interruptions."
             ),
             "pointer": ENGAGEMENT_CONTROL_POINTER,
         }

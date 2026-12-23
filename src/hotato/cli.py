@@ -12,6 +12,7 @@ Scoring runs offline; hotato connects only to services you configure.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import shlex
@@ -600,8 +601,8 @@ def _emit(env: dict, fmt: str, *, code=None) -> None:
             elif fx["fix_class"] == "engagement-control" and fx.get("pointer"):
                 print(f"            -> {fx['pointer']['layer']}")
     if env.get("funnel"):
-        print("  note: no single sensitivity threshold satisfies this battery; "
-              "see funnel pointer in --format json.")
+        print("  note: one sensitivity setting cannot fix both failing calls; "
+              "docs/FIX.md lists what to try per platform.")
     if env.get("transcript"):
         _print_transcript_panel(env["transcript"])
     # The envelope exit_code is schema-frozen to 0|1 and reflects the 2.7
@@ -2752,13 +2753,18 @@ def _cmd_demo(args) -> int:
     audio_dir = str(demo_root.joinpath("audio"))
     # cwd, not the system temp dir (see _browser_readable_target): a confined
     # snap browser cannot open a file:// URL under /tmp.
-    out = args.out or "hotato-demo-report.html"
-
     from . import handoff as _handoff
 
     if args.include_audio and args.no_audio:
         raise ValueError("do not combine --include-audio with --no-audio")
     embed = args.include_audio or (not args.no_audio and not args.out)
+    out = args.out
+    if not out:
+        # Same place as other reports; a page that carries audio goes in the
+        # local/ folder, which is never the one to share.
+        folder = os.path.join("hotato-output", "local") if embed else "hotato-output"
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, "hotato-demo-report.html")
     if args.include_audio:
         out = _handoff.contains_audio_name(out)
     page, env = _report.build_report_html(
@@ -3666,7 +3672,7 @@ def build_parser(include_registered: bool = True,
             "settings: one where the agent talks straight over an addressed "
             "interruption, one where it false-stops on a backchannel. Both "
             "fail, so you hear what Hotato catches in under a minute: the "
-            "[FAIL] verdicts, the fix classes (config and engagement-control), "
+            "[FAIL] verdicts, the fix for each, "
             "the per-event report timelines, and the exact scored audio "
             "embedded under each one. Renders the self-contained HTML report "
             "and opens it best-effort. Exits 0 by default so a demo never "
@@ -3795,7 +3801,7 @@ def build_parser(include_registered: bool = True,
             "bounded move in an unambiguous direction within documented bounds, "
             "the battery contains a passing opposite-risk fixture, and the "
             "diagnosis is config-only-safe; otherwise the plan downgrades "
-            "(refusal on the threshold funnel, instrumentation "
+            "(refusal when one setting cannot fix both failures, instrumentation "
             "checklist on an ambiguous slow yield, insufficient_coverage when "
             "the verifying fixture is missing). Plans never carry an absolute "
             "magic value: from -> to is one step relative to the inspected "
@@ -5758,9 +5764,9 @@ def build_parser(include_registered: bool = True,
             "  cat HOTATO.md\n"
             "  hotato contract create --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
-            "  hotato contract verify contracts --junit hotato.xml\n"
-            "  HOTATO.md lists what was added and the next steps; contract "
-            "verify is the CI gate, run locally."
+            "  hotato prove --contracts contracts\n"
+            "  HOTATO.md lists what was added and the next steps; prove "
+            "--contracts is the CI gate, run locally."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -5784,7 +5790,7 @@ def build_parser(include_registered: bool = True,
             ".circleci/config.yml), so the same exit-code gate the shipped "
             "GitHub Action runs lands in any CI: every pipeline run installs "
             "the pinned hotato release (the version that generated the "
-            "file), verifies contracts/ with `hotato contract verify`, "
+            "file), verifies contracts/ with `hotato prove --contracts`, "
             "and publishes the JSON report plus the JUnit file; a "
             "regression exits non-zero and "
             "fails the pipeline. The gate is guarded, so an empty "
@@ -5804,7 +5810,7 @@ def build_parser(include_registered: bool = True,
             "Then:\n"
             "  hotato contract create --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
-            "  hotato contract verify contracts --junit hotato.xml\n"
+            "  hotato prove --contracts contracts\n"
             "  A contract contains call audio. Commit the config and only "
             "contracts approved for this repo."
         ),
@@ -5969,6 +5975,29 @@ def _route_bare_folder(argv, parser) -> "list | None":
     return None
 
 
+def _unknown_command(argv, parser) -> "str | None":
+    """The message for a first word that is no command: the closest real one
+    and the same short list ``hotato --help`` shows. argparse's own error
+    would list every hidden and retired name."""
+    if not argv or argv[0].startswith("-"):
+        return None
+    first = argv[0]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction) and first in action.choices:
+            return None
+    lines = [f"unknown command {first!r}."]
+    close = difflib.get_close_matches(
+        first.lower(), [*_FIRST_RUN_COMMANDS, "connect"], n=1, cutoff=0.6)
+    if os.path.isfile(first):
+        lines.append(f"To check this recording: hotato check {shlex.quote(first)}")
+    elif close:
+        lines.append(f"Did you mean: hotato {close[0]}")
+    lines.append("Commands:")
+    lines += [f"  {name:<7}{blurb}" for name, blurb in _FIRST_RUN_COMMANDS.items()]
+    lines.append("Run hotato --help for more.")
+    return "\n".join(lines)
+
+
 def main(argv=None) -> int:
     raw = sys.argv[1:] if argv is None else list(argv)
     if raw and raw[0] == "--no-attribution":
@@ -6035,6 +6064,13 @@ def _dispatch(raw) -> int:
         _retire.emit_notice(_path, raw[len(_path):])
     rerouted = _route_bare_folder(raw, parser)
     parsed_argv = rerouted if rerouted is not None else raw
+    unknown = _unknown_command(parsed_argv, parser)
+    if unknown is not None:
+        if _wants_json(parsed_argv):
+            print(json.dumps(_errors.error_object("usage_error", f"hotato: {unknown}")))
+        else:
+            print(f"error: {unknown}", file=sys.stderr)
+        raise SystemExit(2)  # a usage error, as argparse's own is
     args = _parse_args_json_aware(parser, parsed_argv)
     if folded and folded[0] in ("report", "export"):
         args.check_copy = True

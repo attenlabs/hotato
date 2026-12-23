@@ -160,7 +160,7 @@ matrix whose off-diagonal (false-yield / missed-yield) cells are small and
 individually inspectable. A poor result: wide error spread or a heavy
 off-diagonal -- pointing you toward a concrete fix in the call.
 
-Where a call fails, the fix map names candidate remedies, including a
-learned engagement-control layer at that level. Audio alone is the weaker
-modality for that fix class; the corpus measures how it holds up on the
-room it was recorded in.
+Where a call fails, the fix map names candidate remedies. Where one setting
+cannot fix both failures, it lists what to try. Audio alone is weak evidence for
+that fix class; the corpus measures how it holds up on the room it was
+recorded in.

@@ -57,7 +57,7 @@ run_block(){
 run_block "1) BAD-AGENT BATTERY (text) -> FAIL, exit 1" "fd-text.txt" \
   run --suite barge-in --scenarios "$SCEN" --audio "$AUDIO" --format text
 
-run_block "2) BAD-AGENT BATTERY (json) -> fix_map + funnel pointer, exit 1" "fd-json.txt" \
+run_block "2) BAD-AGENT BATTERY (json) -> fix_map + funnel key, exit 1" "fd-json.txt" \
   run --suite barge-in --scenarios "$SCEN" --audio "$AUDIO" --format json
 
 run_block "3) BUILT-IN SELF-TEST (text) -> 8/8 PASS, exit 0" "pass-text.txt" \

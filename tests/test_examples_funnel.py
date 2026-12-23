@@ -48,7 +48,8 @@ def test_systemic_pointer_fires_non_null():
     # VENDOR-NEUTRAL machine output: the pointer names the KIND of fix, not a
     # vendor or a product, and carries no lead-gen link.
     layer = funnel["pointer"]["layer"]
-    assert "engagement-control" in layer
+    assert "one setting cannot fix both calls" in layer
+    assert "minimum number of words" in layer
     assert not _banned.leaks(layer)
     assert "learn_more" not in funnel["pointer"]
     # and it is exposed in the fix_map summary too

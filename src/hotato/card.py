@@ -494,11 +494,11 @@ def _bowtie() -> List[str]:
 def _render_funnel(plan: dict, *, font_css: str = "") -> str:
     fix_class = ((plan.get("recommended_fix") or {}).get("class")
                  or "engagement-control")
-    body = [_kind_tag("THRESHOLD FUNNEL")]
+    body = [_kind_tag("ONE SETTING, TWO FAILURES")]
     body += _headline(["NO SINGLE THRESHOLD CAN FIX THIS"], top=176, size=46)
     body += _bowtie()
     body.append(_text(
-        _M, 486, "One sensitivity dial cannot satisfy both axes at once.",
+        _M, 486, "One sensitivity setting cannot fix both calls.",
         size=25, fill=_C["muted"], weight="500"))
     body.append(_text(_M, 524, "Hotato refused threshold tuning.", size=27,
                       fill=_C["cream"], weight="700", family=_DISPLAY))

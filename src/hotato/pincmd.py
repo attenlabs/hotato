@@ -103,10 +103,11 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     env_path = os.path.join(from_dir, f"autopsy-{apx}.json")
     if not os.path.isfile(env_path):
         raise ValueError(
-            f"unknown autopsy id {apx}: no stored envelope at {env_path!r}. "
-            "Run hotato check RECORDING (or hotato scan DIR) first, or "
-            "pass --from DIR pointing at the output directory that holds "
-            "its autopsy-<id>.json"
+            f"unknown autopsy id {apx}: it is not in {from_dir!r}. hotato check "
+            "saves each finding in hotato-output/ inside the folder where you "
+            "ran it. Run pin from that folder, or type: "
+            f"hotato pin {apx} --from PATH-TO-THAT-FOLDER/hotato-output\n"
+            "No finding yet? Run: hotato check RECORDING"
         )
     try:
         with _open_regular(env_path, "r", encoding="utf-8") as fh:

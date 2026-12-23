@@ -25,7 +25,7 @@ The two failing events are, by design:
 
 Because the battery fails on **both** axes at once, a missed interruption *and*
 a false trigger, no single sensitivity threshold satisfies it, so the tool
-emits its `funnel` pointer (the discrimination case). Every terminal block on
+fills the `funnel` key with what to try. Every terminal block on
 the page is tool output.
 
 > These are **labeled synthetic** bad-agent renders, a runnable floor and a

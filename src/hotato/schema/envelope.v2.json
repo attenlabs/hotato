@@ -263,7 +263,7 @@
     },
     "engagement_pointer": {
       "type": "object",
-      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Names the problem class and the KIND of fix (a learned engagement-control / addressee-detection layer); names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
+      "description": "VENDOR-NEUTRAL pointer for the engagement-control fix class. Says that one setting cannot fix both calls and what to try; names no vendor, no product, and nothing you can adopt/license/buy, and carries no numbers.",
       "required": ["layer", "what", "honest_scope"],
       "additionalProperties": true,
       "properties": {

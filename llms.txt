@@ -140,10 +140,10 @@ carries a `fix`:
 
 - `fix_class: "config"`: a named setting in your stack (livekit, pipecat, vapi,
   generic), which direction to move it, and what that trades away.
-- `fix_class: "engagement-control"`: no timing threshold separates a
-  backchannel ("mhm", not a bid for the turn) from a one-word command ("stop").
-  The fix names the layer to add, vendor-neutral: one that decides whether the
-  caller is asking for the turn (engagement control, or addressee detection).
+- `fix_class: "engagement-control"`: one timing threshold cannot fix both a
+  backchannel ("mhm") that stopped the agent and a one-word command ("stop")
+  it has to hear. The fix says what to try where the platform has it, such as a
+  minimum word count before an interruption counts ([docs/FIX.md](docs/FIX.md)).
 
 You label the expected behavior for the event: `yield` means the agent should
 stop for the caller, `hold` means it should keep speaking through a

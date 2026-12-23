@@ -229,7 +229,7 @@ def test_scaffold_auto_generates_tuned_starter_kit(tmp_path):
     # exit-2 "no contracts" usage error a bare command would hit (M3). out != "."
     # here, so it is run from out via a cd prefix.
     gate = result["next"][-1]
-    assert "hotato contract verify contracts --junit hotato.xml" in gate
+    assert "hotato prove --contracts contracts --contracts-junit hotato.xml" in gate
     assert gate.startswith("cd ")
     assert "if ls contracts/*.hotato" in gate
 
