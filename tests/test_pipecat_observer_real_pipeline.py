@@ -39,25 +39,27 @@ from hotato.integrations.pipecat_observer import HotatoObserver  # noqa: E402
 SR = 16000
 CHUNK = 0.02
 DUR = 4.0
-# caller speaks 0.3-2.3 s; the agent starts at 0.8 s: 1.5 s talk-over
+# caller speaks 0.3-2.3 s; the agent starts at 1.1 s: 1.2 s talk-over
 CALLER = (0.3, 2.3)
-AGENT = (0.8, 3.0)
+AGENT = (1.1, 3.0)
 
 
-def _voice(a, b, f0):
+def _voice(a, b, f0, rate, phase):
     out = bytearray()
     for i in range(int(DUR * SR)):
         t = i / SR
         v = 0.0
         if a <= t < b:
-            env = 0.6 + 0.4 * abs(math.sin(2 * math.pi * 4 * t))
+            env = 0.6 + 0.4 * abs(math.sin(2 * math.pi * rate * t + phase))
             v = 0.25 * env * sum(math.sin(2 * math.pi * f0 * k * t) / k for k in range(1, 6))
         out += struct.pack("<h", int(max(-1, min(1, v)) * 32767))
     return bytes(out)
 
 
-CALLER_PCM = _voice(*CALLER, 140)
-AGENT_PCM = _voice(*AGENT, 210)
+# Each voice has its own loudness rhythm. With one shared rhythm the two level
+# curves can match, and hotato reads one voice as a leak of the other.
+CALLER_PCM = _voice(*CALLER, 140, 4.0, 0.0)
+AGENT_PCM = _voice(*AGENT, 210, 2.7, 1.1)
 STEP = int(CHUNK * SR) * 2
 
 
@@ -135,7 +137,7 @@ def test_observer_writes_every_file_on_a_real_pipeline(tmp_path):
     assert doc["passed"] is False
     talk_over = [c for c in doc["checks"] if c["name"] == "talk_over"][0]
     assert talk_over["passed"] is False
-    assert talk_over["measured_sec"] == pytest.approx(1.5, abs=0.25)
+    assert talk_over["measured_sec"] == pytest.approx(1.2, abs=0.25)
     assert "FAIL" in (run_dir / "summary.txt").read_text()
     assert obs.report is not None and obs.report.passed is False
 
