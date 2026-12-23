@@ -119,7 +119,7 @@ def test_readme_states_the_verdict_limits_next_to_the_onset_figure():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     section = text[text.index("## Measured, not guessed"):]
     section = section[:section.index("\n## ", 3)]
-    assert "6 of 7 real clips" in section and "measures as a yield" in section
+    assert "real clips" in section and "measures as a yield" in section  # the figure: test_pause_rule.py
     assert "15 dB signal-to-noise and below" in section
 
 

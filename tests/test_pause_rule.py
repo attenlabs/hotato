@@ -149,6 +149,10 @@ def test_real_clips_lose_two_false_yields_and_no_real_one():
             counts[key] = counts.get(key, 0) + ev["verdict"]["did_yield"]
     assert counts == {(False, True): 6, (False, False): 4,   # of 7 holds
                       (True, True): 6, (True, False): 6}     # of 6 takes
+    # The README states the figure measured here.
+    holds = sum(not label["expected"]["yield"] for label in _real_labels())
+    with open(os.path.join(_REAL, "..", "..", "README.md"), encoding="utf-8") as fh:
+        assert f"{counts[(False, False)]} of {holds} real clips" in fh.read()
 
 
 # --- callers of the scorer --------------------------------------------------
