@@ -153,7 +153,8 @@ class ScanConfig:
     # channel's sound differ by no more than this. Speech swings far more.
     steady_noise_spread_db: float = 2.0
     # Louder than this it is left alone: heavily compressed speech is just as
-    # flat, and hiding a caller is worse than a false alarm.
+    # flat, and hiding a caller is worse than a false alarm. When it is noise after
+    # all, signal_check says the call was not judged.
     steady_noise_max_db: float = -27.0
     # Only sound this far above the noise counts as speech.
     steady_noise_margin_db: float = 6.0
@@ -320,12 +321,14 @@ class VoiceTracks:
     ``caller`` / ``agent`` are the VAD results, ``rms`` the frame levels they
     were read from, by role. ``leaks`` maps the role whose channel carries the
     other voice to the :class:`hotato.signal_check.Leak`; ``removed`` names the
-    roles whose track changed when it was taken out."""
+    roles whose track changed when it was taken out, and ``buried`` those whose
+    channel holds next to nothing but the other voice."""
     caller: Any
     agent: Any
     rms: Dict[str, List[float]]
     leaks: Dict[str, Any]
     removed: Tuple[str, ...]
+    buried: Tuple[str, ...] = ()
 
 
 def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
@@ -344,7 +347,7 @@ def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
     rms = dict(raw)
     params = {"caller": cfg.caller_vad, "agent": cfg.agent_vad}
     leaks: Dict[str, Any] = {}
-    removed = []
+    removed, buried = [], []
     for rcv, src in (("caller", "agent"), ("agent", "caller")):
         if sc.leak_margin_db is None:
             break
@@ -354,6 +357,8 @@ def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
         clean = _sig.without_leak(raw[rcv], raw[src], leak, sc.leak_margin_db)
         vad = _scan_vad(clean, hop, params[rcv], sc)
         if sum(vad.active_trimmed) * hop < _sig.SPEECH_SEC:
+            leaks[rcv] = leak
+            buried.append(rcv)
             continue
         if vad.active != vads[rcv].active:
             leaks[rcv] = leak
@@ -362,7 +367,8 @@ def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
         elif (energy_vad(clean, hop, params[rcv]).active
               != energy_vad(raw[rcv], hop, params[rcv]).active):
             leaks[rcv] = leak
-    return VoiceTracks(vads["caller"], vads["agent"], rms, leaks, tuple(removed))
+    return VoiceTracks(vads["caller"], vads["agent"], rms, leaks,
+                       tuple(removed), tuple(buried))
 
 
 # Samples decoded per read while walking the file (per pass, all channels).
@@ -427,6 +433,25 @@ def _update_stats(stats: dict, cs: List[float], as_: List[float]) -> None:
         else:
             stats.setdefault("clipped_" + tag, 0)
     stats["identical"] = stats.get("identical", True) and cs == as_
+
+
+def _windows(path: str, channel: int, frames: List[int], hop: float,
+             sec: float = 0.04) -> List[List[float]]:
+    """The samples of one channel around each of these frames."""
+    from .errors import wav_read as _wav_read
+
+    out = []
+    with _wav_read(path) as wf:
+        rate, width, nch = wf.getframerate(), wf.getsampwidth(), wf.getnchannels()
+        n, total = int(sec * rate), wf.getnframes()
+        for i in frames:
+            # A frame is 20 ms long; the window is centred on it.
+            at = max(0, min(int((i * hop + 0.01 - sec / 2) * rate), total - n))
+            wf.setpos(at)
+            raw = wf.readframes(n)
+            raw = raw[:len(raw) - len(raw) % (width * nch)]
+            out.append(list(_decode(raw, width)[channel::nch]))
+    return out
 
 
 def windowed_frame_rms(
@@ -796,7 +821,11 @@ def scan_recording(
     )
     result["signal_check"] = _sig.signal_check(
         rms_c, rms_a, hop, tracks, found=len(result["candidates"]),
-        crosstalk_refused=bool((health or {}).get("crosstalk_verdict_refused")))
+        crosstalk_refused=bool((health or {}).get("crosstalk_verdict_refused")),
+        voice_at=lambda role, at: _sig.is_voice(
+            _windows(path, {"caller": caller_channel,
+                            "agent": agent_channel}[role], at, hop),
+            sample_rate))
     if tracks.leaks:
         # A contract is measured on the recording itself, leak and all.
         for candidate in result["candidates"] + result["unlisted"]:
@@ -818,6 +847,28 @@ def scan_recording(
         _channels.assess_mapping(
             caller, agent, hop, caller_channel, agent_channel))
     return result
+
+
+def samples_signal_check(caller, agent, sample_rate: int,
+                         cfg: ScoreConfig, found: int) -> dict:
+    """The ``signal_check`` block of two sample lists already in memory: what
+    :func:`scan_recording` says about the same recording."""
+    from . import signal_check as _sig
+    from ._engine.audio import frame_rms
+
+    rms_c, hop = frame_rms(caller, sample_rate, cfg.frame_ms, cfg.hop_ms)
+    rms_a, _ = frame_rms(agent, sample_rate, cfg.frame_ms, cfg.hop_ms)
+    raw, half = {"caller": caller, "agent": agent}, int(0.02 * sample_rate)
+
+    def voice_at(role, frames):
+        x = raw[role]
+        mids = [max(half, int((i * hop + 0.01) * sample_rate)) for i in frames]
+        return _sig.is_voice([[float(v) for v in x[m - half:m + half]]
+                              for m in mids], sample_rate)
+
+    return _sig.signal_check(
+        rms_c, rms_a, hop, voice_tracks(rms_c, rms_a, hop, cfg, ScanConfig()),
+        found=found, voice_at=voice_at, taken_out=False)
 
 
 def scan_tracks(

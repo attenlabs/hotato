@@ -719,10 +719,13 @@ def run_autopsy(
             # A leak a contract would measure: its rows are not pinnable.
             leaked = any(f["code"] == "crosstalk" and f["judged"] for f in
                          scan_result["signal_check"]["faults"])
-            act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
-            act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
-            speech = {"caller": _view.speech_spans(act_c, _hop),
-                      "agent": _view.speech_spans(act_a, _hop)}
+            # Each party's own speech: the other's voice on this channel is not
+            # this party talking.
+            own = _scan.voice_tracks(rms_c, rms_a, _hop, cfg, _scan.ScanConfig())
+            speech = {role: [] if role in own.buried else _view.speech_spans(
+                          energy_vad(own.rms[role], _hop, vad).active, _hop)
+                      for role, vad in (("caller", cfg.caller_vad),
+                                        ("agent", cfg.agent_vad))}
             # Reply times read the scanner's own tracks (its adaptive gate)
             # and its trimmed run ends, so a reply time and a listed
             # long_response_gap over the same silence are one number.

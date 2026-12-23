@@ -119,7 +119,7 @@ Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
 - `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level), or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level) or which passed its --onset or --out score, or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
 
 Example:
 

@@ -1589,6 +1589,24 @@ def _score_single(
         pause=pause,
         engine_result=engine_result,
     )
+    if gate_verdict_eligibility and event.get("scorable") is not False:
+        # The same sentence plain `check` says about this recording. The timing
+        # stays as measured, but a pass on a call where a voice cannot be heard
+        # would say more than was heard.
+        from .scan import samples_signal_check
+
+        if stereo:
+            sides = (signal.get(caller_channel), signal.get(agent_channel))
+            rate = signal.sample_rate
+        else:
+            sides, rate = (c.get(0)[:n], a.get(0)[:n]), c.sample_rate
+        verdict = cast(Dict[str, Any], event["verdict"])
+        check = samples_signal_check(*sides, rate, cfg, int(not verdict["passed"]))
+        if check["faults"]:
+            event["signal_check"] = check
+        if not check["judged"] and verdict["passed"]:
+            event["scorable"], event["not_scorable_reason"] = False, check["message"]
+            verdict["passed"], verdict["reasons"] = False, [check["message"]]
     # Additive SNR-estimate block, present ONLY when the gate ran, so a
     # default run's event stays byte-identical to before the gate existed.
     if snr_gate_db is not None and snr_caller_est is not None:

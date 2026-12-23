@@ -81,6 +81,7 @@ from . import channels as _channels
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .signal_check import is_judged as _is_judged
+from .signal_check import voices_leak as _voices_leak
 
 __all__ = [
     "AUDIO_EXTS",
@@ -358,6 +359,11 @@ def run_scan_folder(
             # False: a voice was too unclear, so "no incidents" is not clean.
             "judged": _is_judged(call_result),
             "not_judged_reason": (call_result.get("signal_check") or {}).get("message"),
+            # Every fault in one sentence, those of a call that was judged all
+            # the same included; "crosstalk" is one voice on both channels.
+            "signal_faults": [f["message"] for f in
+                              (call_result.get("signal_check") or {}).get("faults") or []],
+            "crosstalk": _voices_leak(call_result),
             "short_overlaps": len(call_result.get("short_overlaps") or []),
             "input_warnings": list(call_result.get("input_warnings") or []),
             # The distinct incident kinds THIS call carries (sorted for
@@ -664,16 +670,26 @@ def load_prior_runs(out_dir: str, dir_key: str, current_id: str) -> List[dict]:
     return rows
 
 
+def _listed_faults(result: dict) -> List[dict]:
+    """Calls that count in the score but have a fault of their own to show:
+    those left out of it are listed under "not judged" already."""
+    out = {r["file"] for r in result.get("not_judged") or []}
+    return [c for c in result["calls"]
+            if c.get("signal_faults") and c["source"] not in out]
+
+
 def shared_summary(result: dict) -> dict:
     """Identify refused files by basename without publishing full paths or errors."""
     from .scangate import match_key
     calls = [dict(c, source=c["autopsy_id"], match_key=match_key(c["source"]),
                   report_path=os.path.basename(c["report_path"]))
              for c in result["calls"]]
+    ids = {c["source"]: c["autopsy_id"] for c in result["calls"]}
     mapping = dict(result["channel_mapping"], swap_suspected_files=[
         c["source"] for c in calls if c["channel_swap_suspected"]])
     cost = dict(result["cost"], source="cost config") if result.get("cost") else None
     return dict(result, directory=result["id"], calls=calls, channel_mapping=mapping, cost=cost,
+                not_judged=[dict(r, file=ids[r["file"]]) for r in result["not_judged"]],
                 refused=[dict(file=os.path.basename(r["file"]), reason="see local diagnostics")
                          for r in result["refused"]])
 
@@ -905,6 +921,7 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
                 f"    {i:>2}. {c['source']}  {c['autopsy_id']}  "
                 f"{c['critical']} critical, {c['warning']} warning"
                 + ("" if c.get("judged", True) else ", not judged")
+                + (", crosstalk" if c.get("crosstalk") else "")
                 + (f"  worst {worst}" if worst else "")
             )
         if len(result["calls"]) > 10:
@@ -914,6 +931,11 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
         lines.append("  not judged (with the reason; never scored):")
         for r in result["not_judged"]:
             lines.append(f"    {r['file']}: {r['reason']}")
+    unclear = _listed_faults(result)
+    if unclear:
+        lines.append("  counted, but the recording has a fault:")
+        for c in unclear:
+            lines += [f"    {c['source']}: {m}" for m in c["signal_faults"]]
     if result["refused"]:
         lines.append("  refused (with the reason; never scored):")
         for r in result["refused"]:
@@ -1160,6 +1182,10 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
                 f'{c["duration_sec"]:.1f}s &middot; {esc(c["mode"])}</span>'
                 + (f'<span class="cnum">worst {esc(worst)}</span>'
                    if worst else '')
+                + ('' if c.get("judged", True) or not c["critical"] else
+                   '<span class="cnum">not fully judged</span>')
+                + ('<span class="cnum">crosstalk</span>'
+                   if c.get("crosstalk") else '')
                 + '</div>'
             )
         body.append(
@@ -1180,6 +1206,18 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
             '<div class="scopenote">A voice was too unclear on its channel to '
             'say whether these calls are clean; never counted in the health '
             'share.</div>' + rows + '</section>'
+        )
+
+    unclear = _listed_faults(result)
+    if unclear:
+        rows = "".join(
+            f'<div class="skiprow"><span class="skipf">{esc(c["source"])}</span>'
+            f'<span class="skipr">{esc(m)}</span></div>'
+            for c in unclear for m in c["signal_faults"]
+        )
+        body.append(
+            '<section class="card"><div class="ctitle">Counted, but the '
+            'recording has a fault</div>' + rows + '</section>'
         )
 
     if result["refused"]:

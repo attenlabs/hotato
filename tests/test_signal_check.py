@@ -9,8 +9,11 @@ timing is known by construction:
     code; one that can still be heard is judged, with the same finding;
   * one cut-in with a comma in it is one incident at its first word;
   * the agent's voice on the caller's channel is taken out before anything is
-    counted, is reported, and cannot be pinned; a leak too loud to take out is
-    "not judged";
+    counted, is reported, and cannot be pinned; a leak that could hide the
+    other voice is "not judged", whichever way it runs;
+  * a party who talks nearly all the time is not noise;
+  * a yield or hold verdict carries the same warning, and never passes a call
+    that could not be judged;
   * the recording level alone changes nothing;
   * a short overlap is shown and not counted, and no report says the caller
     did not interrupt;
@@ -31,11 +34,23 @@ import wave
 
 import pytest
 
-from hotato import analyze, autopsy, channels, cli, pincmd, scan, scanfolder, scangate, turn_checks
+from hotato import (
+    analyze,
+    autopsy,
+    channels,
+    cli,
+    incident_actions,
+    pincmd,
+    scan,
+    scanfolder,
+    scangate,
+    turn_checks,
+)
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(scan.__file__)), "data")
 DEMO = os.path.join(DATA, "demo", "failing", "audio",
                     "fd-01-missed-interruption.example.wav")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLEAN = sorted(p for p in glob.glob(os.path.join(DATA, "audio", "*.wav"))
                if "echo" not in p)
 
@@ -200,7 +215,7 @@ def test_the_agents_voice_on_the_callers_channel_changes_no_finding(tmp_path, db
     assert cand["durations"]["overlap_sec"] == pytest.approx(2.48, abs=0.1)
     fault, = res["signal_check"]["faults"]
     assert (fault["code"], fault["channel"], fault["judged"]) == (
-        "crosstalk", "caller", True)
+        "crosstalk", "caller", db <= -20)     # louder, it hides a quiet voice
     assert fault["level_db"] == pytest.approx(db, abs=2.5)
     assert cand["eligible_actions"] == {}
 
@@ -221,6 +236,185 @@ def test_crosstalk_too_loud_to_take_out_is_not_judged(tmp_path):
     res, _page = autopsy.run_autopsy(_call(tmp_path / "loud.wav", leak_db=-5))
     assert res["signal_check"]["judged"] is False
     assert [f["code"] for f in res["signal_check"]["faults"]] == ["crosstalk"]
+
+
+def _hidden(path):
+    """The caller cuts in 20 dB quieter than usual, under a leak of -8 dB."""
+    return _call(path, caller_db=-20, leak_db=-8)
+
+
+def test_a_talk_over_hidden_by_a_leak_never_reads_as_clean(here, capsys):
+    path = _hidden(here / "hidden.wav")
+    assert _check(path) == 2
+    out = capsys.readouterr().out
+    assert "not judged: crosstalk" in out and "an interruption can be missed" in out
+    assert "crossed the bar" not in out
+    res, page = autopsy.run_autopsy(path)
+    assert res["total_incidents"] == 0 and res["signal_check"]["judged"] is False
+    for clean in ("PASS", "o problems", "What went well"):
+        assert clean not in page, clean
+
+
+@pytest.mark.parametrize("db", [-20, -30])
+def test_nothing_found_after_a_leak_was_taken_out_is_not_clean(here, capsys, db):
+    c, a = _voices([(0.5, 3.0), (6.5, 9.0)], [(3.6, 6.0), (9.6, 11.5)])
+    g = 10 ** (db / 20)
+    c = [x + g * (a[i - 320] if i >= 320 else 0) for i, x in enumerate(c)]
+    os.mkdir("calls")
+    path = _write("calls/leak.wav", c, a, 8000)
+    assert _check(path) == 2
+    assert "do not read it as clean" in " ".join(capsys.readouterr().out.split())
+    assert _check("calls") == 0
+    out = capsys.readouterr().out
+    assert "[not judged]" in out and "0 clean, 1 not judged" in out
+    assert _check("calls", "--fail-on", "warning") == 2
+    assert "PASS" not in autopsy.run_autopsy(path)[1]
+
+
+def test_no_row_of_a_leaked_call_is_offered_for_pinning():
+    row = {"kind": "dead-air", "t_sec": 1.0, "end_sec": 9.0}
+    with pytest.raises(incident_actions.ActionRefused) as err:
+        incident_actions.check_action(incident_actions.normalize(
+            dict(row, verdict_eligible=False, crosstalk_verdict_refused=True)))
+    assert "leakage" in str(err.value) and "BARGE-IN" not in str(err.value)
+    with pytest.raises(incident_actions.ActionRefused, match="BARGE-IN or TALK-OVER"):
+        incident_actions.check_action(incident_actions.normalize(row))
+
+
+def test_a_page_that_is_not_judged_shows_no_zero_and_no_green(tmp_path):
+    _res, page = autopsy.run_autopsy(_hidden(tmp_path / "hidden.wav"))
+    tiles = re.findall(r'<div class="tile ([a-z]*)" data-tile="(\w+)">(.*?)</div></div>', page)
+    assert {name for _cls, name, _body in tiles} >= {"interruptions", "talk_over", "silence"}
+    assert {cls for cls, _name, _body in tiles} == {"unjudged"}
+    assert "0 times" not in page and "0 gaps" not in page
+
+
+@pytest.mark.parametrize("db", [-3, -4, -5, -8])
+def test_the_callers_voice_on_the_agents_channel_invents_nothing(tmp_path, db):
+    # Turns that never overlap; the agent's channel also carries the caller.
+    c, a = _voices([(0.5, 3.0), (6.5, 9.0)], [(3.6, 6.0), (9.6, 11.5)])
+    g = 10 ** (db / 20)
+    a = [y + g * (c[i - 320] if i >= 320 else 0) for i, y in enumerate(a)]
+    res = scan.scan_recording(_write(tmp_path / "leak.wav", c, a, 8000))
+    assert [x["kind"] for x in res["candidates"]] == []
+    assert res["signal_check"]["judged"] is False
+    assert [(f["code"], f["channel"]) for f in res["signal_check"]["faults"]] == [
+        ("crosstalk", "agent")]
+
+
+def test_two_equal_voices_are_not_a_leak():
+    # 0.8 s of one voice against another at the same level fits a copy by chance.
+    path = os.path.join(ROOT, "corpus", "suites", "silver", "audio", "sv-bc-longack.example.wav")
+    assert scan.scan_recording(path)["signal_check"]["faults"] == []
+
+
+@pytest.mark.parametrize("name", [
+    "suites/silver/audio/sv-bc-mid", "suites/gold/audio/gl-8k-bc-single",
+    "suites/gold-defects/audio/gld-hi-missed-noise-006", "classes/noise-hold/audio/nh-tv-hold"])
+def test_the_silence_between_two_words_is_not_noise(name):
+    path = os.path.join(ROOT, "corpus", *f"{name}.example.wav".split("/"))
+    assert scan.scan_recording(path)["signal_check"]["faults"] == []
+
+
+def test_the_leak_is_not_listed_as_the_caller_speaking(tmp_path):
+    def spoken(path):
+        _res, page = autopsy.run_autopsy(path)
+        return [float(x) for x in re.findall(r"speaks ([\d.]+)", page)]
+    clean, leaky = spoken(DEMO), spoken(_call(tmp_path / "leak.wav", leak_db=-14))
+    assert clean and leaky == pytest.approx(clean, abs=0.15)
+
+
+# --- one party talks nearly all the time ----------------------------------------
+
+def _voices(caller, agent, seconds=12.0, rate=8000):
+    """Two made voices: a wandering pitch with overtones and syllables."""
+    def track(runs, hz, beat):
+        rng, out, phase = random.Random(hz), [0.0] * int(seconds * rate), 0.0
+        for t0, t1 in runs:
+            for i in range(int(t0 * rate), int(t1 * rate)):
+                t = i / rate
+                phase += 2 * math.pi * hz * (1 + 0.15 * math.sin(2.1 * t)) / rate
+                loud = 0.65 + 0.35 * math.sin(2 * math.pi * beat * t)
+                out[i] = 5000 * loud * sum(math.sin(k * phase) / k for k in (1, 2, 3, 4))
+        return [x + rng.gauss(0, 4) for x in out]
+    return track(caller, 210, 3.1), track(agent, 120, 3.7)
+
+
+@pytest.mark.parametrize("runs", [[(0.0, 12.0)], [(0.3, 12.0)], [(0.0, 5.9), (6.3, 12.0)]])
+@pytest.mark.parametrize("who", ["caller", "agent"])
+def test_a_party_who_talks_all_the_time_is_judged(tmp_path, runs, who):
+    long, short = _voices(runs, [(6.0, 6.2)])
+    pair = (long, short) if who == "caller" else (short, long)
+    res = scan.scan_recording(_write(tmp_path / "long.wav", *pair, 8000))
+    assert res["signal_check"]["faults"] == []
+
+
+@pytest.mark.parametrize("who", ["caller", "agent"])
+def test_loud_noise_all_the_time_is_still_not_judged(tmp_path, who):
+    c, a = _voices([(1.0, 4.0)], [(5.0, 9.0)])
+    rng = random.Random(3)
+    c, a = ([x + rng.gauss(0, 2500) for x in side] if name == who else side
+            for name, side in (("caller", c), ("agent", a)))
+    res = scan.scan_recording(_write(tmp_path / "noise.wav", c, a, 8000))
+    assert [(f["code"], f["channel"], f["judged"])
+            for f in res["signal_check"]["faults"]] == [("too_quiet", who, False)]
+
+
+@pytest.mark.parametrize("runs", [[(1.0, 1.6), (5.0, 6.0)], [(0.3, 6.0), (7.0, 11.5)]])
+@pytest.mark.parametrize("sd", [300, 900, 1500, 2400, 4000])
+def test_hiss_is_never_taken_for_talking(tmp_path, runs, sd):
+    caller, agent = _voices(runs, [(6.2, 6.8)])
+    truth = _found(_write(tmp_path / "clean.wav", caller, agent, 8000))
+    rng = random.Random(1)
+    noisy = [x + rng.gauss(0, sd) for x in caller]
+    path = _write(tmp_path / "hiss.wav", noisy, agent, 8000)
+    judged = scan.scan_recording(path)["signal_check"]["judged"]
+    assert not judged or [f[:2] for f in _found(path)] == [f[:2] for f in truth]
+
+
+def test_hiss_under_backchannels_is_right_or_says_so(tmp_path):
+    src = [p for p in CLEAN + glob.glob(os.path.join(ROOT, "examples", "audio", "*.wav"))
+           if "bc-01-repeated-backchannels" in p][0]
+    with wave.open(src) as w:
+        rate, a = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
+    for sd in (900, 1500, 2400, 3000):
+        rng = random.Random(1)
+        path = _write(tmp_path / f"{sd}.wav", [x + rng.gauss(0, sd) for x in a[0::2]],
+                      a[1::2], rate)
+        res = scan.scan_recording(path)
+        if sd == 900:
+            assert res["candidates"] == [] and res["signal_check"]["judged"], sd
+            continue
+        assert res["signal_check"]["judged"] is False, sd
+        text = " ".join(f["message"] for f in res["signal_check"]["faults"])
+        assert ("counted as talking" if sd < 3000 else "too quiet") in text, sd
+
+
+# --- a yield or hold verdict ------------------------------------------------------
+
+def test_a_hold_verdict_does_not_pass_a_call_it_could_not_judge(here, buried, capsys):
+    assert _check(buried, "--onset", "2.0", "--expect", "hold") == 2
+    out = capsys.readouterr().out
+    assert "[PASS]" not in out and "1/1" not in out
+    assert "not judged: the caller is too quiet against the background noise" in out
+    assert "measured all the same: did_yield=False" in out
+    _check(buried, "--onset", "2.0", "--expect", "hold", "--out", "r.html")
+    with open("r.html", encoding="utf-8") as fh:
+        page = fh.read()
+    assert "ALL PASS" not in page and "not judged: the caller is too quiet" in page
+
+
+def test_a_failed_verdict_keeps_its_exit_and_carries_the_warning(here, buried, capsys):
+    assert _check(buried, "--onset", "2.0", "--expect", "yield") == 1
+    out = capsys.readouterr().out
+    assert "[FAIL]" in out
+    assert "WARNING: not fully judged: the caller is too quiet" in out
+
+
+def test_a_verdict_on_a_clear_call_is_unchanged(here, capsys):
+    assert _check(DEMO, "--onset", "2.0", "--expect", "hold", "--format", "json") == 0
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert event["verdict"]["passed"] is True and "signal_check" not in event
 
 
 # --- 5. check's number and the contract's -------------------------------------
@@ -346,6 +540,29 @@ def test_a_call_that_was_not_judged_leaves_the_score(folder):
     only, _raw = scanfolder.run_scan_folder(folder)
     assert only["health"]["critical_free_call_rate"] is None
     assert "could not be judged" in only["health"]["headline"]
+
+
+def test_a_folder_marks_every_call_with_crosstalk(here, capsys):
+    os.mkdir("calls")
+    _call("calls/faint.wav", leak_db=-26)
+    _hidden("calls/hidden.wav")
+    shutil.copy(DEMO, "calls/plain.wav")
+    _check("calls")
+    out = capsys.readouterr().out
+    rows = {ln.split("] ")[1].split()[0]: ln for ln in out.splitlines() if "] " in ln}
+    assert "crosstalk)" in rows["faint.wav"] and "crosstalk)" in rows["hidden.wav"]
+    assert "crosstalk" not in rows["plain.wav"]
+    assert "26 dB lower" in out and "; 2 with crosstalk" in out
+
+    result, _raw = scanfolder.run_scan_folder("calls")
+    text = scanfolder.render_text(result, [])
+    assert re.search(r"faint\.wav .*, crosstalk", text)
+    assert re.search(r"hidden\.wav .*, not judged, crosstalk", text)
+    page = scanfolder.build_scan_report_html(scanfolder.shared_summary(result), [])
+    assert page.count('<span class="cnum">crosstalk</span>') == 2
+    # each reason once, and no file name in the copy that can be shared
+    assert page.count("not judged: crosstalk") == 1
+    assert "hidden.wav" not in page and "faint.wav" not in page
 
 
 def test_the_build_gate_does_not_read_not_judged_as_better():

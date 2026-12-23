@@ -480,7 +480,7 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 ## Calls that could not be judged
 
 When a voice is too quiet against the noise, or is also heard on the other
-channel at almost the same level, the report says "not judged" with the reason
+channel loudly enough to hide the other voice, the report says "not judged" with the reason
 and what to change in the recording, and `hotato check` exits 2 if nothing was
 found. Read it as "unknown", never as "clean". A caller sound of up to 1.0 s
 that the agent talked through is shown as a short overlap to listen to and is

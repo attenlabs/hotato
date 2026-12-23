@@ -1215,7 +1215,7 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 ## Calls that could not be judged
 
 When a voice is too quiet against the noise, or is also heard on the other
-channel at almost the same level, the report says "not judged" with the reason
+channel loudly enough to hide the other voice, the report says "not judged" with the reason
 and what to change in the recording, and `hotato check` exits 2 if nothing was
 found. Read it as "unknown", never as "clean". A caller sound of up to 1.0 s
 that the agent talked through is shown as a short overlap to listen to and is
@@ -3395,14 +3395,20 @@ nothing.
 
 | Fault | Measured | Not judged when |
 |---|---|---|
-| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded |
+| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded. A party who talks nearly all the time fills that part too: when it repeats at a voice's pitch (80 to 400 Hz) it is speech, and the 2nd to 8th percentile is read instead. Also when the background itself, though not a voice, was counted as talking |
 | a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
-| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the copy is within 6 dB of the voice itself. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
 
 The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
 synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
 and every answer was right from 10 dB. The clean labelled calls measure about
 42 dB or more.
+
+The 18 dB for crosstalk is a choice: a sentence 12 dB quieter than that party's
+usual speech is then still 6 dB above the copy. With two equally loud voices a
+copy 20 dB down or more passes that test. A call in which nothing was found after
+a copy was taken out is "not judged" at any level, because the copy may be what
+hid it.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.
@@ -3412,6 +3418,9 @@ What "not judged" does:
 - `hotato check FILE` with nothing found exits 2 and still writes the report;
   with something found it reports it, says "not fully judged" and keeps exit 0.
   With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
+- `hotato check FILE --onset SEC --expect yield|hold` still prints the timing it
+  measured. A pass becomes "not scorable" with the reason and exits 2; a fail
+  stays a fail, exits 1 and carries the warning.
 - A folder check lists the call as `[not judged]`, apart from `[clean]` and from
   `[silence only]` (one mixed channel, where only silences can be measured). The
   call leaves the Voice Stability Score unless it holds a critical incident.
@@ -5412,7 +5421,7 @@ Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
 - `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level), or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level) or which passed its --onset or --out score, or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
 
 Example:
 

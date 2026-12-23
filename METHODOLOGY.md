@@ -166,14 +166,20 @@ nothing.
 
 | Fault | Measured | Not judged when |
 |---|---|---|
-| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded |
+| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded. A party who talks nearly all the time fills that part too: when it repeats at a voice's pitch (80 to 400 Hz) it is speech, and the 2nd to 8th percentile is read instead. Also when the background itself, though not a voice, was counted as talking |
 | a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
-| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the copy is within 6 dB of the voice itself. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
 
 The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
 synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
 and every answer was right from 10 dB. The clean labelled calls measure about
 42 dB or more.
+
+The 18 dB for crosstalk is a choice: a sentence 12 dB quieter than that party's
+usual speech is then still 6 dB above the copy. With two equally loud voices a
+copy 20 dB down or more passes that test. A call in which nothing was found after
+a copy was taken out is "not judged" at any level, because the copy may be what
+hid it.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.
@@ -183,6 +189,9 @@ What "not judged" does:
 - `hotato check FILE` with nothing found exits 2 and still writes the report;
   with something found it reports it, says "not fully judged" and keeps exit 0.
   With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
+- `hotato check FILE --onset SEC --expect yield|hold` still prints the timing it
+  measured. A pass becomes "not scorable" with the reason and exits 2; a fail
+  stays a fail, exits 1 and carries the warning.
 - A folder check lists the call as `[not judged]`, apart from `[clean]` and from
   `[silence only]` (one mixed channel, where only silences can be measured). The
   call leaves the Voice Stability Score unless it holds a critical incident.

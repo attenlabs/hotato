@@ -369,7 +369,8 @@ _EXIT_CODES: dict = {
             "identical channels or a silent channel, as in hotato check --trust-only), "
             "cross-channel leakage when gating a verdict, a recording not "
             "clear enough to judge in which nothing was found (the report is "
-            "still written; with --fail-on, nothing at that level), or, on a "
+            "still written; with --fail-on, nothing at that level) or which "
+            "passed its --onset or --out score, or, on a "
             "FOLDER with --fail-on, any file that could not be analysed or "
             "judged (named on stderr), even when the others are clean"),
     ),
@@ -551,6 +552,13 @@ def _add_cred_args(parser) -> None:
                              "the US default)")
 
 
+def _timing_text(v: dict) -> str:
+    tty, tov = v["seconds_to_yield"], v["talk_over_sec"]
+    return (f"did_yield={v['did_yield']} "
+            f"seconds_to_yield={'n/a' if tty is None else f'{tty:.2f}s'} "
+            f"talk_over={'n/a' if tov is None else f'{tov:.2f}s'}")
+
+
 def _emit(env: dict, fmt: str, *, code=None) -> None:
     if fmt == "json":
         print(_errors.safe_json_dumps(env, indent=2))
@@ -578,16 +586,13 @@ def _emit(env: dict, fmt: str, *, code=None) -> None:
             # An input problem, never an agent verdict: no PASS, no FAIL.
             print(f"  [NOT SCORABLE] {e['event_id']}")
             print(f"         reason: {e['not_scorable_reason']}")
+            if e.get("signal_check"):
+                print(f"         measured all the same: {_timing_text(v)}")
             continue
         mark = "PASS" if v["passed"] else "FAIL"
-        tty = v["seconds_to_yield"]
-        tty_s = "n/a" if tty is None else f"{tty:.2f}s"
-        tov = v["talk_over_sec"]
-        tov_s = "n/a" if tov is None else f"{tov:.2f}s"
-        print(
-            f"  [{mark}] {e['event_id']}: did_yield={v['did_yield']} "
-            f"seconds_to_yield={tty_s} talk_over={tov_s}"
-        )
+        print(f"  [{mark}] {e['event_id']}: {_timing_text(v)}")
+        for fault in (e.get("signal_check") or {}).get("faults") or []:
+            print(f"         WARNING: {fault['message']}")
         pause = (e.get("signals") or {}).get("pause")
         if pause:
             print(f"         not counted as a yield: the agent {pause_text(pause)}")
@@ -2372,9 +2377,9 @@ def _cmd_check_folder(args) -> int:
                   f"({n} incident{'s' if n != 1 else ''}"
                   + (f", {c['short_overlaps']} short overlap"
                      f"{'s' if c['short_overlaps'] != 1 else ''} not counted"
-                     if c["short_overlaps"] else "") + ")")
-            for line in c["input_warnings"] + (
-                    [] if c["judged"] else [c["not_judged_reason"]]):
+                     if c["short_overlaps"] else "")
+                  + (", crosstalk" if c["crosstalk"] else "") + ")")
+            for line in c["input_warnings"] + c["signal_faults"]:
                 print(f"             {line}")
         for r in result["refused"]:
             print(f"  {'[refused]':<10} {r['file']}  {r['reason']}")
@@ -2386,12 +2391,14 @@ def _cmd_check_folder(args) -> int:
         clean = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono")
         mono = sum(1 for c in quiet if c["mode"] == "mono")
         unjudged = sum(1 for c in quiet if not c["judged"])
+        leaking = sum(1 for c in result["calls"] if c["crosstalk"])
         print(f"hotato check: {counts['scanned']} calls, "
               f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
               f"{clean} clean, "
               + (f"{unjudged} not judged, " if unjudged else "")
               + (f"{mono} checked for silence only, " if mono else "")
-              + f"{crit} critical and {warn} warning incidents")
+              + f"{crit} critical and {warn} warning incidents"
+              + (f"; {leaking} with crosstalk" if leaking else ""))
         print(f"  report: {result['report_path']}")
     if getattr(args, "fail_on", None) and result["refused"]:
         # A gate that could not analyse a file must not pass: exit 2 (unusable

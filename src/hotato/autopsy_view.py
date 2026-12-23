@@ -681,6 +681,7 @@ h1{font-size:26px;line-height:1.25;margin:0 0 4px;letter-spacing:-0.01em}
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 18px}
 .tile{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--green);
 border-radius:10px;padding:10px 12px;min-width:0}
+.tile.unjudged{border-top-color:var(--line)}
 .tile.warning{border-top-color:var(--amber)}.tile.critical{border-top-color:var(--red)}
 .tile .k{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .tile .v{font-size:19px;font-weight:700;line-height:1.25;margin:3px 0 2px}
@@ -943,6 +944,12 @@ def _tile(kind: str, sev: str, key: str, val: str, note: str) -> str:
 def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None,
            judged: bool = True) -> str:
     out = []
+    if not judged:
+        # Nothing found in a call that could not be judged is not a measured
+        # zero, and not green.
+        card = {k: dict(t, severity="unjudged") if t["severity"] == "ok" else t
+                for k, t in card.items()}
+    unclear = "the recording is not clear enough to tell"
     rt = card.get("reply_time")
     if rt:
         out.append(_tile("reply_time", rt["severity"], "Reply time",
@@ -967,13 +974,14 @@ def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None
             elif judged:
                 val, why = "none", "the agent talked through no caller cut-in"
             else:
-                val, why = "not judged", "the recording is not clear enough to tell"
+                val, why = "not judged", unclear
             out.append(_tile("interruptions", it["severity"], "Interruptions", val, why))
     to = card.get("talk_over")
     if to:
         n = to["times"]
         out.append(_tile("talk_over", to["severity"], "Talk-over: agent cut in",
-                         f'{n} time{"" if n == 1 else "s"}',
+                         f'{n} time{"" if n == 1 else "s"}' if n or judged else "not judged",
+                         unclear if not n and not judged else
                          "the agent started while the caller was still talking; "
                          "talking on through an interruption counts under barge-in"))
     sl = card.get("silence")
@@ -981,7 +989,8 @@ def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None
         n = sl["gaps"]
         label = "no activity" if mono else "agent quiet, nobody speaking"
         out.append(_tile("silence", sl["severity"], "Silence",
-                         f'{n} gap{"" if n == 1 else "s"}',
+                         f'{n} gap{"" if n == 1 else "s"}' if n or judged else "not judged",
+                         unclear if not n and not judged else
                          f'{label}, over {sl["threshold_sec"]:g}\u00a0s'))
     return f'<div class="tiles">{"".join(out)}</div>'
 

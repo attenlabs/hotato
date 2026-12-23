@@ -290,6 +290,11 @@ def check_action(inc: Incident, action: str = "pin",
     if not inc.two_channel:
         raise ActionRefused("mono", _MONO_MESSAGE)
     if inc.kind not in PINNABLE_KINDS:
+        if inc.crosstalk_verdict_refused:
+            # No other row of this recording can be pinned either.
+            from .trust import LEAKAGE_REASON
+
+            raise ActionRefused("channels", f"Cannot pin: {LEAKAGE_REASON}.")
         raise ActionRefused("not-pinnable", refusal_message(inc, alternatives))
     if not inc.verdict_eligible:
         if inc.crosstalk_verdict_refused:
