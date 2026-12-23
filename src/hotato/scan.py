@@ -1036,16 +1036,19 @@ def scan_tracks(
                 quiet_len += 1
         # The same burst resuming after a pause of at most burst_bridge_sec,
         # with the agent talking on, is the same cut-in going on: one event at
-        # its first onset, judged on its longest unbroken overlap.
+        # its first onset, judged on its longest unbroken overlap, and listed
+        # if any of its onsets would be ("no, no, no, stop": the agent stops
+        # late after the first word, but soon after the last).
         prev = pending[-1] if pending else None
         if (prev is not None and prev["first"] == first
                 and all(agent_br[prev["cs"]:cs])):
             prev["overlap"] = max(prev["overlap"], overlap)
+            prev["later"].append((cs, q, quiet_len * hop, overlap))
             continue
         pending.append({
             "cs": cs, "first": first, "last": last, "overlap_end": overlap_end,
             "overlap": overlap, "burst": burst, "q": q,
-            "quiet": quiet_len * hop,
+            "quiet": quiet_len * hop, "later": [],
             "cand": {
                 "t_sec": round(cs * hop, 3),
                 "kind": "overlap_while_agent_talking",
@@ -1073,29 +1076,33 @@ def scan_tracks(
     #    "what scan misses"), so it stays a miss;
     #  * a longer cut-in the agent yields to within yield_ok_sec is the barge-in
     #    working.
+    def is_fast(cs, q):
+        return q is not None and (q - cs) * hop <= scan_cfg.yield_ok_sec
+
+    def is_problem(burst, cs, q, quiet, overlap):
+        fast = is_fast(cs, q)
+        if burst < scan_cfg.min_burst_sec - 1e-9:
+            return False                     # a blip, not speech
+        if burst <= scan_cfg.overyield_max_sec and fast and overlap >= scan_cfg.min_burst_sec - 1e-9:
+            return True                      # agent over-yielded to a short burst
+        if (q is not None and not fast
+                and (q - cs) * hop <= scan_cfg.slow_yield_max_sec
+                and quiet >= scan_cfg.slow_yield_min_quiet_sec):
+            return True                      # slow yield, whatever the burst length
+        if overlap < scan_cfg.min_overlap_sec - 1e-9:
+            return False
+        if burst <= scan_cfg.backchannel_max_sec:
+            return False                     # a backchannel
+        return not fast                      # a real cut-in the agent yielded to is fine
+
     for p in pending:
-        short = p["burst"] <= scan_cfg.backchannel_max_sec
-        after = None if p["q"] is None else (p["q"] - p["cs"]) * hop
-        fast = after is not None and after <= scan_cfg.yield_ok_sec
-        slow = (after is not None and scan_cfg.yield_ok_sec < after
-                <= scan_cfg.slow_yield_max_sec
-                and p["quiet"] >= scan_cfg.slow_yield_min_quiet_sec)
-        if p["burst"] < scan_cfg.min_burst_sec - 1e-9:
-            keep = False                     # a blip, not speech
-        elif p["burst"] <= scan_cfg.overyield_max_sec and fast and p["overlap"] >= scan_cfg.min_burst_sec - 1e-9:
-            keep = True                      # agent over-yielded to a short burst
-        elif slow:
-            keep = True                      # slow yield, whatever the burst length
-        elif p["overlap"] < scan_cfg.min_overlap_sec - 1e-9:
-            keep = False
-        elif short:
-            keep = False                     # a backchannel
-        else:
-            keep = not fast                  # a real cut-in the agent yielded to is fine
+        onsets = [(p["cs"], p["q"], p["quiet"], p["overlap"])] + p["later"]
+        keep = any(is_problem(p["burst"], *onset) for onset in onsets)
         p["keep"] = keep
         # Over the agent, which talked on, and too short to call: an "mm-hm"
         # or a "stop". Reported as a note, never counted.
-        p["cand"]["_short"] = (not keep and not fast and short and
+        p["cand"]["_short"] = (not keep and not is_fast(p["cs"], p["q"])
+                               and p["burst"] <= scan_cfg.backchannel_max_sec and
                                p["overlap"] >= scan_cfg.min_overlap_sec - 1e-9)
     # One cut-in, one incident. A caller who pauses for less than a turn end
     # ("Stop, wait, I did not agree") while the agent talks on is still in the

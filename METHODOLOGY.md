@@ -112,7 +112,7 @@ these rules (every onset, every gap, every tail).
 | `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
 | `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
-| `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
+| `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this, counted from any word of the cut-in, is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
 | `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
@@ -184,9 +184,10 @@ hid it. The same goes for one in which only silences were found.
 What this does not catch: noise that comes and goes, such as loud typing (peaks
 15 dB under the voice) or passing traffic. It can hide a talk-over or make one up
 with no warning, because its level moves the way speech does. Typing right before
-the caller cuts in can put the start of the talk-over up to 2.6 s too early: a key
+the caller cuts in can put the start of the talk-over up to 2.7 s too early: a key
 press and a short word ("no, no") last about as long, and dropping both would lose
-real interruptions.
+real interruptions. A caller who starts in a breath of the agent's of about 0.2 s,
+and is then talked over, can also be missed.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.

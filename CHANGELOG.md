@@ -17,7 +17,7 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The JSON `exit_code` keeps its 2.7 meaning, so it does not follow this change: it stays 1 on a hold that now passes, and 0 on a yield test that now fails. The process status is right in both cases. In a script, read `summary.failed` or call `hotato.core.process_exit_code(env)`.
 - In `corpus/real`, 2 of the 6 falsely failed holds now pass and all 6 real yields are still found. 4 of the 7 holds still fail. `METHODOLOGY.md` (Step 5b) has the larger measurement and what the rule does not fix.
 
-- One interruption with a short pause in it is one incident, timed at its first word, at any recording level. A short sound right before that word, such as typing, can be counted as its start (`METHODOLOGY.md`).
+- One interruption with a pause under 0.70 s in it is one incident, timed at its first word, at any recording level. A short sound right before that word, such as typing, can be counted as its start (`METHODOLOGY.md`).
 - One voice leaking onto the other's channel is taken out before counting. The call is marked, in folder reports too, and cannot be pinned. If no interruption was found, or the leak could hide the other voice (less than 18 dB under that party's own speech), the call is "not judged".
 - A recording where one side talks nearly all the time is judged. It is not mistaken for noise.
 - Loud steady hiss that is counted as talking is now reported, and the call is "not judged" or "not fully judged". A false talk-over used to come without a warning.

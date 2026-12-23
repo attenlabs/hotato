@@ -219,7 +219,7 @@ def test_a_click_before_the_cut_in_is_not_its_start(tmp_path):
     [(3.0, 3.16), (3.5, 5.6)],                    # "Stop, wait", clipped by noise
     [(3.0, 3.14), (3.4, 3.54), (3.8, 5.6)],       # "no, no, listen"
     [(3.0 + 0.39 * i, 3.17 + 0.39 * i) for i in range(5)] + [(4.95, 5.85)]])
-@pytest.mark.parametrize("agent_end", [6.2, 11.0])
+@pytest.mark.parametrize("agent_end", [4.7, 5.25, 6.2, 11.0])
 def test_short_first_words_are_still_the_start(tmp_path, words, agent_end):
     """However many there are, and whether or not the agent then stops."""
     word = _tones(tmp_path / "word.wav", words, [(0.5, agent_end)])
@@ -255,8 +255,12 @@ def test_the_agents_voice_on_the_callers_channel_changes_no_finding(tmp_path, db
     assert cand["eligible_actions"] == {}
 
 
-def test_a_call_with_crosstalk_says_so_and_cannot_be_pinned(here, capsys):
+def test_a_call_with_crosstalk_says_so_and_cannot_be_pinned(here, capsys, monkeypatch):
     path = _call(here / "leak.wav", leak_db=-26)
+    monkeypatch.chdir(here)
+    _call(here / "loud.wav", leak_db=-8)
+    reply = mcp_server.build_server().tools["check"](recording="loud.wav", fail_on="critical")
+    assert reply["exit_code"] == 2 and reply["stderr"].startswith("Not judged: cross-channel leakage")
     assert _check(path) == 0
     out = capsys.readouterr().out
     assert "WARNING: crosstalk: the agent's voice is also on the caller's channel" in out
