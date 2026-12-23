@@ -69,8 +69,12 @@ against it.
 ## Honest caveats, read before citing anything here
 
 - Humans pause around backchannels. In 6 of the 7 kept backchannel clips
-  the floor holder pauses for 0.25 s or more right around the
-  acknowledgement; the energy VAD counts that as a yield, so the clip
+  the floor holder goes quiet for about 0.35 s or more right around the
+  acknowledgement. In 2 of them (`ami-en2002b-bc-0859`, `ami-en2002b-bc-1416`)
+  the silence is under 0.70 s and the caller is done when the floor holder
+  goes on: the scorer reports "paused and went on" and the hold passes. In the
+  other 4 the silence is longer, or ends while the caller is still making a
+  sound, so the clip
   measures `did_yield=true` even though the transcript shows the turn was
   kept. That is real human behavior meeting an energy criterion, and each
   such clip says so in `provenance.notes`. It is a measurement, not an
@@ -89,7 +93,7 @@ against it.
   with the energy reference on these real clips for the yield direction and
   lands within a few hundredths of a second on time-to-yield where both
   detect one. Two instructive differences, measured here: Silero bridges
-  one 0.39 s human micro-pause that energy counts as a yield
+  one 0.39 s human pause that energy sees as silence
   (`ami-en2002b-bc-0859`), and on the bleed clip it auto-detects the onset
   at 3.01 s (0.01 s from the annotation) where energy fires 1.4 s early on
   the bleed. On the synthetic suites the neural track is empty by design;

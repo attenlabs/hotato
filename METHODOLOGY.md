@@ -232,6 +232,7 @@ Computed in `score_channels` (`score.py`):
  `caller_proximity_sec` (±50 frames) of that quiet point. The proximity
  condition is what stops an agent that merely finishes its own sentence seconds
  after an isolated backchannel from being scored as a barge-in response.
+ A pause the agent talks on after is then taken out (Step 5b).
 - **`time_to_yield_sec`**, `(yield_frame - onset_frame) * hop_sec`, floored at
  0; `None` if the agent never yielded within the search window.
 - **`talk_over_sec`**, count of frames from onset to the yield point (or to the
@@ -243,6 +244,51 @@ Computed in `score_channels` (`score.py`):
  therefore sits late by at most one hop and the measured start early by at most
  one frame; the bias is deterministic and one sided
  (see docs/BENCHMARK.md, Quantization).
+
+### Step 5b, paused and went on
+
+People and voice agents pause for half a second in the middle of a turn. Step 5
+reads such a silence as a yield whenever the caller is nearby. `pause.py`, in
+hotato's own layer, refuses it when all three hold:
+
+- the agent was talking before it and talks again after it, in a run of at least
+ `onset_min_run_sec`;
+- it is shorter than `PAUSE_MAX_SEC`, 0.70 s;
+- when the agent comes back the caller's turn is over: the caller is silent, in
+ a silence long enough to end a turn by `turn_end_silence_sec`.
+
+The search then goes on from where the agent came back, so a yield later in the
+window is still found, and `time_to_yield_sec` and `talk_over_sec` are measured
+to that later point. An agent that comes back while the caller is still talking
+did stop for the caller: still a yield. A silence that runs to the end of the
+recording is still a yield.
+
+0.70 s is the silence that ends a turn in the scan layer
+(`ScanConfig.turn_end_silence_sec`). It was not fitted to the clips below.
+
+`signals.pause` is present only when a pause was refused. It lists each one and
+keeps the reading it replaced (`counted_as_yield`).
+`run_single(short_pauses_yield=True)` turns the step off. The step covers a
+two-channel recording or a caller/agent pair; a diarized mono recording and a
+transcript are scored without it.
+
+Measured on moments of the AMI Meeting Corpus: people talking to people. The
+labels were mined from the word timings and not reviewed by a person, and one
+speaker is in both halves. Each cell is how many read as a yield:
+
+| Moments | Step off | Step on |
+|---|---|---|
+| Holds, 6 meetings used to settle the rule | 102 of 146 | 55 of 146 |
+| Real yields, same meetings | 45 of 48 | 45 of 48 |
+| Holds, 6 other meetings, scored once afterwards | 82 of 113 | 48 of 113 |
+| Real yields, same other meetings | 40 of 43 | 40 of 43 |
+
+**What it does not fix.** 48 of those 113 holds, and 4 of the 7 in
+`corpus/real`, still read as a yield. Their silences last 0.70 s or longer, or
+end while the caller is still making a sound, and timing alone does not separate
+them from a real stop. The other side of the rule: an agent that is cut off for
+under 0.70 s by a caller who has already finished now passes a hold.
+`signals.pause` still shows it.
 
 ### Step 6, the two latency (endpointing) signals
 

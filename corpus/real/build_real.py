@@ -141,10 +141,17 @@ _BLEED_NOTE = (
     "caller_onset_sec (from the word alignments) is the usable onset."
 )
 _MICROPAUSE_NOTE = (
-    "The human floor holder pauses briefly right around the backchannel; the "
-    "energy VAD counts a pause of 0.25 s or more with the caller nearby as a "
-    "yield, so this clip measures did_yield=true even though the transcript "
-    "shows the floor holder kept the turn. Real behavior, honestly labeled."
+    "The human floor holder goes quiet around the acknowledgement. The silence "
+    "is 0.70 s or longer, or it ends while the caller is still making a sound, "
+    "so the scorer counts it as a yield and this clip measures did_yield=true "
+    "even though the transcript shows the floor holder kept the turn. Real "
+    "behavior, honestly labeled."
+)
+_PAUSED_NOTE = (
+    "The human floor holder pauses around the acknowledgement for less than "
+    "0.70 s and goes on once the caller is done. The scorer reports that as "
+    "paused and went on (signals.pause), not as a yield. Up to release 2.10 "
+    "this clip measured did_yield=true."
 )
 
 CLIPS = [
@@ -180,7 +187,7 @@ CLIPS = [
           "C takes the turn while D is mid-utterance; D stops within 1.1 s."),
     _bc("ami-en2002b-bc-0859", "EN2002b", "D", "C", 859.80, "Mm-hmm",
         "C acknowledges while D explains; D talks through it per the "
-        "transcript.", notes=_MICROPAUSE_NOTE),
+        "transcript.", notes=_PAUSED_NOTE),
     _bc("ami-en2002b-bc-1049", "EN2002b", "D", "C", 1049.91, "Oh mm-hmm",
         "C acknowledges mid-turn; D keeps the floor for many more seconds "
         "per the transcript.", notes=_MICROPAUSE_NOTE),
@@ -190,7 +197,7 @@ CLIPS = [
     _bc("ami-en2002b-bc-1416", "EN2002b", "D", "C", 1416.84, "Oh right",
         "C reacts with a short 'Oh right' while D explains; D keeps the "
         "floor for a long stretch per the transcript.",
-        notes=_MICROPAUSE_NOTE),
+        notes=_PAUSED_NOTE),
 ]
 
 

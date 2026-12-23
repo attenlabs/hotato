@@ -137,6 +137,27 @@
                 "premature_start_sec": { "type": ["number", "null"] }
               }
             },
+            "pause": {
+              "type": "object",
+              "description": "Present only when the agent paused for less than max_pause_sec and went on talking after the caller's turn was over. Such a silence is not a yield. paused_and_went_on: each one, in seconds of the recording. counted_as_yield: the barge-in reading if each had counted as a yield.",
+              "additionalProperties": true,
+              "properties": {
+                "paused_and_went_on": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["start_sec", "length_sec"],
+                    "additionalProperties": true,
+                    "properties": {
+                      "start_sec": { "type": "number" },
+                      "length_sec": { "type": "number" }
+                    }
+                  }
+                },
+                "max_pause_sec": { "type": "number" },
+                "counted_as_yield": { "type": "object", "additionalProperties": true }
+              }
+            },
             "resume": {
               "type": "object",
               "description": "Post-yield behaviour on the agent VAD track; present only when the agent yielded. resumed: did the agent start speaking again within the window after the yield. resume_gap_sec: seconds from the yield to that fresh onset (null when it did not resume). restart_suspected: the longest post-resume run is unusually long, a timing proxy for re-answering from the top (a transcript repeat is out of scope).",

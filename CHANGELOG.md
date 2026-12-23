@@ -8,6 +8,13 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 
 ## Unreleased
 
+**Read this before you update.** A hold test can change from fail to pass, and a yield test from pass to fail:
+
+- An agent that pauses for less than 0.70 s and goes on once the caller is done no longer counts as having yielded. This applies to `hotato check --onset`, `run`, reports and new contracts on two-channel recordings. The output says "not counted as a yield: the agent paused for 0.40 s and went on talking", and `signals.pause` holds the times. If the agent stops for good later, the time to yield and the talk-over are measured to that later stop. An agent that comes back while the caller is still talking still counts as having yielded.
+- Contracts you already pinned keep the old reading and their verdict. Pin a call again to move it to the new one. `run_single(short_pauses_yield=True)` gives the old reading in Python.
+- The JSON `exit_code` keeps its 2.7 meaning, so it does not follow this change: it stays 1 on a hold that now passes, and 0 on a yield test that now fails. The process status is right in both cases. In a script, read `summary.failed` or call `hotato.core.process_exit_code(env)`.
+- In `corpus/real`, 2 of the 6 falsely failed holds now pass and all 6 real yields are still found. 4 of the 7 holds still fail. `METHODOLOGY.md` (Step 5b) has the larger measurement and what the rule does not fix.
+
 - `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to first stop, and how long both talked up to that stop (or during the first 3 seconds, if it does not stop). It holds no audio, transcript, agent command, call id or path.
 - `hotato ab` shows what each agent did when there is one pinned call, and `ab.json` has the timings of every pinned call.
 - In the terminal, `hotato ab` says that one call is too few to compare pass rates, instead of "no difference detected".

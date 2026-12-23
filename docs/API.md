@@ -87,6 +87,11 @@ Each measured event:
     "resume": {                  # only on events where the agent yielded
       "resumed", "resume_gap_sec", "restart_suspected",
     },
+    "pause": {                   # only when the agent paused and went on:
+      "paused_and_went_on",      # [{"start_sec", "length_sec"}], not yields
+      "max_pause_sec",           # 0.7
+      "counted_as_yield",        # the reading if each counted as a yield
+    },
   },
   "fix": None | {                # set on failing events
     "fix_class": "config" | "engagement-control",
@@ -222,6 +227,11 @@ cfg = ScoreConfig(
     agent_vad=VADParams(),         # hangover_sec=0.15, noise_percentile=0.10,
 )                                  # dyn_margin_db=22.0, backend="energy"
 ```
+
+One threshold sits outside it: `hotato.pause.PAUSE_MAX_SEC` (0.70 s). An agent
+silence shorter than that is not a yield when the agent talks on after it and the
+caller's turn is already over. `run_single(short_pauses_yield=True)` turns that
+off and gives the reading of release 2.10 and earlier.
 
 `VADParams.backend` is `"energy"` (the deterministic reference behind every
 published number) or `"neural"` (an optional Silero VAD cross-check via
@@ -521,6 +531,9 @@ is the **2.7 compatibility field**. It is 1 if that scoring path would have
 counted any failure under 2.7.0, otherwise 0. It is not a coverage check.
 For example, a labelled yield with a silent caller can keep a 1 even though
 it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
+A hold where the agent paused for under 0.70 s and went on keeps a 1: 2.7
+counted that pause as a yield and failed the hold. It now passes. A yield
+expectation on the same call now fails and keeps a 0.
 The old bit depends on the scoring path **and the expectation**. For
 example, `check WAV --onset … --format json` already refused duplicate
 channels in 2.7.0, contributing 0. The SDK, reports, CSV export
