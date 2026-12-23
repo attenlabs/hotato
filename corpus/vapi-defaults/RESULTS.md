@@ -136,11 +136,11 @@ vapi --format json`, committed as `battery-result.json`) reports, verbatim:
 
 ```json
 {
-  "reason": "This battery fails on BOTH axes at once: it missed a genuine interruption AND it false-triggered on a backchannel. No single sensitivity threshold can fix both - turning it up to catch the interruption makes the backchannel worse, and vice versa. That is the signal that the agent needs a discriminating layer, not a different threshold.",
+  "reason": "This battery fails on BOTH axes at once: the agent missed a real interruption AND stopped for a backchannel. One setting cannot fix both calls: a more sensitive agent stops for more backchannels, a less sensitive one misses more interruptions.",
   "pointer": {
-    "layer": "a learned engagement-control / addressee-detection layer",
-    "what": "This is a discrimination problem, not a threshold problem: telling a genuine bid for the floor apart from a backchannel or speech that was not addressed to the agent. No single timing threshold separates them - you can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' also ignores 'stop'. Separating them needs a signal for 'is this speech addressed to me, and is it a real bid for the floor' - not a config knob.",
-    "honest_scope": "No single timing threshold separates them. Where your stack provides an interruption/backchannel classifier, use it; the general case calls for a learned engagement-control / addressee-detection layer. The audio-only turn-taking case shown here is the hardest modality for it. Treat this as a pointer to the KIND of fix the failure needs, not a benchmarked claim: bring your own recordings and measure."
+    "layer": "one setting cannot fix both calls; where your platform has it, require a minimum number of words before an interruption counts, then re-run both calls",
+    "what": "A threshold that ignores 'mhm' also delays or drops 'stop', so moving it trades one failing call for the other.",
+    "honest_scope": "What to try, where your platform has it: a minimum number of words before an interruption counts, a list of backchannel words that do not interrupt, or a backchannel-aware interruption mode. None of these is certain to separate the two calls, so re-run both after each change. docs/FIX.md lists the settings per platform."
   }
 }
 ```
@@ -164,7 +164,7 @@ hotato diagnose [suite] stack=vapi
   [missed_real_interruption] vapi-default-10-quiet-interrupt  layer=interruption_detection config_only_safe=false
     Missed real interruption, but this battery also false-stops on a backchannel. Do not tune a single threshold: fixing one axis worsens the other. See the battery decision.
   battery decision: do_not_tune_single_threshold
-    This battery fails on both axes at once: it missed a genuine interruption AND it false-stopped on a backchannel. No single sensitivity threshold can fix both; turning it up for one makes the other worse. The fix class is discrimination (engagement control), not a threshold.
+    This battery fails on both axes at once: it missed a genuine interruption AND it false-stopped on a backchannel. No single sensitivity threshold can fix both; turning it up for one makes the other worse. Where the platform has it, require a minimum number of words before an interruption counts, then re-run both calls.
 ```
 
 That is the point of this directory: a real agent, on real calls, at the

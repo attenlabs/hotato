@@ -12,8 +12,10 @@ Scoring runs offline; hotato connects only to services you configure.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
+import shlex
 import sys
 import tempfile
 
@@ -35,6 +37,7 @@ from .core import (
     run_single,
 )
 from .errors import open_regular as _open_regular
+from .pause import pause_text
 
 
 def _atomic_write_text(path: str, text: str) -> None:
@@ -364,9 +367,12 @@ _EXIT_CODES: dict = {
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
             "identical channels or a silent channel, as in hotato check --trust-only), "
-            "cross-channel leakage when gating a verdict, or, on a FOLDER with "
-            "--fail-on, any file that could not be analysed (named on "
-            "stderr), even when the others are clean"),
+            "cross-channel leakage when gating a verdict, a recording not "
+            "clear enough to judge in which nothing was found (the report is "
+            "still written; with --fail-on, nothing at that level) or which "
+            "passed its --onset or --out score, or, on a "
+            "FOLDER with --fail-on, any file that could not be analysed or "
+            "judged (named on stderr), even when the others are clean"),
     ),
     "scan": (
         (0, "scanned: one recording's candidate moments were listed (with or "
@@ -546,6 +552,13 @@ def _add_cred_args(parser) -> None:
                              "the US default)")
 
 
+def _timing_text(v: dict) -> str:
+    tty, tov = v["seconds_to_yield"], v["talk_over_sec"]
+    return (f"did_yield={v['did_yield']} "
+            f"seconds_to_yield={'n/a' if tty is None else f'{tty:.2f}s'} "
+            f"talk_over={'n/a' if tov is None else f'{tov:.2f}s'}")
+
+
 def _emit(env: dict, fmt: str, *, code=None) -> None:
     if fmt == "json":
         print(_errors.safe_json_dumps(env, indent=2))
@@ -573,16 +586,16 @@ def _emit(env: dict, fmt: str, *, code=None) -> None:
             # An input problem, never an agent verdict: no PASS, no FAIL.
             print(f"  [NOT SCORABLE] {e['event_id']}")
             print(f"         reason: {e['not_scorable_reason']}")
+            if e.get("signal_check"):
+                print(f"         measured all the same: {_timing_text(v)}")
             continue
         mark = "PASS" if v["passed"] else "FAIL"
-        tty = v["seconds_to_yield"]
-        tty_s = "n/a" if tty is None else f"{tty:.2f}s"
-        tov = v["talk_over_sec"]
-        tov_s = "n/a" if tov is None else f"{tov:.2f}s"
-        print(
-            f"  [{mark}] {e['event_id']}: did_yield={v['did_yield']} "
-            f"seconds_to_yield={tty_s} talk_over={tov_s}"
-        )
+        print(f"  [{mark}] {e['event_id']}: {_timing_text(v)}")
+        for fault in (e.get("signal_check") or {}).get("faults") or []:
+            print(f"         WARNING: {fault['message']}")
+        pause = (e.get("signals") or {}).get("pause")
+        if pause:
+            print(f"         not counted as a yield: the agent {pause_text(pause)}")
         # Non-fatal channel-mapping caveat (a suspected caller/agent SWAP): the
         # event still scored, but the mapping is unconfirmed. Printed as a caveat
         # under the verdict, never as a failure. --confirm-channels suppresses it.
@@ -599,8 +612,8 @@ def _emit(env: dict, fmt: str, *, code=None) -> None:
             elif fx["fix_class"] == "engagement-control" and fx.get("pointer"):
                 print(f"            -> {fx['pointer']['layer']}")
     if env.get("funnel"):
-        print("  note: no single sensitivity threshold satisfies this battery; "
-              "see funnel pointer in --format json.")
+        print("  note: one sensitivity setting cannot fix both failing calls; "
+              "docs/FIX.md lists what to try per platform.")
     if env.get("transcript"):
         _print_transcript_panel(env["transcript"])
     # The envelope exit_code is schema-frozen to 0|1 and reflects the 2.7
@@ -1450,7 +1463,26 @@ def _cmd_investigate(args) -> int:
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
-        print(_investigate.render_text(result, show_all=args.all))
+        from .scan import DEFAULT_MIN_GAP_SEC
+
+        flags = list(args.channel_flags)
+        if args.confirm_channels:
+            flags.append("--confirm-channels")
+        if args.min_gap != DEFAULT_MIN_GAP_SEC:
+            flags += ["--min-gap", str(args.min_gap)]
+        for name, value in (("--caller-role", args.caller_role), ("--agent-role", args.agent_role)):
+            if value:
+                flags += [name, value]
+        if args.state:
+            flags += ["--state", _path_arg(args.state)]
+        source = None  # a pulled call: render_text names its --stack and --call-id
+        if args.source:
+            source = _recording_ref(args.source, [])
+        elif args.transcript:
+            source = shlex.join(["--transcript", _path_arg(args.transcript)])
+        elif args.demo:
+            source = "--demo"
+        print(_investigate.render_text(result, show_all=args.all, source_ref=source, flags=flags))
     return code
 
 
@@ -1972,7 +2004,6 @@ def _cmd_record_verify(args) -> int:
         return 0 if valid else 2
 
     if valid:
-        import shlex
         print(f"VALID {record_id}")
         print(f"  status: {status} · privacy profile: {privacy_profile}")
         print(f"  checks: {', '.join(checks)}")
@@ -2063,6 +2094,16 @@ def _cmd_compare(args) -> int:
     if args.fail_on_worse and cmp_env["result"] in ("regressed", "worse"):
         return 1
     return 0
+
+
+def _path_arg(path):
+    """A path that argparse cannot take for an option."""
+    return os.path.join(".", path) if path.startswith("-") else path
+
+
+def _recording_ref(path, channel_flags):
+    """Shell arguments for checking the same file with the same channels."""
+    return shlex.join([_path_arg(path), *channel_flags])
 
 
 def _cmd_autopsy(args) -> int:
@@ -2265,13 +2306,26 @@ def _cmd_autopsy(args) -> int:
             print("  local view: contains audio, not for sharing"
                   if _handoff.has_audio_player(html_str) else
                   "  local view: not a handoff file")
-            print("  to send this call to engineering: hotato check call.wav --handoff")
+            source = _recording_ref(args.recording, args.channel_flags)
+            print(f"  to send this call to engineering: hotato check {source} --handoff")
         elif include_audio:
             print("  contains audio: do not forward" if _handoff.has_audio_player(html_str)
                   else "  no audio clips in this copy; not a handoff file")
     if otel_export:
         _otel_export_result(result, args)
-    return _fail_on_exit(args, result["summary"])
+    code = _fail_on_exit(args, result["summary"])
+    if code == 0 and _not_judged(result, bool(getattr(args, "fail_on", None))):
+        print(f"hotato check: {result['signal_check']['message']}", file=sys.stderr)
+        return 2
+    return code
+
+
+def _not_judged(call: dict, gating: bool) -> bool:
+    """A call too unclear to judge, with nothing found (or, under --fail-on,
+    nothing at that level): it did not pass."""
+    from .signal_check import is_judged
+
+    return not is_judged(call) and (gating or not call["total_incidents"])
 
 
 def _fail_on_exit(args, summary: dict) -> int:
@@ -2311,22 +2365,40 @@ def _cmd_check_folder(args) -> int:
                 verdict = "CRITICAL"
             elif c["warning"]:
                 verdict = "WARNING"
+            elif not c["judged"]:
+                verdict = "not judged"
+            elif c["mode"] == "mono":
+                verdict = "silence only"
             else:
                 verdict = "clean"
             n = c["incidents"]
             print(f"  {'[' + verdict + ']':<10} {c['source']}  "
                   f"{c['critical']} critical, {c['warning']} warning "
-                  f"({n} incident{'s' if n != 1 else ''})")
+                  f"({n} incident{'s' if n != 1 else ''}"
+                  + (f", {c['short_overlaps']} short overlap"
+                     f"{'s' if c['short_overlaps'] != 1 else ''} not counted"
+                     if c["short_overlaps"] else "")
+                  + (", crosstalk" if c["crosstalk"] else "") + ")")
+            for line in c["input_warnings"] + c["signal_faults"]:
+                print(f"             {line}")
         for r in result["refused"]:
             print(f"  {'[refused]':<10} {r['file']}  {r['reason']}")
         counts = result["counts"]
         crit = result["incidents"]["critical"]
         warn = result["incidents"]["warning"]
-        clean = sum(1 for c in result["calls"]
-                    if not c["critical"] and not c["warning"])
+        quiet = [c for c in result["calls"]
+                 if not c["critical"] and not c["warning"]]
+        clean = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono")
+        mono = sum(1 for c in quiet if c["mode"] == "mono")
+        unjudged = sum(1 for c in quiet if not c["judged"])
+        leaking = sum(1 for c in result["calls"] if c["crosstalk"])
         print(f"hotato check: {counts['scanned']} calls, "
               f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
-              f"{clean} clean, {crit} critical and {warn} warning incidents")
+              f"{clean} clean, "
+              + (f"{unjudged} not judged, " if unjudged else "")
+              + (f"{mono} checked for silence only, " if mono else "")
+              + f"{crit} critical and {warn} warning incidents"
+              + (f"; {leaking} with crosstalk" if leaking else ""))
         print(f"  report: {result['report_path']}")
     if getattr(args, "fail_on", None) and result["refused"]:
         # A gate that could not analyse a file must not pass: exit 2 (unusable
@@ -2335,7 +2407,14 @@ def _cmd_check_folder(args) -> int:
             print(f"hotato check: --fail-on {args.fail_on}: could not analyse "
                   f"{r['file']} ({r['reason']})", file=sys.stderr)
         return 2
-    return _fail_on_exit(args, result["incidents"])
+    code = _fail_on_exit(args, result["incidents"])
+    unjudged = [c for c in result["calls"] if not c["judged"]]
+    if getattr(args, "fail_on", None) and code == 0 and unjudged:
+        for c in unjudged:
+            print(f"hotato check: --fail-on {args.fail_on}: {c['source']} "
+                  f"{c['not_judged_reason']}", file=sys.stderr)
+        return 2
+    return code
 
 
 def _otel_export_requested(args) -> bool:
@@ -2500,6 +2579,18 @@ def _cmd_scan(args) -> int:
             "--stereo WAV (one recording's candidate moments), not both."
         )
     if args.directory is not None:
+        if os.path.isfile(args.directory):
+            from . import audioin
+
+            # Only inspect the WAV header; don't decode a file to print a hint.
+            try:
+                with audioin._open_wav(args.directory) as wav:
+                    stereo = wav.getnchannels() == 2
+            except (OSError, ValueError):
+                stereo = False
+            command = "scan --stereo" if stereo else "check"
+            source = _recording_ref(args.directory, args.channel_flags)
+            raise ValueError(f"{args.directory!r} is not a directory. Try: hotato {command} {source}")
         if args.out:
             raise ValueError(
                 "--out names the single-recording candidates file; the "
@@ -2536,10 +2627,8 @@ def _cmd_scan(args) -> int:
     if args.out:
         # The file gets EVERY candidate; --top caps only the stdout listing.
         _atomic_write_json(args.out, result)
-        print(
-            f"wrote {result['total_candidates']} candidates to {args.out}",
-            file=sys.stderr,
-        )
+        count = result["total_candidates"]
+        print(f"wrote {count} candidate{'s' if count != 1 else ''} to {args.out}", file=sys.stderr)
     if args.format == "json":
         capped = dict(result)
         if args.top > 0:
@@ -2558,6 +2647,7 @@ def _cmd_trust(args) -> int:
 
     report = _trust.trust_report(
         args.stereo,
+        channel_map_confirmed=_channels_confirmed(args),
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
         diarize=getattr(args, "diarize", False),
@@ -2616,6 +2706,9 @@ def _cmd_analyze(args) -> int:
         + f") to {out}  [{size / 1048576.0:.1f} MB]",
         file=sys.stderr,
     )
+    for s in aggregate["scanned"]:
+        if s.get("not_judged"):
+            print(f"  {s['source']}: {s['not_judged']}", file=sys.stderr)
     if not args.no_open:
         _try_open(out)
     return 0
@@ -2711,13 +2804,18 @@ def _cmd_demo(args) -> int:
     audio_dir = str(demo_root.joinpath("audio"))
     # cwd, not the system temp dir (see _browser_readable_target): a confined
     # snap browser cannot open a file:// URL under /tmp.
-    out = args.out or "hotato-demo-report.html"
-
     from . import handoff as _handoff
 
     if args.include_audio and args.no_audio:
         raise ValueError("do not combine --include-audio with --no-audio")
     embed = args.include_audio or (not args.no_audio and not args.out)
+    out = args.out
+    if not out:
+        # Same place as other reports; a page that carries audio goes in the
+        # local/ folder, which is never the one to share.
+        folder = os.path.join("hotato-output", "local") if embed else "hotato-output"
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, "hotato-demo-report.html")
     if args.include_audio:
         out = _handoff.contains_audio_name(out)
     page, env = _report.build_report_html(
@@ -3625,7 +3723,7 @@ def build_parser(include_registered: bool = True,
             "settings: one where the agent talks straight over an addressed "
             "interruption, one where it false-stops on a backchannel. Both "
             "fail, so you hear what Hotato catches in under a minute: the "
-            "[FAIL] verdicts, the fix classes (config and engagement-control), "
+            "[FAIL] verdicts, the fix for each, "
             "the per-event report timelines, and the exact scored audio "
             "embedded under each one. Renders the self-contained HTML report "
             "and opens it best-effort. Exits 0 by default so a demo never "
@@ -3754,7 +3852,7 @@ def build_parser(include_registered: bool = True,
             "bounded move in an unambiguous direction within documented bounds, "
             "the battery contains a passing opposite-risk fixture, and the "
             "diagnosis is config-only-safe; otherwise the plan downgrades "
-            "(refusal on the threshold funnel, instrumentation "
+            "(refusal when one setting cannot fix both failures, instrumentation "
             "checklist on an ambiguous slow yield, insufficient_coverage when "
             "the verifying fixture is missing). Plans never carry an absolute "
             "magic value: from -> to is one step relative to the inspected "
@@ -5717,9 +5815,9 @@ def build_parser(include_registered: bool = True,
             "  cat HOTATO.md\n"
             "  hotato contract create --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
-            "  hotato contract verify contracts --junit hotato.xml\n"
-            "  HOTATO.md lists what was added and the next steps; contract "
-            "verify is the CI gate, run locally."
+            "  hotato prove --contracts contracts\n"
+            "  HOTATO.md lists what was added and the next steps; prove "
+            "--contracts is the CI gate, run locally."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -5743,7 +5841,7 @@ def build_parser(include_registered: bool = True,
             ".circleci/config.yml), so the same exit-code gate the shipped "
             "GitHub Action runs lands in any CI: every pipeline run installs "
             "the pinned hotato release (the version that generated the "
-            "file), verifies contracts/ with `hotato contract verify`, "
+            "file), verifies contracts/ with `hotato prove --contracts`, "
             "and publishes the JSON report plus the JUnit file; a "
             "regression exits non-zero and "
             "fails the pipeline. The gate is guarded, so an empty "
@@ -5763,7 +5861,7 @@ def build_parser(include_registered: bool = True,
             "Then:\n"
             "  hotato contract create --stereo call.wav --onset 42.18 "
             "--expect yield --id refund-cutoff-001 --out contracts\n"
-            "  hotato contract verify contracts --junit hotato.xml\n"
+            "  hotato prove --contracts contracts\n"
             "  A contract contains call audio. Commit the config and only "
             "contracts approved for this repo."
         ),
@@ -5928,6 +6026,29 @@ def _route_bare_folder(argv, parser) -> "list | None":
     return None
 
 
+def _unknown_command(argv, parser) -> "str | None":
+    """The message for a first word that is no command: the closest real one
+    and the same short list ``hotato --help`` shows. argparse's own error
+    would list every hidden and retired name."""
+    if not argv or argv[0].startswith("-"):
+        return None
+    first = argv[0]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction) and first in action.choices:
+            return None
+    lines = [f"unknown command {first!r}."]
+    close = difflib.get_close_matches(
+        first.lower(), [*_FIRST_RUN_COMMANDS, "connect"], n=1, cutoff=0.6)
+    if os.path.isfile(first):
+        lines.append(f"To check this recording: hotato check {shlex.quote(first)}")
+    elif close:
+        lines.append(f"Did you mean: hotato {close[0]}")
+    lines.append("Commands:")
+    lines += [f"  {name:<7}{blurb}" for name, blurb in _FIRST_RUN_COMMANDS.items()]
+    lines.append("Run hotato --help for more.")
+    return "\n".join(lines)
+
+
 def main(argv=None) -> int:
     raw = sys.argv[1:] if argv is None else list(argv)
     if raw and raw[0] == "--no-attribution":
@@ -5994,6 +6115,13 @@ def _dispatch(raw) -> int:
         _retire.emit_notice(_path, raw[len(_path):])
     rerouted = _route_bare_folder(raw, parser)
     parsed_argv = rerouted if rerouted is not None else raw
+    unknown = _unknown_command(parsed_argv, parser)
+    if unknown is not None:
+        if _wants_json(parsed_argv):
+            print(json.dumps(_errors.error_object("usage_error", f"hotato: {unknown}")))
+        else:
+            print(f"error: {unknown}", file=sys.stderr)
+        raise SystemExit(2)  # a usage error, as argparse's own is
     args = _parse_args_json_aware(parser, parsed_argv)
     if folded and folded[0] in ("report", "export"):
         args.check_copy = True

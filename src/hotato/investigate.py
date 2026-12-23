@@ -512,6 +512,7 @@ def run_investigate(
 
     candidates: list = []
     scan_note = _scan.SCAN_NOTE
+    signal: dict = {}
     if trust_rep.get("scorable"):
         # Only scan a candidate-eligible input: scan_recording itself raises
         # a hard ValueError on a mono/undersized file, which trust's own
@@ -520,7 +521,9 @@ def run_investigate(
         scan_result = _scan.scan_recording(
             path, caller_channel=caller_channel, agent_channel=agent_channel,
             cfg=cfg, min_gap_sec=min_gap, frames=shared.get("frames"),
+            health=trust_rep,
         )
+        signal = {k: scan_result[k] for k in ("signal_check", "short_overlaps")}
         candidates = scan_result["candidates"]
         scan_note = scan_result["note"]
 
@@ -548,7 +551,8 @@ def run_investigate(
     if not verdict_status["eligible"]:
         scan_note = "Advisory timing only; the channel verdict was refused."
         for c in candidates:
-            c.update(verdict_eligible=False, eligible_actions={})
+            _trust.mark_verdict_refused(c, trust_rep)
+            c["eligible_actions"] = {}
 
     prior = load_state(state_path)
     run_no = (prior.get("run", 0) if prior else 0) + 1
@@ -600,7 +604,8 @@ def run_investigate(
     next_cmds = [
         _next_entry(i, f"{state_path}#{i}", shown[i - 1],
                     two_channel=True,
-                    verdict_eligible=bool(verdict_status["eligible"]))
+                    verdict_eligible=bool(verdict_status["eligible"] and shown[
+                        i - 1].get("verdict_eligible", True)))
         for i in range(1, top_n + 1)
     ]
 
@@ -621,6 +626,7 @@ def run_investigate(
             "warnings": trust_rep.get("warnings"),
         },
         "acoustic": acoustic,
+        **signal,
         "verdict_status": verdict_status,
         "note": _scan.visible_note(scan_note, shown),
         "total_candidates": len(candidates),
@@ -893,11 +899,16 @@ def _capture_and_health_lines(result: dict) -> list:
 
 
 def _verdict_lines(vs: dict) -> list:
+    from . import trust
+
     if vs["eligible"]:
         return ["  verdict path: eligible (a labeled event here can carry a "
                 "yield/hold verdict)"]
+    refusal = f"  verdict path: REFUSED ({vs['mode']} mode): {vs['reason']}"
+    if vs["reason"] == trust.LEAKAGE_REASON:
+        return [refusal]
     return [
-        f"  verdict path: REFUSED ({vs['mode']} mode): {vs['reason']}",
+        refusal,
         "    the candidates shown are still timing facts, never a "
         "verdict; fix crosstalk or rerun check --rank with "
         "--confirm-channels after verifying the mapping",
@@ -947,7 +958,7 @@ def _story_lead_index(nexts: list, cands: list) -> int:
     return min(enumerate(nexts), key=key)[0]
 
 
-def render_text(result: dict, *, show_all: bool = False) -> str:
+def render_text(result: dict, *, show_all: bool = False, source_ref=None, flags=()) -> str:
     from . import scan as _scan
 
     t = result["trust"]
@@ -962,6 +973,7 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
         lines.append(f"  state remembered at: {result['state_path']}")
         return "\n".join(lines)
 
+    lines.extend(f"  {line}" for line in _scan.signal_lines(result))
     nexts = result["next"]
     cands = result["candidates"]
     vs = result["verdict_status"]
@@ -969,7 +981,11 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
     if not nexts:
         lines.extend(_capture_and_health_lines(result))
         lines.extend(_verdict_lines(vs))
-        lines.append("  no candidate moments found in this recording.")
+        lines.append(
+            "  no candidate moments found in this recording."
+            if (result.get("signal_check") or {}).get("judged", True) else
+            "  no candidate moments found, but this call was not judged: do "
+            "not read it as clean.")
         lines.append(f"  state remembered at: {result['state_path']}")
         return "\n".join(lines)
 
@@ -1016,9 +1032,10 @@ def render_text(result: dict, *, show_all: bool = False) -> str:
                                        else n["not_pinnable"]))
     elif len(nexts) > 1:
         more = len(nexts) - 1
+        options = shlex.join(["--rank", "--all", *flags])
         lines.append(
             f"  {more} more candidate(s). See all: hotato check "
-            f"{_investigate_input_ref(result)} --rank --all"
+            f"{source_ref or _investigate_input_ref(result)} {options}"
         )
     lines.append(f"  state remembered at: {result['state_path']}")
     return "\n".join(lines)

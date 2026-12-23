@@ -10,7 +10,7 @@ hotato check call.wav --platform vapi
 ```text
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
@@ -27,7 +27,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 ```
 
 ```text
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - `--call-id` reads the config as it ran: Vapi call overrides, the Retell agent version.
@@ -51,6 +51,20 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 - `SpeechTimeoutUserTurnStopStrategy` is not Pipecat's default. The setting applies only to a bot that uses that strategy.
 - The step is hotato's: one bounded move per round.
 - The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
+
+## When one setting cannot fix both
+
+One call misses a real interruption and another stops for "mhm": moving one sensitivity setting trades one failure for the other.
+Try these where your platform has them, then re-run both calls:
+
+| Platform | What to try |
+|---|---|
+| Vapi | `stopSpeakingPlan.numWords` (words before the agent stops); `stopSpeakingPlan.acknowledgementPhrases` (words that do not interrupt) |
+| LiveKit Agents | `turn_handling.interruption.min_words`; `interruption.mode` set to `adaptive` |
+| Pipecat | `MinWordsUserTurnStartStrategy(min_words=N)` |
+| Retell | no word-count setting that hotato knows of; only `interruption_sensitivity` |
+
+- A higher word count can also delay or drop a one-word "stop".
 
 ## Prove the fix
 

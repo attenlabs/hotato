@@ -39,6 +39,7 @@ import random
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import attest as _attest
 from . import noise_scenes as _scenes
 from . import replay as _replay
 from . import simulate_channel as _ch
@@ -350,7 +351,8 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                 expect=c["label"]["expected_behavior"],
                 stack=c["source"].get("stack"),
                 max_talk_over_sec=pol.get("max_talk_over_sec"),
-                max_time_to_yield_sec=pol.get("max_time_to_yield_sec"))
+                max_time_to_yield_sec=pol.get("max_time_to_yield_sec"),
+                short_pauses_yield=_attest.short_pauses_yield(c))
             ev = env["events"][0]
             v = ev.get("verdict") or {}
             if ev.get("scorable") is False:

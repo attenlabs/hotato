@@ -118,7 +118,7 @@ threshold satisfies both cases at once.
 | `fd-02-backchannel-yielded` | agent stops mid-sentence for a bare "mhm" (the bad twin of `bc-03`) | should hold, yielded: FAIL, `engagement-control` |
 
 Because fixing one failure means raising the interruption threshold and fixing
-the other means lowering it, the suite-level funnel pointer fires. Its message
+the other means lowering it, the suite-level `funnel` key is filled. Its message
 contains no numbers by design.
 
 The same two scenario ids also ship inside the package as `hotato check --demo --all`:

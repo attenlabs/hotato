@@ -48,7 +48,7 @@ def test_the_ci_guides_first_commands_write_what_it_says(tmp_path):
     assert {f for f in made if not any(f == r or (r.endswith("/") and f.startswith(r))
                                        for r in rows)} == set(), "written, not named in the guide"
     workflow = (tmp_path / ".github/workflows/hotato-contracts.yml").read_text(encoding="utf-8")
-    gate = re.search(r"`(hotato contract verify [^`]+)`", part).group(1)
+    gate = re.search(r"`(hotato prove --contracts [^`]+)`", part).group(1)
     assert gate in workflow
     for event in ("push:", "pull_request:", "schedule:"):
         assert f"\n  {event}\n" in workflow

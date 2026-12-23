@@ -27,9 +27,10 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
     lines = out.replace("\\", "/").splitlines()  # paths print natively; compare in POSIX form
     assert lines[0].startswith("[CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s")
     assert lines[1] == "  first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s"
-    assert lines[2].startswith("report: hotato-output/local/listen-apx-")
-    apx = re.fullmatch(r"pin: (apx-[0-9a-f]{12})", lines[3]).group(1)
-    assert len(lines) == 4
+    assert lines[2] == '  only if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s)'
+    assert lines[3].startswith("report: hotato-output/local/listen-apx-")
+    apx = re.fullmatch(r"pin: (apx-[0-9a-f]{12})", lines[4]).group(1)
+    assert len(lines) == 5
 
     rc, out, _ = _run(capsys, ["pin", apx, "--brief"])
     assert rc == 0

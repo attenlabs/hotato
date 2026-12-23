@@ -35,7 +35,6 @@ from ._engine.score import (
     evaluate,
     frame_dump,
     score_channels,
-    score_stereo,
 )
 from ._engine.vad import VADParams as _VADParams
 from ._engine.vad import _percentile as _vad_percentile
@@ -49,6 +48,9 @@ from .fixmap import (
     is_non_speech_ambient_label,
     systemic_pointer,
 )
+from .pause import PAUSE_MAX_SEC as _PAUSE_MAX_SEC
+from .pause import apply_pause_rule as _apply_pause_rule
+from .pause import pause_text as _pause_text
 
 # A scenario ``id`` becomes a filesystem path (``<audio_dir>/<id><suffix>``), so
 # it MUST be a safe single path segment or a crafted scenarios pack could read
@@ -398,9 +400,19 @@ def _event_from_result(
     legacy_failures: Optional[list] = None,
     verdict_ineligible_reason: Optional[str] = None,
     channel_mapping_caveat: Optional[dict] = None,
+    pause: Optional[dict] = None,
+    engine_result=None,
 ) -> dict:
     verdict = evaluate(result, expected)
     expected_yield = bool(expected.get("yield", True))
+    # The 2.7 exit bit judges the engine's own reading, before the pause rule.
+    # That reading is a yield, so an opted-in echo gate had already refused it.
+    legacy_passed = verdict.passed if pause is None else (
+        evaluate(engine_result, expected).passed
+        or bool(echo_gate and echo and echo.get("echo_suspected")))
+    if pause is not None and expected_yield and not result.did_yield:
+        verdict.reasons[:] = [
+            f"expected the agent to yield but it {_pause_text(pause)}"]
     # Namespaced signal bus (additive; schema_version stays "1"). signals.barge_in
     # mirrors the verdict's three original values byte-for-byte; signals.latency
     # adds the pure-timing endpointing measurements; signals.echo is the ADDITIVE
@@ -411,6 +423,10 @@ def _event_from_result(
     signals = result.signals if echo is None else {**result.signals, "echo": echo}
     if resume is not None:
         signals = {**signals, "resume": resume}
+    # Additive, and present only when a short silence was refused as a yield:
+    # the third answer, "paused and went on" (pause.py).
+    if pause is not None:
+        signals = {**signals, "pause": pause}
     # The engine reports a `-1.0` sentinel for caller_onset_sec when no caller
     # onset was detected/provided (a physically impossible negative timestamp).
     # Surface it as null instead, mirroring how detected_caller_onset_sec is
@@ -563,7 +579,7 @@ def _event_from_result(
         # Capture only failures displaced by a *new* refusal. Existing
         # no-measurement and echo refusals above never set the 2.7 bit.
         # Do not publish a second verdict or derive this from the reason text.
-        if legacy_failures is not None and not verdict.passed:
+        if legacy_failures is not None and not legacy_passed:
             legacy_failures.append(event_id)
         reason = verdict_ineligible_reason
     if reason is not None:
@@ -585,6 +601,8 @@ def _event_from_result(
     # byte-identical; it never changes the verdict or the exit code.
     if channel_mapping_caveat is not None:
         event["channel_mapping_caveat"] = channel_mapping_caveat
+    if legacy_failures is not None and verdict.passed and not legacy_passed:
+        legacy_failures.append(event_id)
     if not verdict.passed:
         event["fix"] = classify_event(
             expected_yield=expected_yield,
@@ -685,6 +703,10 @@ def process_exit_code(envelope: dict) -> int:
         return 1
     if summary.get("not_scorable") or (envelope.get("mode") == "suite" and not summary.get("events")):
         return 2
+    if summary.get("passed"):
+        # Everything was judged and passed. The frozen bit may still be 1: 2.7
+        # failed a hold where the agent paused and went on.
+        return 0
     return int(envelope.get("exit_code", 0))
 
 
@@ -872,6 +894,25 @@ def _echo_block(caller_samples, agent_samples, sample_rate: int, cfg: ScoreConfi
         caller_samples, agent_samples, sample_rate,
         frame_ms=cfg.frame_ms, hop_ms=cfg.hop_ms,
     )
+
+
+def _score_pair(caller_samples, agent_samples, sample_rate: int,
+                onset_sec: Optional[float], cfg: ScoreConfig,
+                short_pauses_yield: bool = False):
+    """``(result, pause block, engine result)`` for two aligned channels.
+
+    The engine scores first. A silence it counted as a yield is then refused
+    when the agent only paused and went on (``pause.py``); the block is ``None``
+    and both results are the same object when nothing was refused.
+    ``short_pauses_yield`` keeps the engine's reading."""
+    engine_result = score_channels(
+        caller_samples, agent_samples, sample_rate, caller_onset_sec=onset_sec, cfg=cfg)
+    if short_pauses_yield:
+        return engine_result, None, engine_result
+    result, pause = _apply_pause_rule(
+        engine_result, caller_samples, agent_samples, sample_rate,
+        caller_onset_sec=onset_sec, cfg=cfg)
+    return result, pause, engine_result
 
 
 def _resume_block(agent_samples, sample_rate: int, result, cfg: ScoreConfig) -> Optional[dict]:
@@ -1237,6 +1278,7 @@ def run_single(
     transcribe_device: str = "auto",
     transcribe_cache=None,
     transcribe_no_cache: bool = False,
+    short_pauses_yield: bool = False,
 ) -> dict:
     """Score ONE recording and return the standard envelope.
 
@@ -1307,8 +1349,16 @@ def run_single(
     the geometric constant of that cliff) is the suggested value. With the
     gate off (the default) the envelope is byte-identical to before this gate
     existed.
+
+    ``short_pauses_yield`` (default False) turns the pause rule off, which is
+    how every release up to 2.10 scored: any agent silence of about 0.35 s with
+    the caller nearby is a yield. By default a silence under 0.70 s that the
+    agent speaks after, once the caller's turn is over, is reported in
+    ``signals.pause`` and is not a yield. Contracts pinned before the rule are
+    re-scored with it off, so their verdicts do not move.
     """
     return _score_single(
+        short_pauses_yield=short_pauses_yield,
         stereo=stereo, caller=caller, agent=agent, mono=mono,
         caller_channel=caller_channel, agent_channel=agent_channel,
         channel_map_confirmed=channel_map_confirmed, aligned=aligned,
@@ -1354,6 +1404,7 @@ def _score_single(
     transcribe_device: str = "auto",
     transcribe_cache=None,
     transcribe_no_cache: bool = False,
+    short_pauses_yield: bool = False,
 ) -> dict:
     """The CLI already gated separation in 2.7; SDK, report, export and
     pytest scored raw. This distinction affects only the frozen JSON bit."""
@@ -1419,9 +1470,9 @@ def _score_single(
         _require_channel(signal, caller_channel, "caller")
         _require_channel(signal, agent_channel, "agent")
         _check_onset_within_duration(onset_sec, signal.num_samples / signal.sample_rate)
-        result = score_stereo(
-            signal, caller_channel, agent_channel, caller_onset_sec=onset_sec, cfg=cfg
-        )
+        result, pause, engine_result = _score_pair(
+            signal.get(caller_channel), signal.get(agent_channel), signal.sample_rate,
+            onset_sec, cfg, short_pauses_yield)
         echo = _echo_block(
             signal.get(caller_channel), signal.get(agent_channel),
             signal.sample_rate, cfg,
@@ -1478,9 +1529,8 @@ def _score_single(
             aligned)
         n = min(c.num_samples, a.num_samples)
         _check_onset_within_duration(onset_sec, n / c.sample_rate)
-        result = score_channels(
-            c.get(0)[:n], a.get(0)[:n], c.sample_rate, caller_onset_sec=onset_sec, cfg=cfg
-        )
+        result, pause, engine_result = _score_pair(
+            c.get(0)[:n], a.get(0)[:n], c.sample_rate, onset_sec, cfg, short_pauses_yield)
         echo = _echo_block(c.get(0)[:n], a.get(0)[:n], c.sample_rate, cfg)
         resume = _resume_block(a.get(0)[:n], c.sample_rate, result, cfg)
         source = f"{os.path.basename(caller)}+{os.path.basename(agent)}"
@@ -1536,7 +1586,27 @@ def _score_single(
         vad_backend=_vad_backend_provenance(cfg),
         verdict_ineligible_reason=verdict_ineligible_reason,
         channel_mapping_caveat=channel_mapping_caveat,
+        pause=pause,
+        engine_result=engine_result,
     )
+    if gate_verdict_eligibility and event.get("scorable") is not False:
+        # The same sentence plain `check` says about this recording. The timing
+        # stays as measured, but a pass on a call where a voice cannot be heard
+        # would say more than was heard.
+        from .scan import samples_signal_check
+
+        if stereo:
+            sides = (signal.get(caller_channel), signal.get(agent_channel))
+            rate = signal.sample_rate
+        else:
+            sides, rate = (c.get(0)[:n], a.get(0)[:n]), c.sample_rate
+        verdict = cast(Dict[str, Any], event["verdict"])
+        check = samples_signal_check(*sides, rate, cfg, int(not verdict["passed"]))
+        if check["faults"]:
+            event["signal_check"] = check
+        if not check["judged"] and verdict["passed"]:
+            event["scorable"], event["not_scorable_reason"] = False, check["message"]
+            verdict["passed"], verdict["reasons"] = False, [check["message"]]
     # Additive SNR-estimate block, present ONLY when the gate ran, so a
     # default run's event stays byte-identical to before the gate existed.
     if snr_gate_db is not None and snr_caller_est is not None:
@@ -1581,6 +1651,7 @@ def _config_block(cfg: ScoreConfig) -> dict:
         "caller_proximity_sec": cfg.caller_proximity_sec,
         "turn_end_silence_sec": cfg.turn_end_silence_sec,
         "premature_tolerance_sec": cfg.premature_tolerance_sec,
+        "pause_max_sec": _PAUSE_MAX_SEC,
         "caller_vad": {
             "rel_db": cfg.caller_vad.rel_db,
             "abs_gate_db": cfg.caller_vad.abs_gate_db,
@@ -1892,13 +1963,9 @@ def _score_suite(
         _require_channel(signal, caller_channel, "caller")
         _require_channel(signal, agent_channel, "agent")
         scenario_onset = sc.get("caller_onset_sec")
-        result = score_stereo(
-            signal,
-            caller_channel,
-            agent_channel,
-            caller_onset_sec=scenario_onset,
-            cfg=cfg,
-        )
+        result, pause, engine_result = _score_pair(
+            signal.get(caller_channel), signal.get(agent_channel), signal.sample_rate,
+            scenario_onset, cfg)
         echo = _echo_block(
             signal.get(caller_channel), signal.get(agent_channel),
             signal.sample_rate, cfg,
@@ -1943,6 +2010,8 @@ def _score_suite(
                 audio_provenance=_audio_provenance(("stereo", wav_path)),
                 expected_yield_explicit=expected_yield_explicit,
                 label_record=label_record,
+                pause=pause,
+                engine_result=engine_result,
             )
         )
 

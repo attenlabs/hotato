@@ -69,6 +69,7 @@ from . import errors as _errors
 from . import incident_actions as _rule
 from . import notify as _notify
 from .monitor_sessions import SESSION_STACKS
+from .signal_check import is_judged as _is_judged
 
 __all__ = [
     "EVENT_SCHEMA",
@@ -1254,6 +1255,10 @@ class Monitor:
             incidents, extra = _event_incidents(result)
             mono = result.get("mode") == "mono"
             score = None if mono else call_score(incidents)
+            if score and not _is_judged(result):
+                # Too unclear to judge and no critical found: not a clean call.
+                score = None
+                _log(f"{cid}: {result['signal_check']['message']}")
             extra["scored"] = True
             duration = float(result["duration_sec"])
         else:
@@ -1296,6 +1301,8 @@ class Monitor:
             ok = None
             if event.get("_analyzed"):
                 ok = not any(i["severity"] == "critical" for i in event["incidents"])
+                if ok and not _is_judged(event.get("_result") or {}):
+                    ok = None
             self.results.add_result(self.results_run, call, doc, kind="monitor", ok=ok)
         except Exception as exc:  # noqa: BLE001 - the file store stays the record
             _log(f"results store not written ({type(exc).__name__}: {exc})")

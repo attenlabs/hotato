@@ -162,7 +162,8 @@ def test_threshold_funnel_is_a_composite_do_not_patch_attribution(tmp_path):
         if a["event_id"] is not None:
             assert a["fixability"] == "do_not_patch"
     assert result["refusals"] == []
-    assert "engagement-control" in result["safe_next_action"]
+    assert "cannot fix both calls" in result["safe_next_action"]
+    assert "minimum number of words" in result["safe_next_action"]
     assert result["battery"]["decision"] == "do_not_tune_single_threshold"
 
 

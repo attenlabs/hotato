@@ -356,8 +356,13 @@ def run_argv(argv: List[str]) -> dict:
         if (isinstance(result, dict) and result.get("mode") == "single"
                 and "events" in result and "summary" in result):
             payload["result"] = _drop_local_paths(result)
-        elif code == 2:
+        elif code == 2 and not (isinstance(result, dict) and result.get("incidents") is not None
+                                and result.get("kind") in ("autopsy", "scan-folder")):
             message = "Check failed. Use one readable recording or demo=true; check the options locally."
+            if isinstance(result, dict) and "cross-channel leakage" in str(result.get("message")):
+                from .trust import LEAKAGE_REASON
+
+                message = f"Not judged: {LEAKAGE_REASON}."
             if isinstance(result, dict) and result.get("error_code"):
                 payload["result"] = dict(result, message=message)
             payload["stderr"] = message

@@ -24,7 +24,7 @@ Refusals are first-class outputs:
 
 * threshold_funnel (the battery misses a real interruption AND false-stops on
   a backchannel) produces ``do_not_tune_single_threshold`` with a
-  vendor-neutral engagement-control pointer - no product names, no digits.
+  vendor-neutral list of things to try - no product names, no digits.
 * a slow yield without a clear layer produces a diagnostic CHECKLIST
   (instrumentation steps), never a knob change.
 """
@@ -61,9 +61,12 @@ DECISIONS = (
 ENGAGEMENT_CONTROL_FIX = {
     "class": "engagement-control",
     "examples": [
-        "enable adaptive interruption handling where available",
-        "use a backchannel-aware interruption classifier",
-        "add addressee/turn-intent discrimination before stopping TTS",
+        "where the platform has it, require a minimum number of words before "
+        "an interruption counts",
+        "where the platform has it, turn on backchannel-aware interruption "
+        "handling or list backchannel words that do not interrupt",
+        "re-run a real-interruption call and a backchannel call after each "
+        "change",
     ],
 }
 
@@ -491,8 +494,7 @@ def _build_plan_core(
                 "for a backchannel. One sensitivity threshold cannot satisfy "
                 "both: raising it to hold through backchannels drops real "
                 "interruptions, lowering it to catch interruptions yields to "
-                "backchannels. The failure class is discrimination, not "
-                "calibration."
+                "backchannels. No value of that one threshold passes both calls."
             ),
             config_only_safe=False,
             decision="do_not_tune_single_threshold",

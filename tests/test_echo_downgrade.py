@@ -75,16 +75,23 @@ def test_scorecard_does_not_count_echo_as_an_interruption():
     assert card["interruptions"]["severity"] != "critical"
 
 
-def test_downgraded_echo_is_not_pinnable(tmp_path, monkeypatch):
+@pytest.mark.parametrize("leak_measured, reason", [
+    (True, "cross-channel leakage"),      # the whole call's fault is named first
+    (False, "ECHO SUSPECTED")])
+def test_downgraded_echo_is_not_pinnable(tmp_path, monkeypatch, leak_measured, reason):
     monkeypatch.chdir(tmp_path)
     res = _run(ECHO)
     os.makedirs(autopsy.OUT_DIR, exist_ok=True)
     import json
 
     with open(res["envelope_path"], "w", encoding="utf-8") as fh:
-        json.dump(dict(autopsy.envelope_dict(res), source_path=res["source_path"]), fh)
+        doc = dict(autopsy.envelope_dict(res), source_path=res["source_path"])
+        assert all(i["crosstalk_verdict_refused"] for i in doc["incidents"])
+        for inc in doc["incidents"]:
+            inc["crosstalk_verdict_refused"] = leak_measured
+        json.dump(doc, fh)
     rank = next(i["rank"] for i in res["incidents"] if i.get("downgraded_from"))
-    with pytest.raises(ValueError, match="ECHO SUSPECTED"):
+    with pytest.raises(ValueError, match=reason):
         pincmd.run_pin(f"{res['id']}#{rank}", from_dir=autopsy.OUT_DIR,
                        out_dir=str(tmp_path / "contracts"))
 

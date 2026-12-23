@@ -71,16 +71,20 @@ def test_readme_quickstart_installs_then_runs_the_bundled_demo(tmp_path):
 
 def test_readme_loop_is_check_pin_prove_on_the_bundled_sample(tmp_path):
     # the five quickstart steps: install, the demo, find (own call or pull), pin, prove
-    cmds = [c for b in _bash_blocks()[:5] for c in _hotato_cmds(b)]
+    cmds = [c for b in _bash_blocks()[:6] for c in _hotato_cmds(b)]
     heads = [c[1] for c in cmds]
-    assert heads == ["check", "check", "scan", "pin", "prove"], heads
-    demo, pin, prove = cmds[0], cmds[3], cmds[4]
+    assert heads == ["check", "check", "scan", "pin", "prove", "prove"], heads
+    demo, pin, replay, prove = cmds[0], cmds[3], cmds[4], cmds[5]
+    # the replay that passes comes first; the frozen re-score is the second option
+    assert replay[-2:] == ["--replay-agent", "demo"] and "--replay-agent" not in prove
     assert demo[2:] == ["--demo", "--platform", "vapi"]
     r = _run(demo[1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     # the id printed in the README is the one the bundled sample produces
     assert pin[2] in r.stdout, (pin[2], r.stdout)
     r = _run(pin[1:], tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = _run(replay[1:], tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     r = _run(prove[1:], tmp_path)
     assert r.returncode == 1, r.stdout + r.stderr
@@ -100,12 +104,27 @@ def test_readme_pasted_output_matches_a_real_run(tmp_path):
     pasted = [ln.strip() for b in re.findall(r"```text\n(.*?)```", quick, re.S)
               for ln in b.splitlines() if ln.strip()]
     assert pasted
-    cmds = [c for b in _bash_blocks()[:5] for c in _hotato_cmds(b)]
-    demo, pin, prove = cmds[0], cmds[3], cmds[4]
+    cmds = [c for b in _bash_blocks()[:6] for c in _hotato_cmds(b)]
+    demo, pin, replay, prove = cmds[0], cmds[3], cmds[4], cmds[5]
     out = ""
-    for c in (demo, pin, prove):
+    for c in (demo, pin, replay, prove):
         out += _run(c[1:], tmp_path).stdout
     # Windows prints native paths; the README pastes the POSIX form
     real = {ln.strip().replace("\\", "/") for ln in out.splitlines()}
     missing = [ln for ln in pasted if ln not in real]
     assert not missing, missing
+
+
+def test_readme_states_the_verdict_limits_next_to_the_onset_figure():
+    text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    section = text[text.index("## Measured, not guessed"):]
+    section = section[:section.index("\n## ", 3)]
+    assert "real clips" in section and "measures as a yield" in section  # the figure: test_pause_rule.py
+    assert "15 dB signal-to-noise and below" in section
+
+
+def test_readme_workflow_labels_the_stand_in_agent():
+    text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    line = next(x for x in text.splitlines() if "replay-agent: demo" in x)
+    assert "NOT your agent" in line
+    assert "**Your agent goes here:**" in text

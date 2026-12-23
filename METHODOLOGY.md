@@ -112,9 +112,10 @@ these rules (every onset, every gap, every tail).
 | `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
 | `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
-| `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
+| `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this, counted from any word of the cut-in, is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
 | `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
+| `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
@@ -142,8 +143,10 @@ halves were read. Both sets are reported side by side in the changelog and in
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
-What `scan` does not list on purpose: a brief caller burst the agent talks
-through. It is acoustically the same as a backchannel, and also as a quiet
+What `scan` does not count on purpose: a brief caller burst the agent talks
+through. It is shown ("1 short overlap (0.71 s) not counted: could be an
+"mm-hm" or a "stop"; listen at 1.50 s", `short_overlaps` in the JSON), never
+counted, and no report says that the caller did not interrupt. It is acoustically the same as a backchannel, and also as a quiet
 interruption (`corpus/vapi-defaults` script 10, "half-volume interrupt", is
 one). Two cues were measured and neither was adopted: a re-attempt (the caller
 starts again within a few seconds with no agent pause between) recovers that
@@ -152,6 +155,58 @@ in runs; and the optional transcript layer (`--transcribe`) is documented never
 to change a timing result and needs `faster-whisper`, so it is not used. Where
 a missed quiet interruption matters, score the moment with `hotato check`
 or `--expect yield`, which does not use the scan listing.
+
+### When a recording is not judged
+
+`src/hotato/signal_check.py` asks, for every two-channel recording, whether each
+voice is clear enough on its own channel for the answer to be trusted. The result
+is the `signal_check` block (`judged`, `message`, `faults`) of `hotato check`,
+`hotato scan` and the folder report. A clean call has no faults and prints
+nothing.
+
+| Fault | Measured | Not judged when |
+|---|---|---|
+| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded. A party who talks nearly all the time fills that part too: when it repeats at a voice's pitch (80 to 400 Hz) it is speech, and the 2nd to 8th percentile is read instead. Also when the background itself, though not a voice, was counted as talking |
+| a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+
+The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
+synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
+and every answer was right from 10 dB. The clean labelled calls measure about
+42 dB or more.
+
+The 18 dB for crosstalk is a choice: a sentence 12 dB quieter than that party's
+usual speech is then still 6 dB above the copy. With two equally loud voices a
+copy 20 dB down or more passes that test. A call in which nothing was found after
+a copy was taken out is "not judged" at any level, because the copy may be what
+hid it. The same goes for one in which only silences were found.
+
+What this does not catch: noise that comes and goes, such as loud typing (peaks
+15 dB under the voice) or passing traffic. It can hide a talk-over or make one up
+with no warning, because its level moves the way speech does. Typing right before
+the caller cuts in can put the start of the talk-over up to 2.7 s too early: a key
+press and a short word ("no, no") last about as long, and dropping both would lose
+real interruptions. A caller who starts in a breath of the agent's of about 0.2 s,
+and is then talked over, can also be missed.
+
+The level of a recording does not matter by itself: the same call from -6 to
+-48 dBFS gives the same incidents at the same times.
+
+What "not judged" does:
+
+- `hotato check FILE` with nothing found exits 2 and still writes the report;
+  with something found it reports it, says "not fully judged" and keeps exit 0.
+  With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
+- `hotato check FILE --onset SEC --expect yield|hold` still prints the timing it
+  measured. A pass becomes "not scorable" with the reason and exits 2; a fail
+  stays a fail, exits 1 and carries the warning.
+- A folder check lists the call as `[not judged]`, apart from `[clean]` and from
+  `[silence only]` (one mixed channel, where only silences can be measured). The
+  call leaves the Voice Stability Score unless it holds a critical incident.
+  `--fail-on` exits 2 for it.
+- The page, the folder report and the `--handoff` file say "not judged" too.
+- A call with crosstalk cannot be pinned, because the contract scorer measures
+  the raw channels and would count the copy as speech.
 
 ### Step 1, per-frame RMS
 
@@ -232,6 +287,7 @@ Computed in `score_channels` (`score.py`):
  `caller_proximity_sec` (±50 frames) of that quiet point. The proximity
  condition is what stops an agent that merely finishes its own sentence seconds
  after an isolated backchannel from being scored as a barge-in response.
+ A pause the agent talks on after is then taken out (Step 5b).
 - **`time_to_yield_sec`**, `(yield_frame - onset_frame) * hop_sec`, floored at
  0; `None` if the agent never yielded within the search window.
 - **`talk_over_sec`**, count of frames from onset to the yield point (or to the
@@ -243,6 +299,52 @@ Computed in `score_channels` (`score.py`):
  therefore sits late by at most one hop and the measured start early by at most
  one frame; the bias is deterministic and one sided
  (see docs/BENCHMARK.md, Quantization).
+
+### Step 5b, paused and went on
+
+People and voice agents pause for half a second in the middle of a turn. Step 5
+reads such a silence as a yield whenever the caller is nearby. `pause.py`, in
+hotato's own layer, refuses it when all three hold:
+
+- the agent was talking before it and talks again after it, in a run of at least
+ `onset_min_run_sec`;
+- it is shorter than `PAUSE_MAX_SEC`, 0.70 s;
+- when the agent comes back the caller's turn is over: the caller is silent, in
+ a silence long enough to end a turn by `turn_end_silence_sec`.
+
+The search then goes on from where the agent came back, so a yield later in the
+window is still found, and `time_to_yield_sec` and `talk_over_sec` are measured
+to that later point. An agent that comes back while the caller is still talking
+did stop for the caller: still a yield. A silence that runs to the end of the
+recording is still a yield.
+
+0.70 s is the silence that ends a turn in the scan layer
+(`ScanConfig.turn_end_silence_sec`). It was not fitted to the clips below.
+
+`signals.pause` is present only when a pause was refused. It lists each one and
+keeps the reading it replaced (`counted_as_yield`).
+`run_single(short_pauses_yield=True)` turns the step off. The step covers a
+two-channel recording or a caller/agent pair; a diarized mono recording and a
+transcript are scored without it.
+
+Measured on moments of the AMI Meeting Corpus: people talking to people. The
+labels were mined from the word timings and not reviewed by a person, and one
+speaker is in both halves. The script that mined them is not in this repository.
+Each cell is how many read as a yield:
+
+| Moments | Step off | Step on |
+|---|---|---|
+| Holds, 6 meetings used to settle the rule | 102 of 146 | 55 of 146 |
+| Real yields, same meetings | 45 of 48 | 45 of 48 |
+| Holds, 6 other meetings, scored once afterwards | 82 of 113 | 48 of 113 |
+| Real yields, same other meetings | 40 of 43 | 40 of 43 |
+
+**What it does not fix.** 48 of those 113 holds, and 4 of the 7 in
+`corpus/real`, still read as a yield. Their silences last 0.70 s or longer, or
+end while the caller is still making a sound, and timing alone does not separate
+them from a real stop. The other side of the rule: an agent that is cut off for
+under 0.70 s by a caller who has already finished now passes a hold.
+`signals.pause` still shows it.
 
 ### Step 6, the two latency (endpointing) signals
 

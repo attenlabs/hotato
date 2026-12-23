@@ -27,7 +27,8 @@ hotato check --demo --all
 This runs the battery packaged with hotato. Its `fd-01` is the same file as
 `audio/fd-01-missed-interruption.example.wav`; its `fd-02` is a role-played
 call recorded on Vapi's defaults, in place of the synthetic one here. It prints
-both failures, writes `hotato-demo-report.html`, and exits 0:
+both failures, writes `hotato-output/local/hotato-demo-report.html` (it contains
+the call audio), and exits 0:
 
 ```
 hotato demo: bundled calls an agent fails
@@ -39,11 +40,11 @@ hotato [suite] stack=generic offline=True
             move: lower the minimum silence and minimum duration thresholds so a real interruption registers sooner
   [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.19s talk_over=0.17s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
-            -> a learned engagement-control / addressee-detection layer
-  note: no single sensitivity threshold satisfies this battery; see funnel pointer in --format json.
+            -> one setting cannot fix both calls; where your platform has it, require a minimum number of words before an interruption counts, then re-run both calls
+  note: one sensitivity setting cannot fix both failing calls; docs/FIX.md lists what to try per platform.
   exit_code=1
 these are two bundled calls -- a synthesized talk-over and a recorded provider-default call -- both failing; run it to see what Hotato catches.
-report: hotato-demo-report.html
+report: hotato-output/local/hotato-demo-report.html  (contains the audio of the bundled demo calls)
 ```
 
 The files in this folder, one call at a time, with the labels from

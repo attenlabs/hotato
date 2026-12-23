@@ -541,8 +541,9 @@ def _battery_block(events: list, diagnoses: list, coverage: dict, funnel: bool) 
             "This battery fails on both axes at once: it missed a genuine "
             "interruption AND it false-stopped on a backchannel. No single "
             "sensitivity threshold can fix both; turning it up for one makes "
-            "the other worse. The fix class is discrimination (engagement "
-            "control), not a threshold."
+            "the other worse. Where the platform has it, require a minimum "
+            "number of words before an interruption counts, then re-run both "
+            "calls."
         )
     elif not failing:
         finding, decision = None, "no_failures"

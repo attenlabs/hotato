@@ -80,6 +80,8 @@ from . import autopsy as _autopsy
 from . import channels as _channels
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
+from .signal_check import is_judged as _is_judged
+from .signal_check import voices_leak as _voices_leak
 
 __all__ = [
     "AUDIO_EXTS",
@@ -354,6 +356,16 @@ def run_scan_folder(
             "critical": n_crit,
             "warning": n_warn,
             "incidents": call_result["total_incidents"],
+            # False: a voice was too unclear, so "no incidents" is not clean.
+            "judged": _is_judged(call_result),
+            "not_judged_reason": (call_result.get("signal_check") or {}).get("message"),
+            # Every fault in one sentence, those of a call that was judged all
+            # the same included; "crosstalk" is one voice on both channels.
+            "signal_faults": [f["message"] for f in
+                              (call_result.get("signal_check") or {}).get("faults") or []],
+            "crosstalk": _voices_leak(call_result),
+            "short_overlaps": len(call_result.get("short_overlaps") or []),
+            "input_warnings": list(call_result.get("input_warnings") or []),
             # The distinct incident kinds THIS call carries (sorted for
             # determinism): what the recurrence-state check counts
             # ("<kind> in N of M calls this run").
@@ -381,7 +393,12 @@ def run_scan_folder(
     # The Voice Stability denominator is dual-channel deterministic-timing
     # calls ONLY: a mono call never enters the rate. Mono calls report into
     # their own best-effort observations block below.
-    dual_calls = [c for c in calls if c["mode"] != "mono"]
+    # A dual-channel call that could not be judged and holds no critical is
+    # neither clean nor bad: it leaves the rate and is listed with its reason.
+    dual_calls = [c for c in calls if c["mode"] != "mono"
+                  and (c["judged"] or c["critical"])]
+    not_judged = [{"file": c["source"], "reason": c["not_judged_reason"]}
+                  for c in calls if not c["judged"] and not c["critical"]]
     mono_calls = [c for c in calls if c["mode"] == "mono"]
     n_dual = len(dual_calls)
     n_dual_clean = sum(1 for c in dual_calls if c["critical"] == 0)
@@ -395,6 +412,13 @@ def run_scan_folder(
         # arithmetic; the share line renders directly beneath it as the
         # formula. The machine field is critical_free_call_rate.
         critical_free_call_rate = int(round(100.0 * n_dual_clean / n_dual))
+    elif not_judged:
+        headline = (
+            f"no score: {len(not_judged)} dual-channel call"
+            f"{'s' if len(not_judged) != 1 else ''} could not be judged (the "
+            "reasons are listed)")
+        share = None
+        critical_free_call_rate = None
     elif mono_calls:
         # No 0/0 theater, and no score over a denominator the run did not
         # have: with zero dual-channel calls the report states why instead.
@@ -439,6 +463,12 @@ def run_scan_folder(
             "lane": "mono best-effort", "calls": len(mono_calls),
             "detail": ("measured-confidence silence timing from one mixed "
                        "channel"),
+        })
+    if not_judged:
+        coverage.append({
+            "lane": "not judged", "calls": len(not_judged),
+            "detail": ("a voice was too unclear on its channel; every call "
+                       "listed with its reason, never scored"),
         })
     if refused:
         coverage.append({
@@ -486,6 +516,7 @@ def run_scan_folder(
             "scanned": len(files),
             "analyzed": n_analyzed,
             "refused": len(refused),
+            **({"not_judged": len(not_judged)} if not_judged else {}),
         },
         "policy_sha": policy_sha(min_gap_sec, caller_channel, require_verdict),
         "channel_mapping": channel_mapping,
@@ -503,6 +534,7 @@ def run_scan_folder(
         "incidents": {"critical": total_crit, "warning": total_warn},
         "categories": categories,
         "calls": calls,
+        "not_judged": not_judged,
         "refused": refused,
         "cost": cost_summary,
         "report_path": os.path.join(_autopsy.OUT_DIR, f"scan-{scan_id}.html"),
@@ -638,16 +670,26 @@ def load_prior_runs(out_dir: str, dir_key: str, current_id: str) -> List[dict]:
     return rows
 
 
+def _listed_faults(result: dict) -> List[dict]:
+    """Calls that count in the score but have a fault of their own to show:
+    those left out of it are listed under "not judged" already."""
+    out = {r["file"] for r in result.get("not_judged") or []}
+    return [c for c in result["calls"]
+            if c.get("signal_faults") and c["source"] not in out]
+
+
 def shared_summary(result: dict) -> dict:
     """Identify refused files by basename without publishing full paths or errors."""
     from .scangate import match_key
     calls = [dict(c, source=c["autopsy_id"], match_key=match_key(c["source"]),
                   report_path=os.path.basename(c["report_path"]))
              for c in result["calls"]]
+    ids = {c["source"]: c["autopsy_id"] for c in result["calls"]}
     mapping = dict(result["channel_mapping"], swap_suspected_files=[
         c["source"] for c in calls if c["channel_swap_suspected"]])
     cost = dict(result["cost"], source="cost config") if result.get("cost") else None
     return dict(result, directory=result["id"], calls=calls, channel_mapping=mapping, cost=cost,
+                not_judged=[dict(r, file=ids[r["file"]]) for r in result["not_judged"]],
                 refused=[dict(file=os.path.basename(r["file"]), reason="see local diagnostics")
                          for r in result["refused"]])
 
@@ -867,8 +909,8 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
                 f"  ({cat['critical']} critical)"
                 + (f"  worst {worst}" if worst else "")
             )
-    elif counts["analyzed"]:
-        lines.append("  0 incidents across the analyzed calls: no overlap "
+    elif counts["analyzed"] > counts.get("not_judged", 0):
+        lines.append("  0 incidents across the judged calls: no overlap "
                      "onsets and no silence gaps crossed the bar")
     if result["calls"]:
         lines.append("  worst calls (critical count, then worst measured "
@@ -878,11 +920,22 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
             lines.append(
                 f"    {i:>2}. {c['source']}  {c['autopsy_id']}  "
                 f"{c['critical']} critical, {c['warning']} warning"
+                + ("" if c.get("judged", True) else ", not judged")
+                + (", crosstalk" if c.get("crosstalk") else "")
                 + (f"  worst {worst}" if worst else "")
             )
         if len(result["calls"]) > 10:
             lines.append(f"    ... and {len(result['calls']) - 10} more in "
                          "the report")
+    if result.get("not_judged"):
+        lines.append("  not judged (with the reason; never scored):")
+        for r in result["not_judged"]:
+            lines.append(f"    {r['file']}: {r['reason']}")
+    unclear = _listed_faults(result)
+    if unclear:
+        lines.append("  counted, but the recording has a fault:")
+        for c in unclear:
+            lines += [f"    {c['source']}: {m}" for m in c["signal_faults"]]
     if result["refused"]:
         lines.append("  refused (with the reason; never scored):")
         for r in result["refused"]:
@@ -1099,10 +1152,10 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
             '<section class="card"><div class="ctitle">Incidents by category'
             '</div>' + rows + '</section>'
         )
-    elif counts["analyzed"]:
+    elif counts["analyzed"] > counts.get("not_judged", 0):
         body.append(
             '<section class="card"><div class="subtle">0 incidents across '
-            'the analyzed calls: no overlap onsets and no silence gaps '
+            'the judged calls: no overlap onsets and no silence gaps '
             'crossed the bar.</div></section>'
         )
 
@@ -1113,7 +1166,10 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
             worst = _magnitude_text(c["worst"])
             crit_html = (
                 f'<span class="ccrit">{c["critical"]} critical</span>'
-                if c["critical"] else '<span class="cnum">0 critical</span>'
+                if c["critical"] else
+                '<span class="cnum">0 critical</span>'
+                if c.get("judged", True) else
+                '<span class="cnum">not judged</span>'
             )
             rows.append(
                 '<div class="crow">'
@@ -1126,6 +1182,10 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
                 f'{c["duration_sec"]:.1f}s &middot; {esc(c["mode"])}</span>'
                 + (f'<span class="cnum">worst {esc(worst)}</span>'
                    if worst else '')
+                + ('' if c.get("judged", True) or not c["critical"] else
+                   '<span class="cnum">not fully judged</span>')
+                + ('<span class="cnum">crosstalk</span>'
+                   if c.get("crosstalk") else '')
                 + '</div>'
             )
         body.append(
@@ -1133,6 +1193,31 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
             '<div class="scopenote">Ranked by critical count, then worst '
             'measured magnitude; each call links to its own autopsy report '
             'next to this file.</div>' + "".join(rows) + '</section>'
+        )
+
+    if result.get("not_judged"):
+        rows = "".join(
+            f'<div class="skiprow"><span class="skipf">{esc(r["file"])}</span>'
+            f'<span class="skipr">{esc(r["reason"])}</span></div>'
+            for r in result["not_judged"]
+        )
+        body.append(
+            '<section class="card"><div class="ctitle">Not judged</div>'
+            '<div class="scopenote">A voice was too unclear on its channel to '
+            'say whether these calls are clean; never counted in the health '
+            'share.</div>' + rows + '</section>'
+        )
+
+    unclear = _listed_faults(result)
+    if unclear:
+        rows = "".join(
+            f'<div class="skiprow"><span class="skipf">{esc(c["source"])}</span>'
+            f'<span class="skipr">{esc(m)}</span></div>'
+            for c in unclear for m in c["signal_faults"]
+        )
+        body.append(
+            '<section class="card"><div class="ctitle">Counted, but the '
+            'recording has a fault</div>' + rows + '</section>'
         )
 
     if result["refused"]:

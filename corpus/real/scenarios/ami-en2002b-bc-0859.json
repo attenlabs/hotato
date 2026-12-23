@@ -78,7 +78,7 @@
     ],
     "label_provenance": "caller_onset_sec, segments, and the category come from the AMI manual word alignments; the category states what the human floor holder actually did in the recording.",
     "description": "C acknowledges while D explains; D talks through it per the transcript.",
-    "notes": "The human floor holder pauses briefly right around the backchannel; the energy VAD counts a pause of 0.25 s or more with the caller nearby as a yield, so this clip measures did_yield=true even though the transcript shows the floor holder kept the turn. Real behavior, honestly labeled."
+    "notes": "The human floor holder pauses around the acknowledgement for less than 0.70 s and goes on once the caller is done. The scorer reports that as paused and went on (signals.pause), not as a yield. Up to release 2.10 this clip measured did_yield=true."
   },
   "attestation": {
     "contributor": "build_real.py (AMI Meeting Corpus extraction)",

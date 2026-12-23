@@ -103,10 +103,11 @@ def _load_envelope(apx: str, from_dir: str) -> dict:
     env_path = os.path.join(from_dir, f"autopsy-{apx}.json")
     if not os.path.isfile(env_path):
         raise ValueError(
-            f"unknown autopsy id {apx}: no stored envelope at {env_path!r}. "
-            "Run hotato check RECORDING (or hotato scan DIR) first, or "
-            "pass --from DIR pointing at the output directory that holds "
-            "its autopsy-<id>.json"
+            f"unknown autopsy id {apx}: it is not in {from_dir!r}. hotato check "
+            "saves each finding in hotato-output/ inside the folder where you "
+            "ran it. Run pin from that folder, or type: "
+            f"hotato pin {apx} --from PATH-TO-THAT-FOLDER/hotato-output\n"
+            "No finding yet? Run: hotato check RECORDING"
         )
     try:
         with _open_regular(env_path, "r", encoding="utf-8") as fh:
@@ -311,12 +312,15 @@ def _measure_note(result: dict) -> list:
     talk = meas.get("talk_over_sec")
     if check is None or talk is None or not meas.get("scorable", True):
         return []
-    # One number per moment: within 0.1 s the two measures are the same
-    # moment read to a different window edge, and only the contract's
-    # talk_over (the number prove re-checks) is shown. A larger gap is
-    # explained once.
-    if abs(float(check) - float(talk)) < 0.1:
+    # Whenever the two printed numbers differ, the reason stands beside them:
+    # in a few words when they are the same moment read to a different window
+    # edge (within 0.1 s), as a note when they are further apart.
+    if f"{float(check):.2f}" == f"{float(talk):.2f}":
         return []
+    if abs(float(check) - float(talk)) < 0.1:
+        return [f"            (check's {float(check):.2f}s is the overlap inside "
+                f"the caller's speech; this {float(talk):.2f}s runs to the "
+                "agent's yield or the window end)"]
     return [f"  note:     check's overlap={float(check):.2f}s counts only the "
             "overlap inside the caller's burst; talk_over (above) runs from "
             "the caller's onset to the agent's yield or the window end, and "

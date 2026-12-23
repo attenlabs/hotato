@@ -142,9 +142,12 @@ def test_funnel_refusal_on_packaged_demo_battery():
     assert plan["changes"] == []
     assert plan["recommended_fix"]["class"] == "engagement-control"
     assert plan["recommended_fix"]["examples"] == [
-        "enable adaptive interruption handling where available",
-        "use a backchannel-aware interruption classifier",
-        "add addressee/turn-intent discrimination before stopping TTS",
+        "where the platform has it, require a minimum number of words before "
+        "an interruption counts",
+        "where the platform has it, turn on backchannel-aware interruption "
+        "handling or list backchannel words that do not interrupt",
+        "re-run a real-interruption call and a backchannel call after each "
+        "change",
     ]
 
 

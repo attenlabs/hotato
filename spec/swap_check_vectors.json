@@ -1,6 +1,6 @@
 {
  "description": "Golden cases for the channel-swap check. Each case gives the measured inputs (first speech second of each channel, active speech seconds, turn count and longest turn) and the exact swap_check block expected. Python (hotato.channels.swap_check, tests/test_swap_check_vectors.py) and the browser port (try/engine.js swapCheck, tools/check_try_parity.mjs) must both reproduce every case.",
- "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+ "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
  "cases": [
   {
    "name": "normal call, caller opens, agent talks more",
@@ -22,7 +22,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.3,
@@ -63,7 +63,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "first-speaker",
     "first_speech_sec": {
      "caller": 0.3,
@@ -105,7 +105,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "first-speaker",
     "first_speech_sec": {
      "caller": 2.0,
@@ -147,7 +147,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 2.01,
@@ -188,7 +188,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.3,
@@ -229,7 +229,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "first-speaker",
     "first_speech_sec": {
      "caller": 0.5,
@@ -271,7 +271,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": null,
@@ -312,7 +312,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": null,
@@ -353,7 +353,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "talk-time-shape",
     "first_speech_sec": {
      "caller": 0.5,
@@ -395,7 +395,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.5,
@@ -436,7 +436,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.5,
@@ -477,7 +477,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.5,
@@ -518,7 +518,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.5,
@@ -553,7 +553,7 @@
    },
    "expected": {
     "suspected": false,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": null,
     "first_speech_sec": {
      "caller": 0.5,
@@ -586,7 +586,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "first-speaker",
     "first_speech_sec": {
      "caller": 0.3,
@@ -628,7 +628,7 @@
    },
    "expected": {
     "suspected": true,
-    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall; or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
     "fired": "first-speaker",
     "first_speech_sec": {
      "caller": 0.3,
@@ -648,6 +648,172 @@
      "agent": 4.0
     },
     "fix_flag": "--caller-channel (the other side)"
+   }
+  },
+  {
+   "name": "caller opens and both talk about equal time: not suspected",
+   "input": {
+    "first_caller_sec": 0.4,
+    "first_agent_sec": 3.0,
+    "active_caller_sec": 5.5,
+    "active_agent_sec": 5.4,
+    "caller_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "agent_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "caller_channel": 0,
+    "agent_channel": 1
+   },
+   "expected": {
+    "suspected": false,
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "fired": null,
+    "first_speech_sec": {
+     "caller": 0.4,
+     "agent": 3.0
+    },
+    "active_sec": {
+     "caller": 5.5,
+     "agent": 5.4
+    },
+    "reason": null,
+    "turns": {
+     "caller": 3,
+     "agent": 3
+    },
+    "longest_turn_sec": {
+     "caller": 2.2,
+     "agent": 2.2
+    }
+   }
+  },
+  {
+   "name": "edge: caller opens and talks exactly 1.5x as long: first-speaker",
+   "input": {
+    "first_caller_sec": 0.4,
+    "first_agent_sec": 3.0,
+    "active_caller_sec": 9.0,
+    "active_agent_sec": 6.0,
+    "caller_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "agent_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "caller_channel": 0,
+    "agent_channel": 1
+   },
+   "expected": {
+    "suspected": true,
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "fired": "first-speaker",
+    "first_speech_sec": {
+     "caller": 0.4,
+     "agent": 3.0
+    },
+    "active_sec": {
+     "caller": 9.0,
+     "agent": 6.0
+    },
+    "reason": "the channel mapped as the caller speaks first (0.4 s, before the agent channel at 3.0 s) and holds the floor 9.0 s against 6.0 s, the reverse of the usual call; the channels may be swapped. If they are, re-run with --caller-channel right, because a swap turns missed interruptions into talk-over and warnings into criticals",
+    "turns": {
+     "caller": 3,
+     "agent": 3
+    },
+    "longest_turn_sec": {
+     "caller": 2.2,
+     "agent": 2.2
+    },
+    "fix_flag": "--caller-channel right"
+   }
+  },
+  {
+   "name": "edge: one turn each, caller opens and talks a little longer: first-speaker",
+   "input": {
+    "first_caller_sec": 0.4,
+    "first_agent_sec": 3.0,
+    "active_caller_sec": 5.5,
+    "active_agent_sec": 5.4,
+    "caller_turns": {
+     "turns": 1,
+     "longest_sec": 5.5
+    },
+    "agent_turns": {
+     "turns": 1,
+     "longest_sec": 5.4
+    },
+    "caller_channel": 0,
+    "agent_channel": 1
+   },
+   "expected": {
+    "suspected": true,
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "fired": "first-speaker",
+    "first_speech_sec": {
+     "caller": 0.4,
+     "agent": 3.0
+    },
+    "active_sec": {
+     "caller": 5.5,
+     "agent": 5.4
+    },
+    "reason": "the channel mapped as the caller speaks first (0.4 s, before the agent channel at 3.0 s) and holds the floor 5.5 s against 5.4 s, the reverse of the usual call; the channels may be swapped. If they are, re-run with --caller-channel right, because a swap turns missed interruptions into talk-over and warnings into criticals",
+    "turns": {
+     "caller": 1,
+     "agent": 1
+    },
+    "longest_turn_sec": {
+     "caller": 5.5,
+     "agent": 5.4
+    },
+    "fix_flag": "--caller-channel right"
+   }
+  },
+  {
+   "name": "edge: caller opens and talks just under 1.5x as long: not suspected",
+   "input": {
+    "first_caller_sec": 0.4,
+    "first_agent_sec": 3.0,
+    "active_caller_sec": 8.99,
+    "active_agent_sec": 6.0,
+    "caller_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "agent_turns": {
+     "turns": 3,
+     "longest_sec": 2.2
+    },
+    "caller_channel": 0,
+    "agent_channel": 1
+   },
+   "expected": {
+    "suspected": false,
+    "rule": "the channel mapped as the caller speaks first, at least 1.0 s before the channel mapped as the agent, and also speaks for longer overall (at least 1.5 times as long when each side has 2 or more turns); or it talks at least 1.5 times as long overall and its longest turn is at least 1.5 times the agent's longest turn, with 2 or more turns each",
+    "fired": null,
+    "first_speech_sec": {
+     "caller": 0.4,
+     "agent": 3.0
+    },
+    "active_sec": {
+     "caller": 8.99,
+     "agent": 6.0
+    },
+    "reason": null,
+    "turns": {
+     "caller": 3,
+     "agent": 3
+    },
+    "longest_turn_sec": {
+     "caller": 2.2,
+     "agent": 2.2
+    }
    }
   }
  ]

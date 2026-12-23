@@ -99,6 +99,11 @@ def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
             if c.get("match_key") or c.get("source")}, meta
 
 
+def _scored(call: dict) -> bool:
+    """A call too unclear to judge says nothing unless it holds a critical."""
+    return bool(call.get("judged", True) or call.get("critical"))
+
+
 def _side(stats: Optional[dict], sev: str) -> dict:
     stats = stats or {}
     return {"count": int(stats.get(sev) or 0),
@@ -141,8 +146,14 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
             "names (paths inside the folder).")
     rows = []
     tally = {"worse": 0, "better": 0, "same": 0}
+    not_judged = []
     warning_changed = 0
     for name in matched:
+        if not all(_scored(side[name]) for side in (previous, cur)):
+            # Nothing was found because nothing could be heard: neither
+            # better, worse nor the same.
+            not_judged.append(name)
+            continue
         pks = previous[name].get("kind_stats") or {}
         cks = cur[name].get("kind_stats") or {}
         kinds = []
@@ -182,9 +193,11 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
         "result": overall,
         "tally": {**tally, "matched": len(matched),
                   "warning_changed": warning_changed,
+                  "not_judged": len(not_judged),
                   "only_in_current": len(only_cur),
                   "only_in_previous": len(only_prev)},
         "calls": rows,
+        "not_judged": not_judged,
         "unmatched": {"only_in_current": only_cur,
                       "only_in_previous": only_prev},
     }
@@ -233,6 +246,9 @@ def render_text(gate: dict) -> str:
                     f"{'warning':<7}  {k['kind_key']:<13} "
                     f"{_num(k['previous'])} -> {_num(k['current'])}")
                 first = False
+    if gate.get("not_judged"):
+        lines.append("  not judged in one of the runs, so not compared: "
+                     + ", ".join(gate["not_judged"]))
     for label, names in (("only in this run", gate["unmatched"]["only_in_current"]),
                          ("only in the earlier run",
                           gate["unmatched"]["only_in_previous"])):
