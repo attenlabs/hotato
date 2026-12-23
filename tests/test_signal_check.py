@@ -206,7 +206,7 @@ def test_a_click_before_the_cut_in_is_not_its_start(tmp_path):
 @pytest.mark.parametrize("keys", [
     [4.35, 4.8, 5.22, 5.6, 6.05, 6.5],      # some under 0.25 s apart, some not
     [5.02, 5.39, 5.76, 6.13, 6.5],
-    [6.1, 6.5]])
+    [5.3, 5.7, 6.1, 6.5]])
 def test_typing_before_the_cut_in_does_not_move_it_earlier(tmp_path, keys):
     typed = _tones(tmp_path / "keys.wav",
                    [(k, k + 0.17) for k in keys] + [(6.9, 9.5)], [(0.5, 11.0)])
@@ -214,8 +214,12 @@ def test_typing_before_the_cut_in_does_not_move_it_earlier(tmp_path, keys):
     assert at == 6.9 and overlap == pytest.approx(2.6, abs=0.05)
 
 
-def test_a_short_first_word_is_still_the_start(tmp_path):
-    word = _tones(tmp_path / "word.wav", [(3.0, 3.16), (3.23, 5.2)], [(0.5, 11.0)])
+@pytest.mark.parametrize("words", [
+    [(3.0, 3.16), (3.23, 5.2)],
+    [(3.0, 3.16), (3.5, 5.6)],                    # "Stop, wait", clipped by noise
+    [(3.0, 3.14), (3.4, 3.54), (3.8, 5.6)]])      # "no, no, listen"
+def test_a_short_first_word_is_still_the_start(tmp_path, words):
+    word = _tones(tmp_path / "word.wav", words, [(0.5, 11.0)])
     assert [f[1] for f in _found(word)] == [3.0]
 
 

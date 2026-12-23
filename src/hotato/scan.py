@@ -195,11 +195,13 @@ class ScanConfig:
     # 0.25 s (the shortest pause a listener hears as a hesitation,
     # Goldman-Eisler 1968) plus the 0.05 s a noisy channel hides at each side.
     comma_pause_sec: float = 0.35
-    # A caller sound shorter than this, with mostly silence between it and the
-    # next one, is a click (a key, a tap), not the first word of a cut-in: the
-    # cut-in is timed from the sound after it.
+    # At least this many caller sounds shorter than word_min_sec in a row, from
+    # typing_back_sec before, with more silence than word_min_share allows, are
+    # typing, not the first word of a cut-in: it is timed from the sound after.
     word_min_sec: float = 0.20
     word_min_share: float = 0.6
+    typing_min_clicks: int = 4
+    typing_back_sec: float = 1.5
     # ... but an agent that goes quiet later than this after a short burst is
     # finishing its own sentence, not yielding. Tuned on the dev set
     # (bench/precision).
@@ -971,15 +973,28 @@ def scan_tracks(
     agent_br = _bridged(agent_ov, bridge_frames)
     pending = []
 
-    def click(start, nxt):
-        """Nothing word-like in the caller's sound from ``start`` to ``nxt``?"""
-        run = longest = total = 0
-        for k in range(start, nxt):
-            run = run + 1 if caller_ov[k] else 0
-            total += bool(caller_ov[k])
-            longest = max(longest, run)
-        return (longest * hop < scan_cfg.word_min_sec - 1e-9
-                and total < scan_cfg.word_min_share * (nxt - start))
+    sounds = _runs(caller_ov, 1)
+    word_frames = max(1, int(round(scan_cfg.word_min_sec / hop)))
+    typing_back = int(round(scan_cfg.typing_back_sec / hop))
+
+    def typing(start):
+        """Is the caller's sound at ``start`` one of a string of clicks that
+        runs up to the first sound as long as a word? One short sound alone can
+        be a word ("Stop, wait"), so it never is."""
+        word = next((s for s, e in sounds
+                     if e > start and e - s >= word_frames), None)
+        if word is None or word <= start:
+            return False
+        clicks = 0
+        for s, e in sounds:
+            if s >= word:
+                break
+            if e - s >= word_frames:
+                clicks = 0
+            elif s >= start - typing_back:
+                clicks += 1
+        return (clicks >= scan_cfg.typing_min_clicks
+                and sum(caller_ov[start:word]) < scan_cfg.word_min_share * (word - start))
 
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
@@ -1056,7 +1071,7 @@ def scan_tracks(
         prev = pending[-1] if pending else None
         if (prev is not None and prev["first"] == first
                 and all(agent_br[prev["cs"]:cs])):
-            if not click(prev["cs"], cs):
+            if not typing(prev["cs"]):
                 prev["overlap"] = max(prev["overlap"], overlap)
                 continue
             overlap = max(prev["overlap"], overlap)
@@ -1130,7 +1145,7 @@ def scan_tracks(
             turns.append([p])
     for turn in turns:
         while (len(turn) > 1 and any(p["keep"] for p in turn[1:])
-               and (click(turn[0]["cs"], turn[1]["cs"])
+               and (typing(turn[0]["cs"])
                     or (not turn[0]["keep"]
                         and (turn[1]["cs"] - 1 - turn[0]["last"]) * hop
                         > scan_cfg.comma_pause_sec + 1e-9))):
