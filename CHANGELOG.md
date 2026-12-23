@@ -15,6 +15,12 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 - The JSON `exit_code` keeps its 2.7 meaning, so it does not follow this change: it stays 1 on a hold that now passes, and 0 on a yield test that now fails. The process status is right in both cases. In a script, read `summary.failed` or call `hotato.core.process_exit_code(env)`.
 - In `corpus/real`, 2 of the 6 falsely failed holds now pass and all 6 real yields are still found. 4 of the 7 holds still fail. `METHODOLOGY.md` (Step 5b) has the larger measurement and what the rule does not fix.
 
+- A battery that one setting cannot fix now says so and names what to try. JSON keys are unchanged.
+- The README states where the yield verdict fails, and its quickstart replays against the bundled stand-in first.
+- `init starter` and `init ci` now gate with `hotato prove --contracts`, with the same JUnit, JSON result and job summary.
+- `check --demo --all` writes its report under `hotato-output/`.
+- An unknown command shows the closest command and the `--help` list.
+- `pin` run from another folder says where the finding is and what to type.
 - `hotato ab --handoff FILE.html` writes a before/after page you can send: pass or fail, how long the agent took to first stop, and how long both talked up to that stop (or during the first 3 seconds, if it does not stop). It holds no audio, transcript, agent command, call id or path.
 - `hotato ab` shows what each agent did when there is one pinned call, and `ab.json` has the timings of every pinned call.
 - In the terminal, `hotato ab` says that one call is too few to compare pass rates, instead of "no difference detected".

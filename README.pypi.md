@@ -170,7 +170,7 @@ median error between measured caller-onset and the human word-alignment label is
 
 That figure is about onset time, not about the verdict. Two limits on the yield verdict:
 
-- On 6 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md).
+- On 4 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md).
 - In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](https://github.com/attenlabs/hotato/blob/main/docs/BENCHMARK.md).
 
 <img src="https://raw.githubusercontent.com/attenlabs/hotato/main/docs/media/onset-error.svg" alt="Absolute caller-onset error on 13 AMI clips: median 20 ms. One clip had 1,430 ms error at the default settings." width="820">
