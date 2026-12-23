@@ -1,5 +1,6 @@
 """Printed commands should work on the recording just checked."""
 import json
+import os
 import re
 import shlex
 
@@ -95,7 +96,7 @@ def test_rank_see_all_repeats_the_same_check(tmp_path, monkeypatch, capsys, flag
     assert cli.main(cmd[1:]) == 0
     assert channels() == (1, 0)
     assert "overlap_while_agent_talking" in capsys.readouterr().out
-    shown = "./-two.wav" if path.startswith("-") else path
+    shown = os.path.join(".", path) if path.startswith("-") else path
     assert cmd == ["hotato", "check", shown, "--rank", "--all", *_full(flags),
                    "--min-gap", "1.5", "--state", "my state.json"]
 
