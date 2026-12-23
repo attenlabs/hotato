@@ -248,6 +248,9 @@ def scan_turn_data(rms_c: List[float], rms_a: List[float], hop: float,
     scan_cfg = _scan.ScanConfig()
     tracks = _scan.voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg)
     sv_c, sv_a = tracks.caller, tracks.agent
+    if tracks.buried:
+        # One channel holds next to nothing but the other voice: nobody replied.
+        return {"caller_turns": [], "reply_times_sec": [], "reply_spans_sec": []}
     return turn_data(sv_c.active, sv_a.active, hop, cfg.onset_min_run_sec,
                      caller_trimmed=sv_c.active_trimmed,
                      agent_trimmed=sv_a.active_trimmed, cfg=cfg, scan_cfg=scan_cfg)
@@ -953,6 +956,8 @@ def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None
     rt = card.get("reply_time")
     if rt:
         out.append(_tile("reply_time", rt["severity"], "Reply time",
+                         "not judged", unclear) if rt["severity"] == "unjudged" else
+                   _tile("reply_time", rt["severity"], "Reply time",
                          f'typical {_sec(rt["typical_sec"])}',
                          f'slowest {_sec(rt["slowest_sec"])}, flagged over {rt["threshold_sec"]:g}\u00a0s'))
     it = card.get("interruptions")

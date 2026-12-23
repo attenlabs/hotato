@@ -7,7 +7,8 @@ timing is known by construction:
   * a caller too quiet against the noise, or recorded too quietly, is "not
     judged", in the text, the JSON, the page, the folder report and the exit
     code; one that can still be heard is judged, with the same finding;
-  * one cut-in with a comma in it is one incident at its first word;
+  * one cut-in with a comma in it is one incident at its first word, and
+    typing before it is not that word;
   * the agent's voice on the caller's channel is taken out before anything is
     counted, is reported, and cannot be pinned; a leak that could hide the
     other voice is "not judged", whichever way it runs;
@@ -146,6 +147,17 @@ def test_a_caller_lost_in_noise_is_not_judged_anywhere(here, buried, capsys):
         ("too_quiet", "caller", False)]
     assert doc["total_incidents"] == 0
 
+    # The file sent to engineering says so too.
+    assert _check(buried, "--handoff", "sent") == 2
+    capsys.readouterr()
+    pair = {os.path.splitext(f)[1]: open(os.path.join("sent", f), encoding="utf-8").read()
+            for f in os.listdir("sent")}
+    assert "do not read it as clean" in pair[".html"]
+    assert "No incidents were found" not in pair[".html"]
+    assert json.loads(pair[".json"])["signal_check"]["judged"] is False
+    assert _check(buried, "--handoff", "sent", "--format", "json") == 2
+    assert json.loads(capsys.readouterr().out)["signal_check"]["judged"] is False
+
     _res, page = autopsy.run_autopsy(buried)
     assert "<h1>Not judged" in page
     assert "No turn-taking problems found" not in page
@@ -189,6 +201,22 @@ def test_two_interruptions_stay_two(tmp_path):
 def test_a_click_before_the_cut_in_is_not_its_start(tmp_path):
     click = _tones(tmp_path / "click.wav", [(3.0, 3.3), (3.8, 5.4)], [(0.5, 11.0)])
     assert [f[1] for f in _found(click)] == [3.8]
+
+
+@pytest.mark.parametrize("keys", [
+    [4.35, 4.8, 5.22, 5.6, 6.05, 6.5],      # some under 0.25 s apart, some not
+    [5.02, 5.39, 5.76, 6.13, 6.5],
+    [6.1, 6.5]])
+def test_typing_before_the_cut_in_does_not_move_it_earlier(tmp_path, keys):
+    typed = _tones(tmp_path / "keys.wav",
+                   [(k, k + 0.17) for k in keys] + [(6.9, 9.5)], [(0.5, 11.0)])
+    (_kind, at, overlap), = _found(typed)
+    assert at == 6.9 and overlap == pytest.approx(2.6, abs=0.05)
+
+
+def test_a_short_first_word_is_still_the_start(tmp_path):
+    word = _tones(tmp_path / "word.wav", [(3.0, 3.16), (3.23, 5.2)], [(0.5, 11.0)])
+    assert [f[1] for f in _found(word)] == [3.0]
 
 
 # --- 3. the swap warning needs a margin ---------------------------------------
@@ -271,6 +299,32 @@ def test_nothing_found_after_a_leak_was_taken_out_is_not_clean(here, capsys, db)
     assert "PASS" not in autopsy.run_autopsy(path)[1]
 
 
+def test_a_silence_found_in_a_leaked_call_does_not_vouch_for_the_caller(tmp_path):
+    # The leak is taken out and only dead air is left: whether a quiet caller
+    # spoke over the agent is still unknown.
+    c, a = _voices([(0.5, 2.0)], [(5.0, 11.5)])
+    c = [x + 0.05 * (a[i - 320] if i >= 320 else 0) for i, x in enumerate(c)]
+    res = scan.scan_recording(_write(tmp_path / "leak.wav", c, a, 8000))
+    assert [x["kind"] for x in res["candidates"]] == ["long_response_gap"]
+    assert res["signal_check"]["judged"] is False
+    assert res["signal_check"]["message"].startswith("not fully judged: crosstalk")
+
+
+@pytest.mark.parametrize("db", [-28, -20, -14, -8])
+def test_no_leak_is_too_loud_to_refuse_the_pin(tmp_path, db):
+    res, _page = autopsy.run_autopsy(_call(tmp_path / "leak.wav", leak_db=db))
+    assert res["incidents"]
+    for inc in res["incidents"]:
+        assert inc["eligible_actions"] == {} and inc["crosstalk_verdict_refused"] is True
+
+
+def test_nobody_replies_to_a_caller_who_never_speaks(tmp_path):
+    _c, a = _voices([], [(1.0, 5.0), (6.9, 11.0)])
+    c = [0.2 * (a[i - 960] if i >= 960 else 0) for i in range(len(a))]
+    _res, page = autopsy.run_autopsy(_write(tmp_path / "alone.wav", c, a, 8000))
+    assert "Reply time" not in page
+
+
 def test_no_row_of_a_leaked_call_is_offered_for_pinning():
     row = {"kind": "dead-air", "t_sec": 1.0, "end_sec": 9.0}
     with pytest.raises(incident_actions.ActionRefused) as err:
@@ -285,6 +339,7 @@ def test_a_page_that_is_not_judged_shows_no_zero_and_no_green(tmp_path):
     _res, page = autopsy.run_autopsy(_hidden(tmp_path / "hidden.wav"))
     tiles = re.findall(r'<div class="tile ([a-z]*)" data-tile="(\w+)">(.*?)</div></div>', page)
     assert {name for _cls, name, _body in tiles} >= {"interruptions", "talk_over", "silence"}
+    assert all("not judged" in body for _cls, _name, body in tiles)
     assert {cls for cls, _name, _body in tiles} == {"unjudged"}
     assert "0 times" not in page and "0 gaps" not in page
 

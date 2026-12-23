@@ -195,6 +195,11 @@ class ScanConfig:
     # 0.25 s (the shortest pause a listener hears as a hesitation,
     # Goldman-Eisler 1968) plus the 0.05 s a noisy channel hides at each side.
     comma_pause_sec: float = 0.35
+    # A caller sound shorter than this, with mostly silence between it and the
+    # next one, is a click (a key, a tap), not the first word of a cut-in: the
+    # cut-in is timed from the sound after it.
+    word_min_sec: float = 0.20
+    word_min_share: float = 0.6
     # ... but an agent that goes quiet later than this after a short burst is
     # finishing its own sentence, not yielding. Tuned on the dev set
     # (bench/precision).
@@ -821,6 +826,8 @@ def scan_recording(
     )
     result["signal_check"] = _sig.signal_check(
         rms_c, rms_a, hop, tracks, found=len(result["candidates"]),
+        overlaps=sum(1 for c in result["candidates"] if c["kind"] in (
+            "overlap_while_agent_talking", "agent_start_during_caller")),
         crosstalk_refused=bool((health or {}).get("crosstalk_verdict_refused")),
         voice_at=lambda role, at: _sig.is_voice(
             _windows(path, {"caller": caller_channel,
@@ -963,6 +970,17 @@ def scan_tracks(
     caller_br = _bridged(caller_ov, bridge_frames)
     agent_br = _bridged(agent_ov, bridge_frames)
     pending = []
+
+    def click(start, nxt):
+        """Nothing word-like in the caller's sound from ``start`` to ``nxt``?"""
+        run = longest = total = 0
+        for k in range(start, nxt):
+            run = run + 1 if caller_ov[k] else 0
+            total += bool(caller_ov[k])
+            longest = max(longest, run)
+        return (longest * hop < scan_cfg.word_min_sec - 1e-9
+                and total < scan_cfg.word_min_share * (nxt - start))
+
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
             agent[j] for j in range(max(0, cs - lookback), min(cs + 1, n))
@@ -1038,8 +1056,11 @@ def scan_tracks(
         prev = pending[-1] if pending else None
         if (prev is not None and prev["first"] == first
                 and all(agent_br[prev["cs"]:cs])):
-            prev["overlap"] = max(prev["overlap"], overlap)
-            continue
+            if not click(prev["cs"], cs):
+                prev["overlap"] = max(prev["overlap"], overlap)
+                continue
+            overlap = max(prev["overlap"], overlap)
+            pending.pop()
         pending.append({
             "cs": cs, "first": first, "last": last, "overlap_end": overlap_end,
             "overlap": overlap, "burst": burst, "q": q,
@@ -1108,10 +1129,11 @@ def scan_tracks(
         else:
             turns.append([p])
     for turn in turns:
-        while (len(turn) > 1 and not turn[0]["keep"]
-               and any(p["keep"] for p in turn)
-               and (turn[1]["cs"] - 1 - turn[0]["last"]) * hop
-               > scan_cfg.comma_pause_sec + 1e-9):
+        while (len(turn) > 1 and any(p["keep"] for p in turn[1:])
+               and (click(turn[0]["cs"], turn[1]["cs"])
+                    or (not turn[0]["keep"]
+                        and (turn[1]["cs"] - 1 - turn[0]["last"]) * hop
+                        > scan_cfg.comma_pause_sec + 1e-9))):
             p = turn.pop(0)
             p["cand"]["listed"] = False
             unlisted.append(p["cand"])

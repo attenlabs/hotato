@@ -116,6 +116,7 @@ these rules (every onset, every gap, every tail).
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
 | `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
+| `word_min_sec`, `word_min_share` | 0.20 s, 60% | a caller sound shorter than this, with less than this share of sound up to the next one, is a click (a key, a tap): a cut-in after it is timed from that next sound | chosen on made calls with typing before the cut-in; the held-out scores did not move |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
@@ -179,7 +180,11 @@ The 18 dB for crosstalk is a choice: a sentence 12 dB quieter than that party's
 usual speech is then still 6 dB above the copy. With two equally loud voices a
 copy 20 dB down or more passes that test. A call in which nothing was found after
 a copy was taken out is "not judged" at any level, because the copy may be what
-hid it.
+hid it. The same goes for one in which only silences were found.
+
+What this does not catch: noise that comes and goes, such as loud typing (peaks
+15 dB under the voice) or passing traffic. It can hide a talk-over or make one up
+with no warning, because its level moves the way speech does.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.
@@ -196,6 +201,7 @@ What "not judged" does:
   `[silence only]` (one mixed channel, where only silences can be measured). The
   call leaves the Voice Stability Score unless it holds a critical incident.
   `--fail-on` exits 2 for it.
+- The page, the folder report and the `--handoff` file say "not judged" too.
 - A call with crosstalk cannot be pinned, because the contract scorer measures
   the raw channels and would count the copy as speech.
 

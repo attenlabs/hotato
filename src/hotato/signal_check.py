@@ -280,7 +280,8 @@ def _over_leak_db(rms: List[float], active: List[bool], src_rms: List[float],
 
 
 def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
-                 *, found: int, crosstalk_refused: bool = False,
+                 *, found: int, overlaps: Optional[int] = None,
+                 crosstalk_refused: bool = False,
                  voice_at: Optional[Callable[[str, List[int]], bool]] = None,
                  taken_out: bool = True) -> Dict[str, Any]:
     """The ``signal_check`` block of one two-channel recording.
@@ -288,10 +289,13 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
     ``judged`` is False when a voice was too unclear for the findings to be
     complete; then "no incidents" is not a clean result. ``message`` is that
     fault in one sentence (None when judged), and ``faults`` lists every fault
-    with its channel and measured level. A clean call has none. ``taken_out``
+    with its channel and measured level. A clean call has none. ``overlaps`` is
+    how many of the findings are interruptions (default: all of them): a silence
+    found in a leaked call says nothing about a quiet voice. ``taken_out``
     is False when the answer was measured on the recording as it is, leak
     included."""
     prefix = "not judged" if not found else "not fully judged"
+    overlaps = found if overlaps is None else overlaps
     faults: List[Dict[str, Any]] = []
 
     def add(code: str, channel: str, level: Optional[float], judged: bool,
@@ -336,7 +340,7 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
             tracks.rms[role], getattr(tracks, role).active_trimmed,
             raw[other], getattr(tracks, other).active_trimmed, leak)
         if (over is None or over < MIN_SPEECH_OVER_LEAK_DB
-                or (role in tracks.removed and not found)):
+                or (role in tracks.removed and not overlaps)):
             add("crosstalk", role, leak.level_db, False,
                 f"{said}. The {role} is heard only when clearly louder than "
                 "that, so an interruption can be missed. Export each voice on "
@@ -347,7 +351,7 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
                    if taken_out else f", and is counted as the {role} here")
         add("crosstalk", role, leak.level_db, True,
             f"{said}{counted}. This call cannot be "
-            "pinned: a contract would measure the leak too. Export each voice "
+            "pinned: a saved test would measure the leak too. Export each voice "
             "on its own channel")
     if crosstalk_refused and not tracks.leaks:
         add("crosstalk", "caller", None, False,

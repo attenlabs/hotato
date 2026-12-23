@@ -20,6 +20,7 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from . import audio_scan as _audio_scan
+from .signal_check import is_judged as _is_judged
 
 __all__ = [
     "SCHEMA", "AudioInHandoff", "build_handoff", "render_handoff_html",
@@ -166,6 +167,10 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
             "swap_suspected": swap,
         },
         "summary": result["summary"],
+        # judged False: a voice was too unclear, so no incident is not clean.
+        "signal_check": {
+            "judged": _is_judged(result),
+            "faults": (result.get("signal_check") or {}).get("faults") or []},
         "incidents": incidents,
         "how_to_reproduce": (
             "The recording stays with whoever owns the call. Run the retest "
@@ -230,7 +235,13 @@ def render_handoff_html(doc: dict) -> str:
         else:
             block += f'<p>No retest command: {_e(inc["retest_unavailable_reason"])}</p>'
         parts.append(block)
-    body = "".join(parts) or "<p>No incidents were found in this call.</p>"
+    signal = doc.get("signal_check") or {"judged": True, "faults": []}
+    body = "".join(f'<p><b>Recording fault:</b> {_e(f["message"])}.</p>'
+                   for f in signal["faults"])
+    body += "".join(parts) or (
+        "<p>No incidents were found in this call.</p>" if signal["judged"] else
+        "<p>Nothing was found, but this call was not judged: do not read it as "
+        "clean.</p>")
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'

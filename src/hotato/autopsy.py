@@ -716,9 +716,11 @@ def run_autopsy(
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = (scan_result["note"] if trust_rep.get("verdict_eligible", True)
                           else "Advisory timing only; the channel verdict was refused.")
-            # A leak a contract would measure: its rows are not pinnable.
-            leaked = any(f["code"] == "crosstalk" and f["judged"] for f in
-                         scan_result["signal_check"]["faults"])
+            # A saved test would measure the leak too, however loud it is: no
+            # row of this call is pinnable. (A fault without a level is not a
+            # measured leak; the verdict refusal below covers it.)
+            leaked = any(f["code"] == "crosstalk" and f["level_db"] is not None
+                         for f in scan_result["signal_check"]["faults"])
             # Each party's own speech: the other's voice on this channel is not
             # this party talking.
             own = _scan.voice_tracks(rms_c, rms_a, _hop, cfg, _scan.ScanConfig())
