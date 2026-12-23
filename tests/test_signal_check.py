@@ -439,8 +439,7 @@ def test_hiss_is_never_taken_for_talking(tmp_path, runs, sd):
 
 
 def test_hiss_under_backchannels_is_right_or_says_so(tmp_path):
-    src = [p for p in CLEAN + glob.glob(os.path.join(ROOT, "examples", "audio", "*.wav"))
-           if "bc-01-repeated-backchannels" in p][0]
+    src = os.path.join(ROOT, "examples", "audio", "bc-01-repeated-backchannels.example.wav")
     with wave.open(src) as w:
         rate, a = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
     for sd in (900, 1500, 2400, 3000):
