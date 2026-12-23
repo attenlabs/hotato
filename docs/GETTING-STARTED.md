@@ -159,10 +159,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.10.0
+      - uses: attenlabs/hotato@v2.11.1
         with:
           contracts: contracts/
-          hotato-version: 2.10.0
+          hotato-version: 2.11.1
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
