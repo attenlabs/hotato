@@ -274,7 +274,8 @@ transcript are scored without it.
 
 Measured on moments of the AMI Meeting Corpus: people talking to people. The
 labels were mined from the word timings and not reviewed by a person, and one
-speaker is in both halves. Each cell is how many read as a yield:
+speaker is in both halves. The script that mined them is not in this repository.
+Each cell is how many read as a yield:
 
 | Moments | Step off | Step on |
 |---|---|---|
