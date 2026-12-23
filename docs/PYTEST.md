@@ -16,9 +16,11 @@ Score a recording or a suite inside any test and assert on the envelope --
 the same inputs the CLI takes:
 
 ```python
+from hotato.core import process_exit_code
+
 def test_call_yields(hotato_score):
     env = hotato_score(stereo="call.wav", expect="yield")
-    assert env["exit_code"] == 0
+    assert process_exit_code(env) == 0
     assert all(e["verdict"]["passed"] for e in env["events"])
 
 def test_split_channels(hotato_score):
@@ -27,7 +29,7 @@ def test_split_channels(hotato_score):
 
 def test_selftest_battery(hotato_score):
     env = hotato_score(suite="barge-in")
-    assert env["exit_code"] == 0
+    assert process_exit_code(env) == 0
 ```
 
 The envelope is the [standard machine shape](API.md#the-envelope)
@@ -35,7 +37,8 @@ The envelope is the [standard machine shape](API.md#the-envelope)
 event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
 Check `event.get("scorable", True)` before interpreting a verdict.
-For a complete pass assert `hotato.core.process_exit_code(env) == 0`.
+For a complete pass assert `process_exit_code(env) == 0`, not
+`env["exit_code"]`: that field keeps the 2.7 reading.
 
 ## The `hotato_turn_taking` fixture
 

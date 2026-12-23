@@ -2897,7 +2897,9 @@ def _score_pulled(res: dict, *, stack: str) -> dict:
             # gates only when the WHOLE set turns out this way (below).
             continue
         any_scorable = True
-        worst = max(worst, int(env["exit_code"]))
+        # Not env["exit_code"]: that bit keeps the 2.7 reading, which misses a
+        # yield that fails because the agent only paused and went on.
+        worst = max(worst, 1 if summary.get("failed") else 0)
     if not scored:
         raise ValueError(
             "--score needs at least one dual-channel recording in the pulled "

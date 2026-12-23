@@ -149,6 +149,13 @@ re-scores the SAME bundled audio against the SAME policy in its own
 threshold change, or a re-captured recording swapped into
 `audio/event.wav` -- and reports pass/fail per contract and overall.
 
+A contract also keeps the pause rule it was pinned under. One pinned by release
+2.10 or earlier still counts a short agent pause as a yield, so its verdict does
+not move. A new one carries `scorer.config_marker`
+`default-score-config+pause-rule-0.70`: an agent that pauses for under 0.70 s and
+goes on once the caller is done has not yielded. A diarized mono contract keeps
+the earlier reading. Pin the call again to move an old contract to the rule.
+
 Exit codes are the CI contract:
 
 | Exit | Meaning |

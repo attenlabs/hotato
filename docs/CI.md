@@ -374,16 +374,15 @@ command was wrong. **Prefer that process status, without `--no-fail`.**
 If you use `--no-fail` to save a completed score first, still fail the job
 on command errors or missing/invalid output. The JSON `exit_code` is the
 frozen 2.7 bit, not the process status. It may be 0 even if nothing was
-judged, or 1 for a former failure now reported as unjudged. For a parsed
-score envelope `env`, reject either a nonzero bit or incomplete coverage
-(including an empty set):
+judged, or 1 for a former failure that now passes or is reported as unjudged.
+For a parsed score envelope `env`, reject either a measured fault or incomplete
+coverage (including an empty set):
 
 ```python
-ok = env["exit_code"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
+ok = env["summary"]["failed"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
 ```
 
-Fail the job if `ok` is false. For the actual number of measured faults,
-use `env["summary"]["failed"]`, not `exit_code`.
+Fail the job if `ok` is false.
 
 ## Deltas against the base branch
 

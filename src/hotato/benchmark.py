@@ -45,6 +45,7 @@ from typing import List, Optional, Tuple
 from ._engine.score import ScoreConfig, score_stereo
 from .core import _read_wav
 from .errors import open_regular as _open_regular
+from .pause import apply_pause_rule
 
 __all__ = [
     "rendered_references",
@@ -210,6 +211,9 @@ def measure_fixture(sc: dict, wav_path: str, *, cfg: Optional[ScoreConfig] = Non
 
     # LABEL mode: the canonical shipped numbers.
     scored = score_stereo(signal, 0, 1, caller_onset_sec=label_onset, cfg=cfg)
+    scored, pause = apply_pause_rule(
+        scored, signal.get(0), signal.get(1), signal.sample_rate,
+        caller_onset_sec=label_onset, cfg=cfg)
     lat = scored.signals.get("latency", {})
     measured = {
         "onset_sec": detected_onset,
@@ -217,8 +221,12 @@ def measure_fixture(sc: dict, wav_path: str, *, cfg: Optional[ScoreConfig] = Non
         "response_gap_sec": lat.get("response_gap_sec"),
     }
 
-    return _measurement_row(sc, wav_path, measured, bool(scored.did_yield),
-                            scored.agent_talking_at_onset, scored.hop_sec)
+    row = _measurement_row(sc, wav_path, measured, bool(scored.did_yield),
+                           scored.agent_talking_at_onset, scored.hop_sec)
+    if pause is not None:
+        # Present only where the rule acted; it carries the limit it used.
+        row["pause"] = pause
+    return row
 
 
 def _measurement_row(sc, wav_path, measured, did_yield, talking=None, hop=None):

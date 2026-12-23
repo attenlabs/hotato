@@ -60,6 +60,10 @@ ATTEST_KEY_FILE = os.path.join("~", ".hotato", "attest.key")
 # contract["scorer"]["config_marker"]. Binding the marker means a bundle rescored
 # under a different scorer config no longer matches its embedded digest.
 DEFAULT_SCORER_CONFIG_MARKER = "default-score-config"
+# Default config plus the pause rule (pause.py). A two-channel contract created
+# since that rule carries this marker; any other contract keeps the reading it
+# was pinned under.
+PAUSE_RULE_SCORER_CONFIG_MARKER = "default-score-config+pause-rule-0.70"
 
 
 def _now_iso() -> str:
@@ -100,6 +104,12 @@ def _scorer_version(contract: dict) -> str:
 
 def _scorer_config_marker(contract: dict) -> str:
     return _get(contract, "scorer", "config_marker", default=None) or DEFAULT_SCORER_CONFIG_MARKER
+
+
+def short_pauses_yield(contract: dict) -> bool:
+    """Whether this contract was pinned before the pause rule, when any short
+    agent silence near the caller counted as a yield."""
+    return _scorer_config_marker(contract) != PAUSE_RULE_SCORER_CONFIG_MARKER
 
 
 def canonical_contract_digest(contract: dict) -> Tuple[str, list]:
@@ -445,6 +455,8 @@ __all__ = [
     "ATTEST_KEY_ENV",
     "ATTEST_KEY_FILE",
     "DEFAULT_SCORER_CONFIG_MARKER",
+    "PAUSE_RULE_SCORER_CONFIG_MARKER",
+    "short_pauses_yield",
     "canonical_json",
     "canonical_contract_digest",
     "sign",

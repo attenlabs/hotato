@@ -178,6 +178,10 @@ Against the `should_yield` / `should_not_yield` label (each scenario's
 The two off-diagonal cells -- missed yields and false yields -- are the
 failures an operator feels, so the report surfaces them directly.
 
+An agent that paused for under 0.70 s and went on once the caller was done counts
+as having held the floor. Its row in `measurement-error.json` then has a `pause`
+block with the times. See `METHODOLOGY.md`, Step 5b.
+
 ---
 
 ## Why milliseconds and a matrix

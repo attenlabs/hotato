@@ -36,6 +36,7 @@ from .core import (
     run_single,
 )
 from .errors import open_regular as _open_regular
+from .pause import pause_text
 
 
 def _atomic_write_text(path: str, text: str) -> None:
@@ -584,6 +585,9 @@ def _emit(env: dict, fmt: str, *, code=None) -> None:
             f"  [{mark}] {e['event_id']}: did_yield={v['did_yield']} "
             f"seconds_to_yield={tty_s} talk_over={tov_s}"
         )
+        pause = (e.get("signals") or {}).get("pause")
+        if pause:
+            print(f"         not counted as a yield: the agent {pause_text(pause)}")
         # Non-fatal channel-mapping caveat (a suspected caller/agent SWAP): the
         # event still scored, but the mapping is unconfirmed. Printed as a caveat
         # under the verdict, never as a failure. --confirm-channels suppresses it.

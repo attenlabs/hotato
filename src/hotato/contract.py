@@ -57,6 +57,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Optional
 
+from . import __version__
 from . import _markdown as _md
 from . import attest as _attest
 from . import card as _card
@@ -1101,6 +1102,11 @@ def _create_from_fixture_path(
             "ci_command": "hotato contract verify . --junit junit.xml",
         },
         "bundle": {"paths": _bundle_paths_rel()},
+        # The rule its measurement was made under, so verify keeps using it.
+        "scorer": {
+            "package_version": __version__,
+            "config_marker": _attest.PAUSE_RULE_SCORER_CONFIG_MARKER,
+        },
     }
     # Bind the contract's semantic identity (schema + label + policy +
     # source-audio hash + scorer version/config + timestamp) into an embedded
@@ -1678,6 +1684,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
             stereo=score_path, onset_sec=onset_sec, expect=expect, stack=stack,
             max_talk_over_sec=pol.get("max_talk_over_sec"),
             max_time_to_yield_sec=pol.get("max_time_to_yield_sec"),
+            short_pauses_yield=_attest.short_pauses_yield(contract),
         )
         # K6: re-derive channel-mapping verdict eligibility from the bundle
         # audio ON DISK NOW, at the STRICTER contract/CI threshold, honoring
