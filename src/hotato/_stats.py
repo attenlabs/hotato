@@ -53,13 +53,17 @@ def nearest_rank(values, q: float) -> Optional[float]:
 
 
 def _numeric(values) -> list:
-    """Only the real numeric measurements. Defensive: a caller pooling values from
-    a malformed / hand-edited envelope side may include a non-numeric verdict
-    field (a string, a list, null); those must never reach ``sorted`` / ``round``
-    below (a raw TypeError). ``bool`` is excluded so a stray True/False is not
-    silently treated as 1/0."""
-    return [x for x in values
-            if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    """Only the real finite numeric measurements. Defensive: a caller pooling
+    values from a malformed / hand-edited envelope side may include a
+    non-numeric verdict field (a string, a list, null) or a non-finite float
+    (NaN, +/-inf); those must never reach ``sorted`` / ``round`` / RFC 8259 JSON
+    below (a raw TypeError, broken sort order, or ``allow_nan=False`` failure).
+    ``bool`` is excluded so a stray True/False is not silently treated as 1/0."""
+    return [
+        x
+        for x in values
+        if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    ]
 
 
 def dist_summary(values) -> Optional[dict]:
