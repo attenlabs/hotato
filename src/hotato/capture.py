@@ -109,10 +109,11 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 
 # `hotato connect --setup STACK` prints a recording scaffold for these: the
 # capture stacks plus Telnyx, which records dual-channel WAV on request, Bland,
-# which records mono on request, and Cartesia, whose saved call recordings are
-# pulled as mono (channel layout unconfirmed, see MONO_STACKS above); all three
-# are pulled with `hotato scan --from STACK`, not `hotato capture`.
-SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia")
+# which records mono on request, Cartesia, whose saved call recordings are
+# pulled as mono (channel layout unconfirmed, see MONO_STACKS above), and
+# ElevenLabs, whose conversation audio is one mono mix; all four are pulled with
+# `hotato scan --from STACK`, not `hotato capture`.
+SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1576,6 +1577,34 @@ API basis: docs.cartesia.ai/agents/transcripts-and-recordings.
          hotato scan --from cartesia --allow-mono
 '''
 
+_ELEVENLABS_SETUP_TEMPLATE = '''\
+ElevenLabs -- keep conversation audio on the agent. The recording is MONO: one
+combined track of both parties with no per-party channel, so it
+cannot attribute talk-over to caller vs agent. Hotato scores it only behind
+--allow-mono / HOTATO_ALLOW_MONO=1, and the results are indicative only.
+
+Under the hood: GET https://api.elevenlabs.io/v1/convai/conversations lists
+conversations, then GET .../v1/convai/conversations/<id>/audio (xi-api-key
+header) downloads an MP3, which is scored offline (needs ffmpeg). It also
+fetches each conversation's transcript and metadata (GET
+.../v1/convai/conversations/<id>) and saves them beside the audio as
+<audio>.call.json (<audio> is the audio name without its extension). The only
+network egress is these requests from your machine to ElevenLabs.
+
+    1. Set the agent to record the conversation (check that it is on):
+         PATCH https://api.elevenlabs.io/v1/convai/agents/<agent-id>
+           {"platform_settings": {"privacy": {"record_voice": true}}}
+    2. Check the settings that remove audio, in the same privacy object:
+         delete_audio         leave false; true deletes the audio
+         retention_days       how long conversations are kept (-1: no limit)
+         zero_retention_mode  leave false; true stores no PII data
+    3. Have a conversation with the agent and let it end.
+    4. Score it (ELEVENLABS_AGENT_ID is optional: it limits the scan to one
+       agent):
+         export ELEVENLABS_API_KEY=YOUR_API_KEY
+         hotato scan --from elevenlabs --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1585,6 +1614,7 @@ _SETUP = {
     "telnyx": _TELNYX_SETUP_TEMPLATE,
     "bland": _BLAND_SETUP_TEMPLATE,
     "cartesia": _CARTESIA_SETUP_TEMPLATE,
+    "elevenlabs": _ELEVENLABS_SETUP_TEMPLATE,
 }
 
 

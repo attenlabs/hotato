@@ -134,6 +134,30 @@ def test_setup_cartesia_names_saved_recording_mono_and_ends_with_the_pull(capsys
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_elevenlabs_names_record_voice_mono_and_ends_with_the_pull(capsys):
+    """ElevenLabs setup names the privacy setting that keeps call audio and the
+    ones that remove it, says the recording is mono and that the transcript is
+    fetched too, names the adapter's credential variables, and ends with the
+    pull command; `connect --setup elevenlabs` folds to the same text."""
+    assert "elevenlabs" in cap.SETUP_STACKS
+    assert "elevenlabs" not in cap.STACKS  # setup only; capture stays the five
+    text = cap.setup_text("elevenlabs")
+    assert "transcript and metadata" in text and "<audio>.call.json" in text
+    for env_name in cap.CONNECT_SPECS["elevenlabs"]["env"].values():
+        assert env_name in text
+    assert "/v1/convai/agents/" in text
+    assert '{"platform_settings": {"privacy": {"record_voice": true}}}' in text
+    for setting in ("delete_audio", "retention_days", "zero_retention_mode"):
+        assert setting in text
+    assert "MONO" in text and "cannot attribute talk-over" in text
+    assert "--allow-mono" in text and "HOTATO_ALLOW_MONO=1" in text
+    assert "indicative" in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from elevenlabs --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "elevenlabs"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
