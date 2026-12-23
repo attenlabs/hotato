@@ -367,9 +367,11 @@ _EXIT_CODES: dict = {
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
             "two-channel recording the input-health gate refuses -- "
             "identical channels or a silent channel, as in hotato check --trust-only), "
-            "cross-channel leakage when gating a verdict, or, on a FOLDER with "
-            "--fail-on, any file that could not be analysed (named on "
-            "stderr), even when the others are clean"),
+            "cross-channel leakage when gating a verdict, a recording not "
+            "clear enough to judge in which nothing was found (the report is "
+            "still written; with --fail-on, nothing at that level), or, on a "
+            "FOLDER with --fail-on, any file that could not be analysed or "
+            "judged (named on stderr), even when the others are clean"),
     ),
     "scan": (
         (0, "scanned: one recording's candidate moments were listed (with or "
@@ -2306,7 +2308,19 @@ def _cmd_autopsy(args) -> int:
                   else "  no audio clips in this copy; not a handoff file")
     if otel_export:
         _otel_export_result(result, args)
-    return _fail_on_exit(args, result["summary"])
+    code = _fail_on_exit(args, result["summary"])
+    if code == 0 and _not_judged(result, bool(getattr(args, "fail_on", None))):
+        print(f"hotato check: {result['signal_check']['message']}", file=sys.stderr)
+        return 2
+    return code
+
+
+def _not_judged(call: dict, gating: bool) -> bool:
+    """A call too unclear to judge, with nothing found (or, under --fail-on,
+    nothing at that level): it did not pass."""
+    from .signal_check import is_judged
+
+    return not is_judged(call) and (gating or not call["total_incidents"])
 
 
 def _fail_on_exit(args, summary: dict) -> int:
@@ -2346,22 +2360,38 @@ def _cmd_check_folder(args) -> int:
                 verdict = "CRITICAL"
             elif c["warning"]:
                 verdict = "WARNING"
+            elif not c["judged"]:
+                verdict = "not judged"
+            elif c["mode"] == "mono":
+                verdict = "silence only"
             else:
                 verdict = "clean"
             n = c["incidents"]
             print(f"  {'[' + verdict + ']':<10} {c['source']}  "
                   f"{c['critical']} critical, {c['warning']} warning "
-                  f"({n} incident{'s' if n != 1 else ''})")
+                  f"({n} incident{'s' if n != 1 else ''}"
+                  + (f", {c['short_overlaps']} short overlap"
+                     f"{'s' if c['short_overlaps'] != 1 else ''} not counted"
+                     if c["short_overlaps"] else "") + ")")
+            for line in c["input_warnings"] + (
+                    [] if c["judged"] else [c["not_judged_reason"]]):
+                print(f"             {line}")
         for r in result["refused"]:
             print(f"  {'[refused]':<10} {r['file']}  {r['reason']}")
         counts = result["counts"]
         crit = result["incidents"]["critical"]
         warn = result["incidents"]["warning"]
-        clean = sum(1 for c in result["calls"]
-                    if not c["critical"] and not c["warning"])
+        quiet = [c for c in result["calls"]
+                 if not c["critical"] and not c["warning"]]
+        clean = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono")
+        mono = sum(1 for c in quiet if c["mode"] == "mono")
+        unjudged = sum(1 for c in quiet if not c["judged"])
         print(f"hotato check: {counts['scanned']} calls, "
               f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
-              f"{clean} clean, {crit} critical and {warn} warning incidents")
+              f"{clean} clean, "
+              + (f"{unjudged} not judged, " if unjudged else "")
+              + (f"{mono} checked for silence only, " if mono else "")
+              + f"{crit} critical and {warn} warning incidents")
         print(f"  report: {result['report_path']}")
     if getattr(args, "fail_on", None) and result["refused"]:
         # A gate that could not analyse a file must not pass: exit 2 (unusable
@@ -2370,7 +2400,14 @@ def _cmd_check_folder(args) -> int:
             print(f"hotato check: --fail-on {args.fail_on}: could not analyse "
                   f"{r['file']} ({r['reason']})", file=sys.stderr)
         return 2
-    return _fail_on_exit(args, result["incidents"])
+    code = _fail_on_exit(args, result["incidents"])
+    unjudged = [c for c in result["calls"] if not c["judged"]]
+    if getattr(args, "fail_on", None) and code == 0 and unjudged:
+        for c in unjudged:
+            print(f"hotato check: --fail-on {args.fail_on}: {c['source']} "
+                  f"{c['not_judged_reason']}", file=sys.stderr)
+        return 2
+    return code
 
 
 def _otel_export_requested(args) -> bool:
@@ -2662,6 +2699,9 @@ def _cmd_analyze(args) -> int:
         + f") to {out}  [{size / 1048576.0:.1f} MB]",
         file=sys.stderr,
     )
+    for s in aggregate["scanned"]:
+        if s.get("not_judged"):
+            print(f"  {s['source']}: {s['not_judged']}", file=sys.stderr)
     if not args.no_open:
         _try_open(out)
     return 0

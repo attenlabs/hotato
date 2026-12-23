@@ -93,6 +93,7 @@ from .atlas_ids import atlas_for_kind
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .errors import wav_read as _wav_read
+from .signal_check import is_judged
 
 __all__ = [
     "OUT_DIR",
@@ -695,7 +696,8 @@ def run_autopsy(
                     _trust.not_scorable_message(path, trust_rep))
             input_warnings = [
                 w for w in trust_rep.get("warnings") or []
-                if w.startswith(_trust.NEAR_DUPLICATE_WARNING_PREFIX)]
+                if w.startswith((_trust.NEAR_DUPLICATE_WARNING_PREFIX,
+                                 _trust.LOW_SIGNAL_WARNING_PREFIX))]
             # Exploration can still show candidate incidents. A severity gate
             # requires the same leakage decision as an explicit yield/hold gate,
             # not the broader echo warning or a possible channel swap.
@@ -707,13 +709,16 @@ def run_autopsy(
             scan_result = _scan.scan_recording(
                 wav_path, cfg=cfg, min_gap_sec=min_gap_sec,
                 caller_channel=caller_channel, agent_channel=agent_channel,
-                frames=frames)
+                frames=frames, health=trust_rep)
             duration = scan_result["duration_sec"]
             incidents = incidents_from_candidates(scan_result["candidates"])
             rms_c, rms_a, _hop, _sr, _dur = frames
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = (scan_result["note"] if trust_rep.get("verdict_eligible", True)
                           else "Advisory timing only; the channel verdict was refused.")
+            # A leak a contract would measure: its rows are not pinnable.
+            leaked = any(f["code"] == "crosstalk" and f["judged"] for f in
+                         scan_result["signal_check"]["faults"])
             act_c = energy_vad(rms_c, _hop, cfg.caller_vad).active
             act_a = energy_vad(rms_a, _hop, cfg.agent_vad).active
             speech = {"caller": _view.speech_spans(act_c, _hop),
@@ -782,6 +787,9 @@ def run_autopsy(
     for inc in incidents:
         if mode == "stereo" and not trust_rep.get("verdict_eligible", True):
             _trust.mark_verdict_refused(inc, trust_rep)
+        if mode == "stereo" and leaked:
+            inc["verdict_eligible"] = False
+            inc["crosstalk_verdict_refused"] = True
         inc["eligible_actions"] = _rule.eligible_actions_json(_rule.normalize(
             inc, two_channel=bool(mode == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind"))))
 
@@ -817,6 +825,9 @@ def run_autopsy(
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
     }
+    if mode == "stereo":
+        result["signal_check"] = scan_result["signal_check"]
+        result["short_overlaps"] = scan_result["short_overlaps"]
     if input_warnings:
         result["input_warnings"] = input_warnings
     if platforms:
@@ -900,6 +911,14 @@ def display_kind(inc: dict) -> str:
     return _PLAIN_KIND.get(inc.get("kind_key"), inc["kind"])
 
 
+def signal_lines(result: dict) -> List[str]:
+    """The recording's own lines: what was not judged or was corrected, and the
+    short overlaps not counted (:func:`hotato.scan.signal_lines`)."""
+    from . import scan as _scan
+
+    return _scan.signal_lines(result)
+
+
 def render_text(result: dict, verbose: bool = False) -> str:
     lines = [
         f"hotato check: {result['source']}  "
@@ -918,6 +937,7 @@ def render_text(result: dict, verbose: bool = False) -> str:
             lines.append(f"  WARNING: {swap['reason']}")
     for w in result.get("input_warnings") or []:
         lines.append(f"  WARNING: {w}")
+    lines += [f"  {line}" for line in signal_lines(result)]
     for inc in result["incidents"]:
         lines.append(
             f"  {'[' + inc['severity'] + ']':<10} {display_kind(inc)}  "
@@ -947,6 +967,9 @@ def render_text(result: dict, verbose: bool = False) -> str:
         lines.append("  0 incidents: silence only was measured (one mixed "
                      "channel); no silence gap over 2.0s crossed the bar, and "
                      "overlaps were not measured")
+    elif total == 0 and not is_judged(result):
+        lines.append("  0 incidents found, but this call was not judged: do "
+                     "not read it as clean")
     elif total == 0:
         lines.append("  0 incidents: no overlap onsets and no silence gaps "
                      "over 2.0s crossed the bar")
@@ -1013,14 +1036,23 @@ def render_brief(result: dict) -> str:
         lines.append(f"WARNING: {swap['reason']}")
     for w in result.get("input_warnings") or []:
         lines.append(f"WARNING: {w}")
+    lines += signal_lines(result)
     for inc in result["incidents"]:
         short = display_kind(inc).split(" (", 1)[0]
         lines.append(f"[{inc['severity']}] {short}  "
                      f"t={inc['t_sec']:.2f}s  {inc['detail'].split('  ', 1)[0]}")
+        only_if = None
         for fx in inc.get("fix") or []:
-            lines.append(f"  {fx['text'].split('; ', 1)[0]}")
+            text = fx["text"].split("; ", 1)[0]
+            if fx.get("only_if"):
+                only_if = fx["only_if"]
+                text = text.replace(f" if {only_if}", "", 1)
+            lines.append(f"  {text}")
+        if only_if:
+            lines.append(f"  only if {only_if}")
     if not result["incidents"]:
-        lines.append("0 incidents")
+        lines.append("0 incidents" if is_judged(result) else
+                     "0 incidents found, but this call was not judged")
     lines.append(f"report: {result['report_path']}")
     if result["incidents"]:
         lines.append(pin_line(result, brief=True))

@@ -27,6 +27,7 @@ from . import errors as _errors
 from . import fixmap as _fixmap
 from . import scan as _scan
 from .handoff import CLIP_WARNING
+from .signal_check import is_judged as _is_judged
 
 __all__ = [
     "MERGE_WINDOW_SEC", "CLIP_PAD_SEC", "CLIP_MAX_SEC", "AUDIO_CAP_BYTES",
@@ -245,8 +246,8 @@ def scan_turn_data(rms_c: List[float], rms_a: List[float], hop: float,
     if cfg is None:
         cfg = ScoreConfig()
     scan_cfg = _scan.ScanConfig()
-    sv_c = _scan._scan_vad(rms_c, hop, cfg.caller_vad, scan_cfg)
-    sv_a = _scan._scan_vad(rms_a, hop, cfg.agent_vad, scan_cfg)
+    tracks = _scan.voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg)
+    sv_c, sv_a = tracks.caller, tracks.agent
     return turn_data(sv_c.active, sv_a.active, hop, cfg.onset_min_run_sec,
                      caller_trimmed=sv_c.active_trimmed,
                      agent_trimmed=sv_a.active_trimmed, cfg=cfg, scan_cfg=scan_cfg)
@@ -623,6 +624,10 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
         return None
     k = fix["knob"]
     text = f'{k["direction"][0].upper()}{k["direction"][1:]}. Setting: {k["parameter"]}.'
+    if sk == "overlap_while_agent_talking" and how != "fast":
+        # Energy is not intent: a long "mm-hm" or a cough measures the same.
+        text = ("Listen first: change this only if the caller was "
+                f"interrupting, not saying \"mm-hm\" or coughing. {text}")
     stack_specific_exists = sk not in ("long_response_gap", "agent_stop_no_caller")
     return text, k["trade_off"], (k["stack"] == "generic" and stack_specific_exists)
 
@@ -642,7 +647,9 @@ def feedback_url(version: str, verdict: str, problems: List[dict]) -> str:
         lines.append("Problems shown: none")
     lines += ["", "What I think is wrong with this verdict:", ""]
     body = "\n".join(lines)
-    title = "Wrong verdict: " + (_family_name(problems[0]) if problems else "no problems found")
+    title = "Wrong verdict: " + (_family_name(problems[0]) if problems else
+                                 "not judged" if verdict.startswith("Not judged")
+                                 else "no problems found")
     return (f"{ISSUE_URL}?labels=bug&title={quote(title, safe='')}"
             f"&body={quote(body, safe='')}")
 
@@ -933,7 +940,8 @@ def _tile(kind: str, sev: str, key: str, val: str, note: str) -> str:
             f'<div class="n">{_esc(note)}</div></div>')
 
 
-def _tiles(card: dict, *, mono: bool = False) -> str:
+def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None,
+           judged: bool = True) -> str:
     out = []
     rt = card.get("reply_time")
     if rt:
@@ -950,8 +958,17 @@ def _tiles(card: dict, *, mono: bool = False) -> str:
                              f'caller interruptions; {missed} missed '
                              f'(the agent kept talking over the caller)'))
         else:
-            out.append(_tile("interruptions", it["severity"], "Interruptions",
-                             "none", "the caller did not interrupt"))
+            if short:
+                n = len(short)
+                val = f'{n} short overlap{"" if n == 1 else "s"}'
+                why = ('not counted: could be an "mm-hm" or a "stop", listen at '
+                       + ", ".join(_sec(r["t_sec"]) for r in short[:3])
+                       + (f" and {n - 3} more" if n > 3 else ""))
+            elif judged:
+                val, why = "none", "the agent talked through no caller cut-in"
+            else:
+                val, why = "not judged", "the recording is not clear enough to tell"
+            out.append(_tile("interruptions", it["severity"], "Interruptions", val, why))
     to = card.get("talk_over")
     if to:
         n = to["times"]
@@ -1163,7 +1180,7 @@ def _fix_slot(p: dict) -> str:
         advice = [line]
     elif isinstance(fx, list):
         # The card above already gives the full reason for each platform.
-        advice = []
+        advice, only_if = [], None
         for f in fx:
             if not isinstance(f, dict) or not f.get("text"):
                 continue
@@ -1172,6 +1189,10 @@ def _fix_slot(p: dict) -> str:
             prefix = f"first setting to check ({platform}): "
             if text.startswith(prefix):
                 action = text[len(prefix):]
+                # The same condition holds for every platform: said once, below.
+                if f.get("only_if"):
+                    action = action.replace(f" if {f['only_if']}", "", 1)
+                    only_if = f["only_if"]
                 why = f.get("why")
                 if f.get("setting") and why and action.endswith(f"; {why}"):
                     # Pipecat's non-default strategy is a condition on the
@@ -1182,6 +1203,8 @@ def _fix_slot(p: dict) -> str:
             advice.append(text)
         if not advice:
             return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
+        if only_if:
+            advice.append(f"Only if {only_if}.")
     else:
         advice = [str(fx)]
     lines = "<br>".join(_esc(text) for text in advice)
@@ -1256,10 +1279,13 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                 words=None) -> str:
     dur = result["duration_sec"] or 1.0
     n = len(problems)
+    judged = _is_judged(result)
     if result["mode"] == "mono":
         verdict = (f'{n} long silence{"s" if n != 1 else ""}' if n else "No long silences found")
     elif n:
         verdict = f'{n} problem{"" if n == 1 else "s"} a caller would notice'
+    elif not judged:
+        verdict = "Not judged: the recording is not clear enough"
     else:
         verdict = "No turn-taking problems found"
     hop_by_track = {name: (dur / len(rms) if rms else 0.01) for name, rms in tracks}
@@ -1290,10 +1316,18 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         if swap.get("suspected"):
             body.append('<p class="note"><b>Check the channels.</b> '
                         f'{_esc(swap["reason"])}.</p>')
+    for fault in (result.get("signal_check") or {}).get("faults") or []:
+        text = fault["message"]
+        body.append(f'<p class="note"><b>Warning:</b> {_esc(text)}.</p>')
+    note = _scan.short_overlap_note(result.get("short_overlaps") or [])
+    if note:
+        body.append(f'<p class="note"><b>Note:</b> {_esc(note)}.</p>')
     for warning in result.get("input_warnings") or []:
         body.append(f'<p class="note"><b>Warning:</b> {_esc(warning)}</p>')
-    body.append(_tiles(scorecard, mono=result["mode"] == "mono"))
-    body.append(_incident_list(problems))
+    body.append(_tiles(scorecard, mono=result["mode"] == "mono",
+                       short=result.get("short_overlaps"), judged=judged))
+    if problems or judged:
+        body.append(_incident_list(problems))
     # timeline
     if result["mode"] == "mono":
         legend = '<span><span class="sw" style="background:var(--caller)"></span>mixed audio</span>'
@@ -1335,7 +1369,7 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                     f'<div class="note">{cost["priced_incidents"]} priced finding'
                     f'{"" if cost["priced_incidents"] == 1 else "s"}, your figures from '
                     f'{_esc(cost["source"])}.</div></section>')
-    well = went_well(scorecard, problems, dur)
+    well = went_well(scorecard, problems, dur) if judged else None
     if well:
         body.append(f'<section class="card well"><b>What went well.</b> {_esc(well)}</section>')
     url = feedback_url(version, verdict, problems)

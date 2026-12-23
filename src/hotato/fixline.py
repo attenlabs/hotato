@@ -369,6 +369,13 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
         # Pipecat's default is TurnAnalyzerUserTurnStopStrategy, which has no such wait.
         why += "; only if the bot uses SpeechTimeoutUserTurnStopStrategy, which is not Pipecat's default"
 
+    # Energy is not intent: a long "mm-hm" or a cough measures the same as an
+    # interruption, so only someone who listened can say the setting is wrong.
+    only_if = ("the caller was interrupting, not saying \"mm-hm\" "
+               f"(listen at {float(inc['t_sec']):.2f} s)"
+               if kind == BARGE_IN and inc.get("t_sec") is not None else None)
+    cond = f" if {only_if}" if only_if else ""
+
     current = None
     current_source = None
     if cfg is not None:
@@ -398,9 +405,9 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
         # No live read and the documented default already sits at the
         # bound: the move is to the bound itself, from wherever it is now.
         bound = "maximum" if row.direction == "raise" else "minimum"
-        return _entry(platform, kind, row, why, suggested=base, text=(
+        return _entry(platform, kind, row, why, suggested=base, only_if=only_if, text=(
             f"first setting to check ({platform}): {row.direction} {row.path} to "
-            f"{_fmt(row, base)}{unit}, its {bound}; {why}"))
+            f"{_fmt(row, base)}{unit}, its {bound}{cond}; {why}"))
     if suggested is None:
         bound = "maximum" if row.direction == "raise" else "minimum"
         text = (f"first setting to check ({platform}): {row.path} is already {_fmt(row, base)}, "
@@ -415,13 +422,13 @@ def fix_for(inc: dict, platform: str, cfg: Optional[dict] = None,
     else:
         head = f"{row.direction} {row.path} to {_fmt(row, suggested)}{unit}"
     return _entry(platform, kind, row, why, current=current,
-                  current_source=current_source, suggested=suggested,
-                  text=f"first setting to check ({platform}): {head}; {why}")
+                  current_source=current_source, suggested=suggested, only_if=only_if,
+                  text=f"first setting to check ({platform}): {head}{cond}; {why}")
 
 
 def _entry(platform: str, kind: str, row: Optional[_Row], why: str, *,
            current=None, current_source=None, suggested=None,
-           at_limit: bool = False, text: str) -> dict:
+           at_limit: bool = False, only_if: Optional[str] = None, text: str) -> dict:
     return {
         "platform": platform,
         "kind": DEAD_AIR if kind == _SILENCE else kind,
@@ -436,6 +443,8 @@ def _entry(platform: str, kind: str, row: Optional[_Row], why: str, *,
         "why": why,
         "doc": row.doc if row else None,
         "text": text,
+        # What a listener must confirm before this setting is the right one.
+        **({"only_if": only_if} if only_if else {}),
     }
 
 

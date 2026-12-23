@@ -10,7 +10,7 @@ hotato check call.wav --platform vapi
 ```text
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
@@ -27,7 +27,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 ```
 
 ```text
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - `--call-id` reads the config as it ran: Vapi call overrides, the Retell agent version.

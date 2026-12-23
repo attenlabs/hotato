@@ -22,6 +22,7 @@ uvx hotato check --demo --brief
 ```text
 [CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
   first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
+  only if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s)
 report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```

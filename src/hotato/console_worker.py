@@ -497,6 +497,9 @@ def score_session(
         record["reason"] = str(exc)
         return record
     candidates = scan["candidates"]
+    if not candidates and not scan["signal_check"]["judged"]:
+        record["reason"] = scan["signal_check"]["message"]
+        return record
     record["state"] = "SCORED"
     record["reason"] = (
         candidate_plain_english(candidates[0]) if candidates else None

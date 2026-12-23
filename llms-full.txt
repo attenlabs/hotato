@@ -26,6 +26,7 @@ uvx hotato check --demo --brief
 ```text
 [CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
   first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s
+  only if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s)
 report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
@@ -487,7 +488,7 @@ hotato check --demo --platform vapi
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
@@ -550,6 +551,7 @@ created hotato contract: pin-6b6440627a76-1-barge-in
   scorable: yes
   stored clip within limits: False
   measured: did_yield=False seconds_to_yield=n/a talk_over=2.50s
+            (check's 2.48s is the overlap inside the caller's speech; this 2.50s runs to the agent's yield or the window end)
 
 To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
 (plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)
@@ -1210,13 +1212,23 @@ floor-holding, not intent or transcription -- the scanner cannot know
 whether a caller sound was "mhm" or "stop", so what it reports is measured
 timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 
+## Calls that could not be judged
+
+When a voice is too quiet against the noise, or is also heard on the other
+channel at almost the same level, the report says "not judged" with the reason
+and what to change in the recording, and `hotato check` exits 2 if nothing was
+found. Read it as "unknown", never as "clean". A caller sound of up to 1.0 s
+that the agent talked through is shown as a short overlap to listen to and is
+not counted. The limits are in
+[METHODOLOGY.md](../METHODOLOGY.md#when-a-recording-is-not-judged).
+
 ## Which channel is the caller
 
 Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
 
-Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall. It only warns; it never swaps for you.
+Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall (at least 1.5 times as long once each side has 2 turns, since about equal talk time is an ordinary call the caller opened). It only warns; it never swaps for you.
 
-Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.
+Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The 1.5 margin came later: on 300 labelled calls where the caller often opens, false warnings fell from 82 to 21 and swaps caught from 141 to 119; on 186 recordings of this repository it stays at 0 false warnings and catches 135 swaps instead of 152. The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.
 
 
 ================================================================================
@@ -3332,6 +3344,7 @@ these rules (every onset, every gap, every tail).
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
 | `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
+| `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
@@ -3359,8 +3372,10 @@ halves were read. Both sets are reported side by side in the changelog and in
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
-What `scan` does not list on purpose: a brief caller burst the agent talks
-through. It is acoustically the same as a backchannel, and also as a quiet
+What `scan` does not count on purpose: a brief caller burst the agent talks
+through. It is shown ("1 short overlap (0.71 s) not counted: could be an
+"mm-hm" or a "stop"; listen at 1.50 s", `short_overlaps` in the JSON), never
+counted, and no report says that the caller did not interrupt. It is acoustically the same as a backchannel, and also as a quiet
 interruption (`corpus/vapi-defaults` script 10, "half-volume interrupt", is
 one). Two cues were measured and neither was adopted: a re-attempt (the caller
 starts again within a few seconds with no agent pause between) recovers that
@@ -3369,6 +3384,40 @@ in runs; and the optional transcript layer (`--transcribe`) is documented never
 to change a timing result and needs `faster-whisper`, so it is not used. Where
 a missed quiet interruption matters, score the moment with `hotato check`
 or `--expect yield`, which does not use the scan listing.
+
+### When a recording is not judged
+
+`src/hotato/signal_check.py` asks, for every two-channel recording, whether each
+voice is clear enough on its own channel for the answer to be trusted. The result
+is the `signal_check` block (`judged`, `message`, `faults`) of `hotato check`,
+`hotato scan` and the folder report. A clean call has no faults and prints
+nothing.
+
+| Fault | Measured | Not judged when |
+|---|---|---|
+| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded |
+| a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the copy is within 6 dB of the voice itself. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+
+The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
+synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
+and every answer was right from 10 dB. The clean labelled calls measure about
+42 dB or more.
+
+The level of a recording does not matter by itself: the same call from -6 to
+-48 dBFS gives the same incidents at the same times.
+
+What "not judged" does:
+
+- `hotato check FILE` with nothing found exits 2 and still writes the report;
+  with something found it reports it, says "not fully judged" and keeps exit 0.
+  With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
+- A folder check lists the call as `[not judged]`, apart from `[clean]` and from
+  `[silence only]` (one mixed channel, where only silences can be measured). The
+  call leaves the Voice Stability Score unless it holds a critical incident.
+  `--fail-on` exits 2 for it.
+- A call with crosstalk cannot be pinned, because the contract scorer measures
+  the raw channels and would count the copy as speech.
 
 ### Step 1, per-frame RMS
 
@@ -5126,7 +5175,9 @@ Rule 1, who speaks first. Both of these hold:
 
 1. the channel mapped as the caller starts speaking first, at least 1.0 s before
    the channel mapped as the agent (or the agent channel never speaks), and
-2. the channel mapped as the caller speaks for longer overall.
+2. the channel mapped as the caller speaks for longer overall: at least 1.5 times
+   as long when each channel has 2 or more speech turns, since about equal talk
+   time in an exchange is an ordinary call the caller opened.
 
 Rule 2, talk-time shape, for calls where the caller really does speak first.
 Each channel has at least 2 speech turns, and the channel mapped as the caller:
@@ -5166,6 +5217,17 @@ the caller-first call rule 1 cannot see: a new user's own caller-first call,
 and a caller-first test call built from the bundled demo calls, both warn
 swapped and stay quiet in order. The 2-turn floor keeps it off one-turn clips
 where the caller cuts the agent off at once (two suite clips fire without it).
+
+The 1.5 margin in rule 1 (22 Dec 2026), both rules on, measured without and with
+it, each recording in its correct order and swapped:
+
+| Set | Recordings | False warnings, without | with | Warned when swapped, without | with |
+|---|---:|---:|---:|---:|---:|
+| TurnFault-2ch labelled calls (from their labelled speech times) | 300 | 82 | 21 | 141 | 119 |
+| This repository's two-channel recordings | 186 | 0 | 0 | 152 | 135 |
+
+The labelled calls often open with the caller, which this repository's own
+recordings do not, so they are where a false warning shows.
 
 Limits: all but the 12 Vapi test calls are this repository's fixtures, which
 put the agent first by design. An outbound call where the person answers,
@@ -5350,7 +5412,7 @@ Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
 - `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
-- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, or, on a FOLDER with --fail-on, any file that could not be analysed (named on stderr), even when the others are clean
+- `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level), or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
 
 Example:
 
@@ -7150,7 +7212,7 @@ hotato check call.wav --platform vapi
 ```text
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
@@ -7167,7 +7229,7 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 ```
 
 ```text
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds from 0.3 to 0.2 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
 ```
 
 - `--call-id` reads the config as it ran: Vapi call overrides, the Retell agent version.
@@ -9575,7 +9637,7 @@ check --demo: the call bundled in this install
 hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
   [CRITICAL] Did not stop when interrupted (barge-in)  t=2.00s  overlap=2.48s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 2.48 s without going quiet within 3.0 s
-      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s; talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
+      first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/local/listen-apx-6b6440627a76.html
   pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
@@ -14174,6 +14236,20 @@ crosstalk, mu-law) stay hard: 11.6% per-event precision on the held-out half
 `main` gives 27.4. On their held-out half the change finds more talk-overs (8 to
 9 of 20) and missed barge-ins (3 to 7 of 21), and no longer finds one planted
 dead-air fault (18/18 to 17/18); unanswered turns stay 15/15.
+
+Taking one voice's leak out of the other's channel before anything is counted
+(22 Dec 2026, `METHODOLOGY.md`, "When a recording is not judged") changes only
+the stress calls. The clean halves and the dev set above give the same flags.
+
+| Stress calls | Flags | Per-event precision | False alarms per clean minute | Talk-overs found | Missed barge-ins found |
+|---|---|---|---|---|---|
+| held-out half, before | 641 | 11.6% | 16.10 | 9/20 | 7/21 |
+| held-out half, after | 163 | 45.4% | 3.18 | 20/20 | 21/21 |
+| development half, before | 122 | 47.5% | 2.23 | 13/14 | 15/15 |
+| development half, after | 123 | 47.2% | 2.23 | 13/14 | 15/15 |
+
+The one added flag on the development half is a real 0.27 s overlap in a noisy
+call, just over the 0.25 s a talk-over needs to be listed.
 
 One talk-over stays one incident across a pause of up to 0.25 s in either voice,
 and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over

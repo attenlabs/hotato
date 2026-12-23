@@ -115,6 +115,7 @@ these rules (every onset, every gap, every tail).
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
 | `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
+| `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
 | `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
@@ -142,8 +143,10 @@ halves were read. Both sets are reported side by side in the changelog and in
 voices and one generator, so read them as a check against over-fitting the 24
 calls, not as a field accuracy.
 
-What `scan` does not list on purpose: a brief caller burst the agent talks
-through. It is acoustically the same as a backchannel, and also as a quiet
+What `scan` does not count on purpose: a brief caller burst the agent talks
+through. It is shown ("1 short overlap (0.71 s) not counted: could be an
+"mm-hm" or a "stop"; listen at 1.50 s", `short_overlaps` in the JSON), never
+counted, and no report says that the caller did not interrupt. It is acoustically the same as a backchannel, and also as a quiet
 interruption (`corpus/vapi-defaults` script 10, "half-volume interrupt", is
 one). Two cues were measured and neither was adopted: a re-attempt (the caller
 starts again within a few seconds with no agent pause between) recovers that
@@ -152,6 +155,40 @@ in runs; and the optional transcript layer (`--transcribe`) is documented never
 to change a timing result and needs `faster-whisper`, so it is not used. Where
 a missed quiet interruption matters, score the moment with `hotato check`
 or `--expect yield`, which does not use the scan listing.
+
+### When a recording is not judged
+
+`src/hotato/signal_check.py` asks, for every two-channel recording, whether each
+voice is clear enough on its own channel for the answer to be trusted. The result
+is the `signal_check` block (`judged`, `message`, `faults`) of `hotato check`,
+`hotato scan` and the folder report. A clean call has no faults and prints
+nothing.
+
+| Fault | Measured | Not judged when |
+|---|---|---|
+| a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded |
+| a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the copy is within 6 dB of the voice itself. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+
+The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
+synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
+and every answer was right from 10 dB. The clean labelled calls measure about
+42 dB or more.
+
+The level of a recording does not matter by itself: the same call from -6 to
+-48 dBFS gives the same incidents at the same times.
+
+What "not judged" does:
+
+- `hotato check FILE` with nothing found exits 2 and still writes the report;
+  with something found it reports it, says "not fully judged" and keeps exit 0.
+  With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
+- A folder check lists the call as `[not judged]`, apart from `[clean]` and from
+  `[silence only]` (one mixed channel, where only silences can be measured). The
+  call leaves the Voice Stability Score unless it holds a critical incident.
+  `--fail-on` exits 2 for it.
+- A call with crosstalk cannot be pinned, because the contract scorer measures
+  the raw channels and would count the copy as speech.
 
 ### Step 1, per-frame RMS
 
