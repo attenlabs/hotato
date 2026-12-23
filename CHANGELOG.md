@@ -11,10 +11,18 @@ Every entry reports millisecond measurement error and a confusion matrix. See `d
 **Read this before you update.** A hold test can change from fail to pass, and a yield test from pass to fail:
 
 - An agent that pauses for less than 0.70 s and goes on once the caller is done no longer counts as having yielded. This applies to `hotato check --onset`, `run`, reports and new contracts on two-channel recordings. The output says "not counted as a yield: the agent paused for 0.40 s and went on talking", and `signals.pause` holds the times. If the agent stops for good later, the time to yield and the talk-over are measured to that later stop. An agent that comes back while the caller is still talking still counts as having yielded.
+- `hotato check` says "not judged" when a voice is too quiet, too noisy or heard on the other channel. It exits 2 (was 0) if it found nothing else, and folder checks with `--fail-on` exit 2 for such a call. It is never scored as clean.
 - Contracts you already pinned keep the old reading and their verdict. Pin a call again to move it to the new one. `run_single(short_pauses_yield=True)` gives the old reading in Python.
 - The JSON `exit_code` keeps its 2.7 meaning, so it does not follow this change: it stays 1 on a hold that now passes, and 0 on a yield test that now fails. The process status is right in both cases. In a script, read `summary.failed` or call `hotato.core.process_exit_code(env)`.
 - In `corpus/real`, 2 of the 6 falsely failed holds now pass and all 6 real yields are still found. 4 of the 7 holds still fail. `METHODOLOGY.md` (Step 5b) has the larger measurement and what the rule does not fix.
 
+- One interruption with a short pause in it is one incident, timed at its first word, at any recording level.
+- One voice leaking onto the other's channel is taken out before counting. The call is marked and cannot be pinned.
+- Short overlaps are shown with the time to listen at, and are not counted.
+- Setting advice now depends on a listener confirming the interruption.
+- The swapped-channels warning no longer fires on calls where both sides talk about equally. It also catches fewer real swaps: 135 of 186 on the repository's recordings, was 152 (`docs/CHANNELS.md`).
+- `hotato pin` explains why its talk-over differs from the overlap in `check`.
+- Folder checks list "silence only" and "not judged" apart from "clean".
 - A battery that one setting cannot fix now says so and names what to try. JSON keys are unchanged.
 - The README states where the yield verdict fails, and its quickstart replays against the bundled stand-in first.
 - `init starter` and `init ci` now gate with `hotato prove --contracts`, with the same JUnit, JSON result and job summary.
