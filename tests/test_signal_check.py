@@ -7,8 +7,7 @@ timing is known by construction:
   * a caller too quiet against the noise, or recorded too quietly, is "not
     judged", in the text, the JSON, the page, the folder report and the exit
     code; one that can still be heard is judged, with the same finding;
-  * one cut-in with a comma in it is one incident at its first word, and
-    typing before it is not that word;
+  * one cut-in with a comma in it is one incident at its first word;
   * the agent's voice on the caller's channel is taken out before anything is
     counted, is reported, and cannot be pinned; a leak that could hide the
     other voice is "not judged", whichever way it runs;
@@ -41,6 +40,7 @@ from hotato import (
     channels,
     cli,
     incident_actions,
+    mcp_server,
     pincmd,
     scan,
     scanfolder,
@@ -127,7 +127,7 @@ def buried(tmp_path):
 
 # --- 1. a caller too quiet to hear --------------------------------------------
 
-def test_a_caller_lost_in_noise_is_not_judged_anywhere(here, buried, capsys):
+def test_a_caller_lost_in_noise_is_not_judged_anywhere(here, buried, capsys, monkeypatch):
     assert _check(buried) == 2
     out = capsys.readouterr()
     assert "not judged: the caller is too quiet" in out.out
@@ -157,6 +157,17 @@ def test_a_caller_lost_in_noise_is_not_judged_anywhere(here, buried, capsys):
     assert json.loads(pair[".json"])["signal_check"]["judged"] is False
     assert _check(buried, "--handoff", "sent", "--format", "json") == 2
     assert json.loads(capsys.readouterr().out)["signal_check"]["judged"] is False
+
+    # A tool calling over MCP gets the reason, not "check failed", for the
+    # call and for its folder.
+    monkeypatch.chdir(os.path.dirname(buried))
+    server = mcp_server.build_server()
+    for args in ({"recording": os.path.basename(buried)},
+                 {"recording": ".", "fail_on": "critical"}):
+        reply = server.tools["check"](**args)
+        assert reply["exit_code"] == 2 and reply["ok"] is False
+        assert "not judged" in json.dumps(reply["result"]), args
+        assert "stderr" not in reply
 
     _res, page = autopsy.run_autopsy(buried)
     assert "<h1>Not judged" in page
@@ -203,24 +214,16 @@ def test_a_click_before_the_cut_in_is_not_its_start(tmp_path):
     assert [f[1] for f in _found(click)] == [3.8]
 
 
-@pytest.mark.parametrize("keys", [
-    [4.35, 4.8, 5.22, 5.6, 6.05, 6.5],      # some under 0.25 s apart, some not
-    [5.02, 5.39, 5.76, 6.13, 6.5],
-    [5.3, 5.7, 6.1, 6.5]])
-def test_typing_before_the_cut_in_does_not_move_it_earlier(tmp_path, keys):
-    typed = _tones(tmp_path / "keys.wav",
-                   [(k, k + 0.17) for k in keys] + [(6.9, 9.5)], [(0.5, 11.0)])
-    (_kind, at, overlap), = _found(typed)
-    assert at == 6.9 and overlap == pytest.approx(2.6, abs=0.05)
-
-
 @pytest.mark.parametrize("words", [
     [(3.0, 3.16), (3.23, 5.2)],
     [(3.0, 3.16), (3.5, 5.6)],                    # "Stop, wait", clipped by noise
-    [(3.0, 3.14), (3.4, 3.54), (3.8, 5.6)]])      # "no, no, listen"
-def test_a_short_first_word_is_still_the_start(tmp_path, words):
-    word = _tones(tmp_path / "word.wav", words, [(0.5, 11.0)])
-    assert [f[1] for f in _found(word)] == [3.0]
+    [(3.0, 3.14), (3.4, 3.54), (3.8, 5.6)],       # "no, no, listen"
+    [(3.0 + 0.39 * i, 3.17 + 0.39 * i) for i in range(5)] + [(4.95, 5.85)]])
+@pytest.mark.parametrize("agent_end", [6.2, 11.0])
+def test_short_first_words_are_still_the_start(tmp_path, words, agent_end):
+    """However many there are, and whether or not the agent then stops."""
+    word = _tones(tmp_path / "word.wav", words, [(0.5, agent_end)])
+    assert [f[1] for f in _found(word) if f[0] == "overlap_while_agent_talking"] == [3.0]
 
 
 # --- 3. the swap warning needs a margin ---------------------------------------

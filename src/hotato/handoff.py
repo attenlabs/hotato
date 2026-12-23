@@ -117,6 +117,7 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
                   no_call_id: bool = False, now: Optional[datetime.datetime] = None) -> dict:
     """The ``hotato.handoff.v1`` document for one autopsy ``result``."""
     from . import __version__
+    from .autopsy import MONO_SCOPE_NOTE
 
     mapping = result.get("channel_mapping") or {}
     swap = (mapping.get("swap_check") or {}).get("suspected")
@@ -171,6 +172,8 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
         "signal_check": {
             "judged": _is_judged(result),
             "faults": (result.get("signal_check") or {}).get("faults") or []},
+        # One mixed channel: only silences were measured.
+        "scope_note": None if result["mode"] == "stereo" else MONO_SCOPE_NOTE,
         "incidents": incidents,
         "how_to_reproduce": (
             "The recording stays with whoever owns the call. Run the retest "
@@ -239,9 +242,12 @@ def render_handoff_html(doc: dict) -> str:
     body = "".join(f'<p><b>Recording fault:</b> {_e(f["message"])}.</p>'
                    for f in signal["faults"])
     body += "".join(parts) or (
-        "<p>No incidents were found in this call.</p>" if signal["judged"] else
         "<p>Nothing was found, but this call was not judged: do not read it as "
-        "clean.</p>")
+        "clean.</p>" if not signal["judged"] else
+        "<p>No long silences were found in this call.</p>" if doc.get("scope_note")
+        else "<p>No incidents were found in this call.</p>")
+    if doc.get("scope_note"):
+        body = f'<p>{_e(doc["scope_note"])}</p>' + body
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'

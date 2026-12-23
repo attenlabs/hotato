@@ -359,6 +359,22 @@ def test_mcp_check_rejects_audio_without_include_audio(work):
     assert list((work / "hotato-output").rglob("*contains-audio*"))
 
 
+def test_a_one_channel_handoff_says_what_was_not_measured(work, capsys):
+    import wave
+
+    with wave.open("mono.wav", "wb") as f:
+        f.setparams((1, 2, 8000, 0, "NONE", ""))
+        f.writeframes(b"".join(int(6000 * (1 if i // 20 % 2 else -1)).to_bytes(2, "little", signed=True)
+                               for i in range(24000)))
+    assert cli.main(["check", "mono.wav", "--handoff", "sent"]) == 0
+    capsys.readouterr()
+    (page,), (doc,) = [[p.read_text(encoding="utf-8") for p in (work / "sent").glob(g)]
+                       for g in ("*.html", "*.json")]
+    assert "talk-over and barge-in attribution comes from a two-channel recording" in page
+    assert "No long silences were found" in page and "No incidents were found" not in page
+    assert json.loads(doc)["scope_note"].startswith("Mono scope")
+
+
 def test_mcp_check_out_names_the_handoff(work):
     server = mcp_server.build_server()
     shutil.copy(DEMO, work / "call.wav")
