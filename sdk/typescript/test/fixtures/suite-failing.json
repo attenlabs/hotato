@@ -159,9 +159,9 @@
         "detail": "The caller only signalled 'I'm listening' (mhm / right / okay) but the agent stopped mid-thought. You can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' will also ignore 'stop'. This is a discrimination problem, not a threshold problem.",
         "knob": null,
         "pointer": {
-          "layer": "a learned engagement-control / addressee-detection layer",
-          "what": "This is a discrimination problem, not a threshold problem: telling a genuine bid for the floor apart from a backchannel or speech that was not addressed to the agent. No single timing threshold separates them - you can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' also ignores 'stop'. Separating them needs a signal for 'is this speech addressed to me, and is it a real bid for the floor' - not a config knob.",
-          "honest_scope": "No single timing threshold separates them. Where your stack provides an interruption/backchannel classifier, use it; the general case calls for a learned engagement-control / addressee-detection layer. The audio-only turn-taking case shown here is the hardest modality for it. Treat this as a pointer to the KIND of fix the failure needs, not a benchmarked claim: bring your own recordings and measure."
+          "layer": "one setting cannot fix both calls; where your platform has it, require a minimum number of words before an interruption counts, then re-run both calls",
+          "what": "A threshold that ignores 'mhm' also delays or drops 'stop', so moving it trades one failing call for the other.",
+          "honest_scope": "What to try, where your platform has it: a minimum number of words before an interruption counts, a list of backchannel words that do not interrupt, or a backchannel-aware interruption mode. None of these is certain to separate the two calls, so re-run both after each change. docs/FIX.md lists the settings per platform."
         }
       },
       "audio_provenance": {
@@ -205,18 +205,18 @@
       "detail": "The caller only signalled 'I'm listening' (mhm / right / okay) but the agent stopped mid-thought. You can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' will also ignore 'stop'. This is a discrimination problem, not a threshold problem.",
       "knob": null,
       "pointer": {
-        "layer": "a learned engagement-control / addressee-detection layer",
-        "what": "This is a discrimination problem, not a threshold problem: telling a genuine bid for the floor apart from a backchannel or speech that was not addressed to the agent. No single timing threshold separates them - you can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' also ignores 'stop'. Separating them needs a signal for 'is this speech addressed to me, and is it a real bid for the floor' - not a config knob.",
-        "honest_scope": "No single timing threshold separates them. Where your stack provides an interruption/backchannel classifier, use it; the general case calls for a learned engagement-control / addressee-detection layer. The audio-only turn-taking case shown here is the hardest modality for it. Treat this as a pointer to the KIND of fix the failure needs, not a benchmarked claim: bring your own recordings and measure."
+        "layer": "one setting cannot fix both calls; where your platform has it, require a minimum number of words before an interruption counts, then re-run both calls",
+        "what": "A threshold that ignores 'mhm' also delays or drops 'stop', so moving it trades one failing call for the other.",
+        "honest_scope": "What to try, where your platform has it: a minimum number of words before an interruption counts, a list of backchannel words that do not interrupt, or a backchannel-aware interruption mode. None of these is certain to separate the two calls, so re-run both after each change. docs/FIX.md lists the settings per platform."
       }
     }
   ],
   "funnel": {
-    "reason": "This battery fails on BOTH axes at once: it missed a genuine interruption AND it false-triggered on a backchannel. No single sensitivity threshold can fix both - turning it up to catch the interruption makes the backchannel worse, and vice versa. That is the signal that the agent needs a discriminating layer, not a different threshold.",
+    "reason": "This battery fails on BOTH axes at once: the agent missed a real interruption AND stopped for a backchannel. One setting cannot fix both calls: a more sensitive agent stops for more backchannels, a less sensitive one misses more interruptions.",
     "pointer": {
-      "layer": "a learned engagement-control / addressee-detection layer",
-      "what": "This is a discrimination problem, not a threshold problem: telling a genuine bid for the floor apart from a backchannel or speech that was not addressed to the agent. No single timing threshold separates them - you can raise a words-to-interrupt threshold, but the same threshold that ignores 'mhm' also ignores 'stop'. Separating them needs a signal for 'is this speech addressed to me, and is it a real bid for the floor' - not a config knob.",
-      "honest_scope": "No single timing threshold separates them. Where your stack provides an interruption/backchannel classifier, use it; the general case calls for a learned engagement-control / addressee-detection layer. The audio-only turn-taking case shown here is the hardest modality for it. Treat this as a pointer to the KIND of fix the failure needs, not a benchmarked claim: bring your own recordings and measure."
+      "layer": "one setting cannot fix both calls; where your platform has it, require a minimum number of words before an interruption counts, then re-run both calls",
+      "what": "A threshold that ignores 'mhm' also delays or drops 'stop', so moving it trades one failing call for the other.",
+      "honest_scope": "What to try, where your platform has it: a minimum number of words before an interruption counts, a list of backchannel words that do not interrupt, or a backchannel-aware interruption mode. None of these is certain to separate the two calls, so re-run both after each change. docs/FIX.md lists the settings per platform."
     }
   },
   "exit_code": 1,

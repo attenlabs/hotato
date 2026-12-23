@@ -61,7 +61,7 @@ a version bump.
 * `do_not_patch` -- the threshold funnel: the battery missed an
   interruption it should have caught AND false-stopped on a backchannel.
   No single sensitivity threshold fixes both; the fix class is
-  engagement-control. This adds one COMPOSITE battery-level attribution
+  `engagement-control` ([FIX.md](FIX.md#when-one-setting-cannot-fix-both)). This adds one COMPOSITE battery-level attribution
   (`event_id: null`, `type: threshold_funnel`) alongside the two
   per-event attributions it explains.
 

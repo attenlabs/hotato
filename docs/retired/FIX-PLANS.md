@@ -180,16 +180,16 @@ real interruption AND yields to a bare backchannel.
   "schema": "hotato.fixplan.v1",
   "target": {"stack": "generic", "inspected": false},
   "finding": "threshold_funnel",
-  "hypothesis": "The battery missed a genuine interruption and also stopped for a backchannel. One sensitivity threshold cannot satisfy both: raising it to hold through backchannels drops real interruptions, lowering it to catch interruptions yields to backchannels. The failure class is discrimination, not calibration.",
+  "hypothesis": "The battery missed a genuine interruption and also stopped for a backchannel. One sensitivity threshold cannot satisfy both: raising it to hold through backchannels drops real interruptions, lowering it to catch interruptions yields to backchannels. No value of that one threshold passes both calls.",
   "config_only_safe": false,
   "decision": "do_not_tune_single_threshold",
   "changes": [],
   "recommended_fix": {
     "class": "engagement-control",
     "examples": [
-      "enable adaptive interruption handling where available",
-      "use a backchannel-aware interruption classifier",
-      "add addressee/turn-intent discrimination before stopping TTS"
+      "where the platform has it, require a minimum number of words before an interruption counts",
+      "where the platform has it, turn on backchannel-aware interruption handling or list backchannel words that do not interrupt",
+      "re-run a real-interruption call and a backchannel call after each change"
     ]
   },
   "required_verification": ["real_interruption_fixture_must_pass",

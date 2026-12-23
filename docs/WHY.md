@@ -67,8 +67,8 @@ recorded calls, not synthetic fixtures (`corpus/vapi-defaults/README.md`).
   isn't scorable yet -- a turn-taking regression blocks a merge like a
   failing unit test.
 - **Routes every failure to a fix class.** `config` names the setting to
-  change; `engagement-control` names it as a classification problem
-  (telling "mhm" from "stop") so you don't retune a setting that can't win.
+  change; `engagement-control` says one setting cannot fix both calls
+  ("mhm" and "stop"), and what to try instead.
 
 ## What Hotato measures, and where it stops
 

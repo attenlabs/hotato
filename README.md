@@ -109,31 +109,36 @@ Run the demo in an empty directory so its contract stays separate from yours.
    `hotato check call.wav --handoff` (no audio). To listen yourself:
    `hotato check call.wav`; that view, in `hotato-output/local/`, contains audio. [Audio handling](SECURITY.md#audio-handling)
 
-5. **Prove.** Check the saved recording first.
-
-   ```bash
-   hotato prove --contracts contracts
-   ```
-
-   The first line tells you what failed:
-
-   ```text
-   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
-   ```
-
-   This exits 1. Editing your agent can't change the recording.
-   Now replay the same caller against a bundled stand-in that yields:
+5. **Prove.** Replay the pinned caller against an agent and score the new call.
+   This uses a bundled stand-in that yields. It is not your agent.
+   `demo` runs `python -m hotato.demo_agent --fixed` with hotato's own Python.
 
    ```bash
    hotato prove --contracts contracts --replay-agent demo
    ```
 
-   This passes on the demo contract. `demo` runs the equivalent of
-   `python -m hotato.demo_agent --fixed`. Replace it with your own [replay target](docs/REPLAY.md).
+   ```text
+   PASS: pinned caller replayed against the agent.
+   ```
+
+   **Your agent goes here:** replace `demo` with your own, for example
+   `--replay-agent 'cmd:python your_agent.py'`. That program reads the caller audio and writes agent audio
+   using the [replay protocol](docs/REPLAY.md#the-protocol-hotatoreplayv1). LiveKit, Pipecat and Vapi have
+   [their own targets](docs/REPLAY.md#agent-targets).
+
+   Second option, with no agent: re-score the saved recording.
+
+   ```bash
+   hotato prove --contracts contracts
+   ```
+
+   ```text
+   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
+   ```
+
+   This exits 1: the saved clip still has the talk-over. Editing your agent can't change the recording.
 
    To run on pull requests, save this workflow as `.github/workflows/voice-qa.yml`.
-   This runs the frozen check and stays red on the demo. To test your PR build,
-   add `replay-agent` under `with` as shown in the [replay workflow](docs/CI.md#replay-the-pinned-caller-against-the-pr-build).
 
    ```yaml
    on: [pull_request]
@@ -146,7 +151,12 @@ Run the demo in an empty directory so its contract stays separate from yours.
            with:
              contracts: contracts/
              hotato-version: 2.10.0
+             replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
    ```
+
+   With `demo` left in, a pass says nothing about your agent. See the
+   [replay workflow](docs/CI.md#replay-the-pinned-caller-against-the-pr-build) for a real one.
+   Delete the `replay-agent` line to run the frozen check instead; it stays red on the demo.
 
    [Full walkthrough and output](docs/GETTING-STARTED.md) · [Action inputs](action.yml) · [CI setup](docs/CI.md)
 
@@ -157,6 +167,11 @@ without seeing the annotated start time. The benchmark takes the absolute differ
 
 On 13 clips from the [AMI Meeting Corpus](corpus/real/README.md), the
 median error between measured caller-onset and the human word-alignment label is **20 ms**.
+
+That figure is about onset time, not about the verdict. Two limits on the yield verdict:
+
+- On 6 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
+- In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](docs/BENCHMARK.md).
 
 <img src="docs/media/onset-error.svg" alt="Absolute caller-onset error on 13 AMI clips: median 20 ms. One clip had 1,430 ms error at the default settings." width="820">
 

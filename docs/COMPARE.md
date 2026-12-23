@@ -89,7 +89,7 @@ recordings to pin and gate the timing failures.
 A hotato example that shows a call failing on a named stack is labelled a
 **provider-default** run: one assistant, one configuration, one date, one
 scripted caller, on that provider's out-of-the-box interruption settings. It
-demonstrates the threshold funnel scoped to that one run. Any stack, tuned, can
+shows that one setting could not fix both calls, in that one run. Any stack, tuned, can
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 

@@ -212,7 +212,7 @@ def _starter_workflow_yaml(stack: str) -> str:
         "# normal starting state.",
         "#",
         "#   contracts/*.hotato   -- `hotato pin`, re-scored by "
-        "`hotato contract verify`",
+        "`hotato prove --contracts contracts`",
         "",
         "name: hotato",
         "",
@@ -239,8 +239,9 @@ def _starter_workflow_yaml(stack: str) -> str:
         "your agent)",
         "        run: |",
         '          if compgen -G "contracts/*.hotato" > /dev/null; then',
-        "            hotato contract verify contracts --junit hotato.xml "
-        '--step-summary "$GITHUB_STEP_SUMMARY" --format json > contracts-verify.json',
+        "            hotato prove --contracts contracts --contracts-junit "
+        'hotato.xml --contracts-result contracts-verify.json '
+        '--step-summary "$GITHUB_STEP_SUMMARY"',
         "          else",
         '            echo "::notice::no contracts pinned: nothing was checked"',
         '            echo "Evidence: none. No contracts are pinned, so nothing '
@@ -339,6 +340,7 @@ def _starter_gitignore() -> str:
         "hotato.xml\n"
         "contracts-verify.json\n"
         ".hotato-cache/\n"
+        ".hotato/proofs/\n"
         "\n"
         "/reports/*.html\n"
         "/reports/*.json\n"
@@ -374,7 +376,7 @@ def _starter_contracts_readme() -> str:
         "\n"
         "Re-score the stored clips (offline; this does not run your agent):\n"
         "\n"
-        "    hotato contract verify contracts --junit hotato.xml\n"
+        "    hotato prove --contracts contracts\n"
         "\n"
         "To test the agent, replay each pinned caller against it:\n"
         "\n"
@@ -404,9 +406,8 @@ def _starter_reports_readme() -> str:
     return (
         "# reports\n"
         "\n"
-        "Where `hotato check --out` and `hotato contract verify --html` "
-        "write\n"
-        "their self-contained HTML/JSON output "
+        "Where `hotato check --out` writes\n"
+        "its self-contained HTML/JSON output "
         "(`reports/<name>.html`,\n"
         "`reports/<name>.json`). This is local/CI scratch (see "
         "`.gitignore`)\n"
@@ -685,7 +686,7 @@ def starter_result_json(result: dict) -> dict:
 #
 # The gate step is the SAME command the starter workflow pins (and
 # tests/test_init_starter.py cross-checks against the live CLI): `hotato
-# contract verify contracts --junit hotato.xml`. It is guarded so an empty
+# prove --contracts contracts`. It is guarded so an empty
 # contracts/ directory is a normal starting state, never a red
 # pipeline; once one exists, hotato's non-zero exit fails the job. The
 # generated config pins the CURRENT package version (the hotato that wrote
@@ -731,8 +732,8 @@ def _ci_gate_lines(hotato_bin: str = "hotato") -> tuple:
     the starter workflow and docs/CI.md pin."""
     contracts = [
         "if ls contracts/*.hotato > /dev/null 2>&1; then",
-        f"  {hotato_bin} contract verify contracts --junit hotato.xml "
-        "--format json > contracts-verify.json",
+        f"  {hotato_bin} prove --contracts contracts --contracts-junit "
+        "hotato.xml --contracts-result contracts-verify.json",
         "else",
         '  echo "no contracts yet -- see docs/CONTRACTS.md in the hotato repo"',
         "fi",
@@ -1634,16 +1635,16 @@ def scaffold_auto(root: str, out_dir: str, *, force: bool = False) -> dict:
     )
     # The gate command, GUARDED exactly like the CI job this scaffold generates
     # (.github/workflows/hotato-contracts.yml): a freshly scaffolded contracts/ is
-    # empty, and a bare `hotato contract verify contracts` on an empty directory is
+    # empty, and a bare `hotato prove --contracts contracts` on an empty directory is
     # a usage error (exit 2) -- so printing it unguarded errors on its own scaffold.
     # The guard makes the empty scaffold a clean no-op (exit 0), then re-scores the
-    # first contract once it exists (preserving verify's real 0/1 exit), matching
+    # first contract once it exists (preserving prove's exit code), matching
     # the CI job's "empty contracts/ is a normal starting state, a no-op, never a
     # failure". Wrapped in `sh -c` so the empty-glob guard is shell-agnostic (a
     # user's zsh `nomatch` never aborts it before the else branch runs).
     verify = (
         "sh -c 'if ls contracts/*.hotato >/dev/null 2>&1; then "
-        "hotato contract verify contracts --junit hotato.xml; "
+        "hotato prove --contracts contracts --contracts-junit hotato.xml; "
         "else echo \"no contracts yet -- add your first with the baseline "
         "above, then this gate runs\"; fi'"
     )

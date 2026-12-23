@@ -176,6 +176,15 @@ def test_systemic_funnel_is_vendor_neutral_no_product_claim():
     assert "learn_more" not in funnel["pointer"]
 
 
+def test_both_axes_text_is_plain_help_not_a_pitch():
+    both = [_ev(False, True, False, "x"), _ev(False, False, True, "y")]
+    text = " ".join(_all_strings(systemic_pointer(both))).lower()
+    for pitch in ("learned", "engagement-control", "addressee", "discriminat"):
+        assert pitch not in text, pitch
+    assert "minimum number of words" in text
+    assert "re-run both" in text
+
+
 def test_no_accuracy_percentage_in_any_fix_map_text():
     """No '%' and no 'accuracy' claim anywhere in the emitted fix map / funnel."""
     env = run_suite(suite="barge-in")

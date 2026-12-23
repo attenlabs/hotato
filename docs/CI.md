@@ -54,7 +54,7 @@ It writes these files, and refuses to overwrite one that is there unless you pas
 
 | File | What it is |
 |---|---|
-| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato contract verify contracts --junit hotato.xml`. Passes while `contracts/` is empty. |
+| `.github/workflows/hotato-contracts.yml` | on every push and pull request and once a week: `hotato prove --contracts contracts`. Passes while `contracts/` is empty. |
 | `hotato.yaml` | the folders and the stack you chose |
 | `HOTATO.md` | the next steps |
 | `contracts/` | where `hotato pin` puts the moments CI checks |
@@ -477,7 +477,7 @@ hotato init ci --system circleci   # .circleci/config.yml
 
 Every generated config does the same three things: install the pinned
 hotato version (the one that generated the file), verify `contracts/`
-with `hotato contract verify`, and publish its JSON result
+with `hotato prove --contracts contracts`, and publish its JSON result
 (`contracts-verify.json`) and the JUnit file (`hotato.xml`). A regression exits
 non-zero and fails the pipeline. An empty `contracts/` directory is a normal
 starting state: the gate does nothing until your first contract lands.

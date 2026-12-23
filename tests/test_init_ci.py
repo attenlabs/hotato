@@ -33,7 +33,7 @@ EXPECTED_FILES = {
     "circleci": ".circleci/config.yml",
 }
 
-_CONTRACT_GATE = "hotato contract verify contracts --junit hotato.xml"
+_CONTRACT_GATE = "hotato prove --contracts contracts --contracts-junit hotato.xml"
 
 
 def _generated_text(tmp_path, system):
@@ -150,7 +150,7 @@ def test_jenkinsfile_is_a_declarative_pipeline(tmp_path):
     assert "allowEmptyArchive: true" in text
     # The venv-scoped binary keeps every stage on the one pinned install.
     assert f".hotato-venv/bin/pip install hotato=={__version__}" in text
-    assert ".hotato-venv/bin/hotato contract verify contracts" in text
+    assert ".hotato-venv/bin/hotato prove --contracts contracts" in text
     # Balanced Groovy braces (a cheap structural parse for a non-YAML file).
     assert text.count("{") == text.count("}")
 
@@ -274,7 +274,7 @@ def test_generated_config_flags_are_real(tmp_path, system):
     flags_used = set(re.findall(r"--[a-z][a-z-]*", text))
     manifest = cli_json(["describe"])
     real_flags = set()
-    for name in ("contract verify", "init ci"):
+    for name in ("prove", "init ci"):
         cmd = _find_subcommand(manifest, name)
         assert cmd is not None, name
         real_flags |= _flag_names(cmd)

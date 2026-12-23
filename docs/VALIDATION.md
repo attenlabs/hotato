@@ -164,7 +164,7 @@ hotato [suite] stack=generic offline=True
          fix[config]: Missed interruption: the agent kept talking over the caller
   [FAIL] fd-02-backchannel-yielded: did_yield=True seconds_to_yield=0.19s talk_over=0.17s
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
-  note: no single sensitivity threshold satisfies this battery
+  note: one sensitivity setting cannot fix both failing calls; docs/FIX.md lists what to try per platform.
   exit_code=1
 ```
 
@@ -196,7 +196,7 @@ Read this as the scope of the claim, stated once, plainly.
   resolved the ticket, or satisfied the caller is a QA platform's job (see
   [COMPARE.md](COMPARE.md)).
 - **A demonstration, not a vendor ranking.** Hotato scores calls, not
-  platforms. A provider-default example demonstrates the threshold funnel on
+  platforms. A provider-default example shows one setting failing both ways on
   one assistant, one config, one date, one scripted caller.
 - **Timing, not tone.** Sentiment, satisfaction, and CSAT sit outside what
   Hotato measures.

@@ -5,7 +5,8 @@ reproducible with the command shown beside it.
 
 ## The bundled demo, rendered
 
-`hotato check --demo --all` writes a self-contained dashboard with embedded audio and a
+`hotato check --demo --all` writes `hotato-output/local/hotato-demo-report.html`, a
+self-contained dashboard with embedded audio and a
 hear-the-bug playhead. The report and the terminal walkthrough that produced
 it:
 

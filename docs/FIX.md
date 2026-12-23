@@ -52,6 +52,20 @@ hotato check call.wav --from vapi --agent-id ASSISTANT_ID
 - The step is hotato's: one bounded move per round.
 - The same threshold that ignores "mhm" also delays "stop". Re-check both after each move.
 
+## When one setting cannot fix both
+
+One call misses a real interruption and another stops for "mhm": moving one sensitivity setting trades one failure for the other.
+Try these where your platform has them, then re-run both calls:
+
+| Platform | What to try |
+|---|---|
+| Vapi | `stopSpeakingPlan.numWords` (words before the agent stops); `stopSpeakingPlan.acknowledgementPhrases` (words that do not interrupt) |
+| LiveKit Agents | `turn_handling.interruption.min_words`; `interruption.mode` set to `adaptive` |
+| Pipecat | `MinWordsUserTurnStartStrategy(min_words=N)` |
+| Retell | no word-count setting that hotato knows of; only `interruption_sensitivity` |
+
+- A higher word count can also delay or drop a one-word "stop".
+
 ## Prove the fix
 
 Pin the incident, change the setting, and replay the pinned caller against the changed agent:

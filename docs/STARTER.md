@@ -112,7 +112,7 @@ Both APIs move. Full field-level detail, with the verified-against date:
 weekly. Once you add a contract, the verification step runs:
 
 ```bash
-hotato contract verify contracts --junit hotato.xml --format json > contracts-verify.json
+hotato prove --contracts contracts --contracts-junit hotato.xml --contracts-result contracts-verify.json --step-summary "$GITHUB_STEP_SUMMARY"
 ```
 
 The gate skips verification until there is a contract in `contracts/`.
