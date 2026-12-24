@@ -110,10 +110,12 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 # `hotato connect --setup STACK` prints a recording scaffold for these: the
 # capture stacks plus Telnyx, which records dual-channel WAV on request, Bland,
 # which records mono on request, Cartesia, whose saved call recordings are
-# pulled as mono (channel layout unconfirmed, see MONO_STACKS above), and
-# ElevenLabs, whose conversation audio is one mono mix; all four are pulled with
+# pulled as mono (channel layout unconfirmed, see MONO_STACKS above),
+# ElevenLabs, whose conversation audio is one mono mix, and Synthflow, which
+# documents no dual-channel option; all five are pulled with
 # `hotato scan --from STACK`, not `hotato capture`.
-SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs")
+SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs",
+                         "synthflow")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1605,6 +1607,45 @@ network egress is these requests from your machine to ElevenLabs.
          hotato scan --from elevenlabs --allow-mono
 '''
 
+_SYNTHFLOW_SETUP_TEMPLATE = '''\
+Synthflow -- turn on Save Recordings for the agent. The recording is treated as
+MONO: Synthflow documents no dual-channel option, so it cannot attribute
+talk-over to caller vs agent. Hotato scores it only behind --allow-mono /
+HOTATO_ALLOW_MONO=1, and the results are indicative only.
+
+Under the hood: GET https://api.synthflow.ai/v2/calls?model_id=<agent-id>
+(Bearer auth) lists an agent's calls, then GET .../v2/calls/<call-id> ->
+recording_url -> downloaded and scored offline. The only network egress is
+these requests from your machine to Synthflow and to the recording_url host.
+
+Synthflow has deprecated recording_url: it says those links stopped
+downloading on December 14, 2026. If the scan in step 4 cannot fetch a
+recording, copy the call ID from the logs page in the Synthflow dashboard,
+download the audio from the recording endpoint and scan the folder (an MP3
+needs ffmpeg):
+         mkdir -p calls
+         curl -fL -H "Authorization: Bearer $SYNTHFLOW_API_KEY" \\
+           -o calls/CALL_ID.mp3 \\
+           https://api.synthflow.ai/v2/calls/CALL_ID/recording
+         hotato scan calls
+API basis: docs.synthflow.ai/security-and-compliance (Save Recordings),
+docs.synthflow.ai/recording-links (the recording endpoint) and
+docs.synthflow.ai/recordings-migration-guide (the recording_url date).
+
+    1. Set the agent to record: Save Recordings under Security & Compliance in
+       the agent editor, or through the API:
+         PUT https://api.synthflow.ai/v2/assistants/<agent-id>
+           {"is_recording": true}
+       It applies to new calls only. With "Limit Data Retention to 30 days"
+       on, recording links are blanked 30 days after a call ends.
+    2. Have a call with the agent and let it end.
+    3. Listing calls needs SYNTHFLOW_MODEL_ID as well as the API key. It is the
+       agent ID on the agent's page in the Synthflow dashboard.
+    4. Score it:
+         export SYNTHFLOW_API_KEY=YOUR_API_KEY  SYNTHFLOW_MODEL_ID=YOUR_AGENT_ID
+         hotato scan --from synthflow --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1615,6 +1656,7 @@ _SETUP = {
     "bland": _BLAND_SETUP_TEMPLATE,
     "cartesia": _CARTESIA_SETUP_TEMPLATE,
     "elevenlabs": _ELEVENLABS_SETUP_TEMPLATE,
+    "synthflow": _SYNTHFLOW_SETUP_TEMPLATE,
 }
 
 
