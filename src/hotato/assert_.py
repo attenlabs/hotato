@@ -418,18 +418,29 @@ def build_context(
 
 def _yaml_strip_comment(line: str) -> str:
     """Drop a trailing ``#`` comment (one starting the line or preceded by
-    whitespace); text inside quotes is never treated as a comment."""
+    whitespace); text inside quotes is never treated as a comment. A quote
+    mark inside an unquoted value (``don't``) is plain text and opens nothing."""
     out = []
     quote = None
+    escaped = False  # the previous character was a backslash in double quotes
+    quoted = False  # a quoted string has started in this value
+    starts = True   # a value may start here, so a quote mark opens a string
     prev_ws = True
     for ch in line:
         if quote is not None:
             out.append(ch)
-            if ch == quote:
+            if escaped:
+                escaped = False
+            elif quote == '"' and ch == "\\":
+                escaped = True
+            elif ch == quote:
                 quote = None
             continue
         if ch in ("'", '"'):
-            quote = ch
+            if quoted or starts:
+                quote = ch
+                quoted = True
+            starts = False
             out.append(ch)
             prev_ws = False
             continue
@@ -437,15 +448,20 @@ def _yaml_strip_comment(line: str) -> str:
             break
         out.append(ch)
         prev_ws = ch in (" ", "\t")
+        if not prev_ws:
+            if ch in ":,[{":
+                quoted = False
+            starts = ch in ":,[{" or (starts and ch == "-")
     return "".join(out)
 
 
 def _yaml_scalar(raw: str) -> Any:
     """Coerce a bare YAML scalar to bool/null/int/float/string; a quoted
-    string is returned verbatim (never coerced)."""
+    string is returned verbatim (never coerced), except that ``''`` inside
+    single quotes is one apostrophe."""
     s = raw.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        return s[1:-1]
+        return s[1:-1].replace("''", "'") if s[0] == "'" else s[1:-1]
     low = s.lower()
     if low == "true":
         return True
@@ -507,13 +523,18 @@ class _FlowParser:
             quote = self.s[self.i]
             self.i += 1
             start = self.i
-            while self.i < self.n and self.s[self.i] != quote:
-                self.i += 1
+            while self.i < self.n:
+                if quote == "'" and self.s.startswith("''", self.i):
+                    self.i += 2
+                elif self.s[self.i] == quote:
+                    break
+                else:
+                    self.i += 1
             if self.i >= self.n:
                 raise ValueError(f"unterminated quote in {self.s!r}")
             text = self.s[start:self.i]
             self.i += 1
-            return text
+            return text.replace("''", "'") if quote == "'" else text
         start = self.i
         while self.i < self.n and self.s[self.i] not in stop_chars:
             self.i += 1
