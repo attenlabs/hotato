@@ -5,6 +5,8 @@ the latency SLA gate (latency_sla) is exercised over its three states: not
 configured, pass, fail.
 """
 
+import json
+
 from hotato._stats import corpus_percentiles, dist_summary, latency_sla, nearest_rank, percentile
 
 
@@ -112,3 +114,37 @@ def test_latency_sla_passes_at_exact_bound():
 def test_latency_sla_no_measurements_with_bound_never_fails():
     sla = latency_sla(None, 0.5)
     assert sla == {"bound_sec": 0.5, "observed_p95_sec": None, "passed": True}
+
+
+def test_stats_exclude_nonfinite_floats():
+    values = [0.2, float("nan"), float("inf"), float("-inf"), 0.8]
+    summary = dist_summary(values)
+    assert summary == {
+        "n": 2,
+        "min": 0.2,
+        "mean": 0.5,
+        "median": 0.5,
+        "p90": 0.74,
+        "p95": 0.77,
+        "max": 0.8,
+    }
+    percentiles = corpus_percentiles(values, total=len(values))
+    assert percentiles == {
+        "method": "nearest-rank",
+        "n": 2,
+        "excluded_null": 3,
+        "p50": 0.2,
+        "p90": 0.8,
+        "p99": 0.8,
+    }
+    json.dumps(summary, allow_nan=False)
+    json.dumps(percentiles, allow_nan=False)
+    assert dist_summary([float("nan"), float("inf")]) is None
+    assert corpus_percentiles([float("nan")], total=2) == {
+        "method": "nearest-rank",
+        "n": 0,
+        "excluded_null": 2,
+        "p50": None,
+        "p90": None,
+        "p99": None,
+    }
