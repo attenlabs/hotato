@@ -111,6 +111,12 @@ def test_parse_assertions_yaml_rejects_tabs():
     # A quote mark opens a string only where a value starts.
     ("['a', don't]  # note", ["a", "don't"]),
     ('say "hi # there"', 'say "hi'),
+    # Punctuation inside an unquoted value does not let a quote open again.
+    ("don't offer ['\u2019]?refunds  # policy 4.2", "don't offer ['\u2019]?refunds"),
+    ("don't offer (?:'|x)?refunds  # policy 4.2", "don't offer (?:'|x)?refunds"),
+    ("don't offer refunds, 'sorry  # policy 4.2", "don't offer refunds, 'sorry"),
+    ("don['\u2019]t offer refunds  # policy 4.2", "don['\u2019]t offer refunds"),
+    ('a, "b # c"', 'a, "b'),
     # An escaped quote does not close the string.
     ('"say \\"hi, there\\" # 4"', 'say \\"hi, there\\" # 4'),
 ])
@@ -133,6 +139,9 @@ def test_parse_assertions_yaml_keeps_a_hash_quoted_in_a_flow_mapping():
 @pytest.mark.parametrize("regex", [
     "don't offer refunds  # policy 4.2",
     "'don''t offer refunds'",
+    "don't offer ['\u2019]?refunds  # policy 4.2",
+    "don't offer (?:'|x)?refunds  # policy 4.2",
+    "don['\u2019]t offer refunds  # policy 4.2",
 ])
 def test_forbidden_phrase_with_an_apostrophe_still_fails(regex):
     doc = A.parse_assertions_yaml(

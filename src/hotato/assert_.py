@@ -425,8 +425,10 @@ def _yaml_strip_comment(line: str) -> str:
     escaped = False  # the previous character was a backslash in double quotes
     quoted = False  # a quoted string has started in this value
     starts = True   # a value may start here, so a quote mark opens a string
+    flow = False    # the value starts with [ or {
+    keyed = False   # the key separator has been read
     prev_ws = True
-    for ch in line:
+    for i, ch in enumerate(line):
         if quote is not None:
             out.append(ch)
             if escaped:
@@ -448,10 +450,19 @@ def _yaml_strip_comment(line: str) -> str:
             break
         out.append(ch)
         prev_ws = ch in (" ", "\t")
-        if not prev_ws:
-            if ch in ":,[{":
-                quoted = False
-            starts = ch in ":,[{" or (starts and ch == "-")
+        if prev_ws:
+            continue
+        ends_word = line[i + 1:i + 2] in ("", " ", "\t")
+        if starts and ch in "[{":
+            flow = True
+        separator = ch == ":" and ends_word and not flow and not keyed
+        if separator:
+            keyed = True
+        if separator or (flow and ch in ":,[{"):
+            quoted = False
+            starts = True
+        else:
+            starts = starts and ch == "-" and ends_word
     return "".join(out)
 
 
