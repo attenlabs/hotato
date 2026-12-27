@@ -95,6 +95,7 @@ def test_assistant_tools_refuse_a_folder_that_holds_home(tmp_path, monkeypatch):
     home = tmp_path / "ann"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # what Windows reads
     monkeypatch.chdir(tmp_path)
     with pytest.raises(mcp_limits.Refused, match="project folder"):
         mcp_limits.workspace_path("ann/secret.txt")
@@ -184,6 +185,7 @@ def test_shared_address_space_is_refused(monkeypatch, address):
 
 def test_assistant_tools_refuse_paths_in_root_or_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what Windows reads
     for folder in ("/", tmp_path):
         monkeypatch.chdir(folder)
         with pytest.raises(mcp_limits.Refused, match="project folder"):
