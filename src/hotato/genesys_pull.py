@@ -34,6 +34,8 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode, urlparse
 
+from . import errors as _errors
+
 STACK = "genesys"
 DEFAULT_API_HOST = "https://api.mypurecloud.com"
 _DOMAINS = ("mypurecloud.com", "mypurecloud.ie", "mypurecloud.de", "mypurecloud.jp",
@@ -45,6 +47,7 @@ _TOKENS: Dict[Tuple[str, str, str], Tuple[str, float]] = {}
 def api_host(creds: dict) -> str:
     """The validated API origin (``https://api.<region domain>``)."""
     raw = (creds.get("base_url") or DEFAULT_API_HOST).strip().rstrip("/")
+    _errors.check_key_address(raw)
     if "://" not in raw:
         raw = "https://" + raw
     p = urlparse(raw)

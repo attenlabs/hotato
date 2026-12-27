@@ -25,12 +25,16 @@ both and `--replay-max-calls` caps that total.
 ## What it reports
 
 - The pass rate of A and of B over the trials that could be scored on both.
+- The label of each agent: its program and the words in which the two commands differ. Words that look like a
+  key are masked, but hotato cannot know every key: pass keys in environment variables, not in the command.
 - The difference B - A with an interval (Newcombe's hybrid score interval,
   95% by default, `--confidence` changes it).
 - The pairs where only A held and only B held, with the exact McNemar p-value.
 - A verdict: `b_better` or `b_worse` only when the interval excludes zero,
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
+- `not_judged` when any trial is missing, unless one agent would still win with
+  every missing trial counted against it.
 
 Trials one agent could not complete (a recording that cannot be scored, or a
 call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
@@ -68,8 +72,10 @@ transcript, agent command, call id, file name or path.
 
 ## Exit codes
 
-- `0` the comparison ran (it measures; it does not gate).
+- `0` the comparison ran (without `--fail-on-worse` a worse B is not an error).
 - `1` with `--fail-on-worse`: B is worse and the interval excludes zero.
-- `2` unusable input (no contracts, a bad target, a bad `--confidence`).
+- `2` unusable input (no contracts, a bad target, a bad `--confidence`), or no
+  verdict because recordings could not be judged. With `--fail-on-worse` also
+  when agents did not complete enough trials for a verdict.
 
 No model is called and nothing leaves your machine except the replay itself.

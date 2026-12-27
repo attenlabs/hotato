@@ -103,7 +103,11 @@ until stdin closes. Then exit zero. Extra stdout bytes, a nonzero exit or
 a shutdown timeout fail the replay even after the last frame. Log to stderr.
 For local debugging, `hotato contract verify contracts --replay --agent TARGET`
 runs the agent again and can show the tail of stderr on a process failure.
-Keep that output private; the contracts lane's `replay_issue` omits stderr.
+Keep that text output private. `hotato prove`, its files, and the JSON, HTML,
+JUnit and Markdown output of `hotato contract verify` leave stderr out. They
+say in a fixed sentence that the call broke off; the same holds for error text
+from a bridge or a voice platform. The CI examples below use `--format json`
+for that reason: others may be able to read the log.
 
 A minimal agent loop:
 
@@ -189,7 +193,7 @@ jobs:
       - run: pip install 'hotato[livekit]' -r requirements.txt
       - run: docker run -d --network host livekit/livekit-server --dev
       - run: python agent.py start &
-      - run: hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880 --replay-timeout 30
+      - run: hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880 --replay-timeout 30 --format json
 ```
 
 `livekit-server --dev` accepts the key `devkey` with the secret `secret`.
@@ -268,7 +272,7 @@ jobs:
       - run: pip install 'hotato[pipecat]' -r requirements.txt
       - run: python bot.py &
       - run: for i in $(seq 30); do nc -z 127.0.0.1 8765 && break; sleep 1; done
-      - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765
+      - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765 --format json
 ```
 
 ## Vapi (hosted)
@@ -319,7 +323,8 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   lag is on record too. A delay in receiving the assistant's audio cannot be
   told apart from network latency and is not flagged. After a failed call
   hotato reads the call once (`GET /call/<id>`) and adds Vapi's own
-  `endedReason` to that line. Every step has a timeout (`--replay-timeout`,
+  `endedReason` to it. Only the text report of `contract verify` shows that reason; JSON, files and `hotato prove` hold a fixed
+  sentence. Every step has a timeout (`--replay-timeout`,
   default 10 s); nothing waits forever. Redirects and proxies are never
   followed.
 
@@ -335,7 +340,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install hotato
-      - run: hotato contract verify contracts/ --replay --agent vapi:${{ vars.VAPI_ASSISTANT_ID }} --replay-allow-remote
+      - run: hotato contract verify contracts/ --replay --agent vapi:${{ vars.VAPI_ASSISTANT_ID }} --replay-allow-remote --format json
         env:
           VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
 ```
@@ -450,13 +455,14 @@ leaves your machine.
   running hotato falls more than 250 ms behind real time; the receipt's
   `max_late_ms` says how far behind it got. After a failed call hotato reads
   the conversation once (`GET /v1/convai/conversations/<id>`) and adds
-  ElevenLabs' own status and termination reason to that line. Nothing waits
-  forever. The conversation is always ended by closing the socket.
+  ElevenLabs' own status and termination reason to it. Only the text report of
+  `contract verify` shows that reason; JSON, files and `hotato
+  prove` hold a fixed sentence. Nothing waits forever. The conversation is always ended by closing the socket.
 
 In GitHub Actions, put the key in a repository secret:
 
 ```yaml
-      - run: hotato contract verify contracts/ --replay --agent elevenlabs:${{ vars.ELEVENLABS_AGENT_ID }} --replay-allow-remote
+      - run: hotato contract verify contracts/ --replay --agent elevenlabs:${{ vars.ELEVENLABS_AGENT_ID }} --replay-allow-remote --format json
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
 ```

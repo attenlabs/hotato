@@ -291,6 +291,9 @@ def _contract_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
             status = NOT_SCORABLE
             what = "recording not scorable"
             evidence = str(r.get("not_scorable_reason") or "")
+            if evidence.startswith("replay failed: "):
+                from .replay import public_error
+                evidence = public_error(evidence)  # an older result file
         elif not r.get("verdict_eligible", True):
             status = REFUSED
             what = "channel mapping unconfirmed"

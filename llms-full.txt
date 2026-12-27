@@ -152,10 +152,10 @@ Run the demo in an empty directory so its contract stays separate from yours.
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.11.1
+         - uses: attenlabs/hotato@v2.11.2
            with:
              contracts: contracts/
-             hotato-version: 2.11.1
+             hotato-version: 2.11.2
              replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
    ```
 
@@ -615,10 +615,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.1
+      - uses: attenlabs/hotato@v2.11.2
         with:
           contracts: contracts/
-          hotato-version: 2.11.1
+          hotato-version: 2.11.2
 ```
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
@@ -1113,8 +1113,17 @@ calls that changed (every matched call is in the JSON):
 
 With `--format json` the folder envelope gains an additive `gate` block
 (`result`, `tally`, `tolerance_sec`, per-call `calls`, `unmatched`).
-Exit codes: 1 when `--fail-on-worse` is set and any call is worse, else 0;
-2 for unusable input (a `PREVIOUS` that is neither a folder nor a scan
+A one-channel recording is compared on its silences only; `silences_only` in
+the block, the text output and the HTML report say so. A matched pair with a
+refusal, a call not judged, or one channel in one run and two in the other is
+listed under `not_judged` in that block instead of under
+`calls`, even if an incident was heard. The remaining pairs keep their own
+results, but the overall `result` is `not_judged`: fewer incidents could just
+mean that less was heard. The HTML report shows the same overall result.
+
+Exit codes: 1 when `--fail-on-worse` is set and a judged pair is worse;
+otherwise 2 for an incomplete gate, 0 for a complete one.
+Exit 2 also covers unusable input (a `PREVIOUS` that is neither a folder nor a scan
 envelope, no call matching by file name, a negative tolerance, or the gate
 flags without `--against`). When the two runs used different `--min-gap`
 values the text says so. Everything is read from the two runs' measured
@@ -1678,11 +1687,11 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.11.1), pinned
+Composite Action since v1.4.0. Adopt the current release (v2.11.2), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.11.1
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.11.2
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -1704,7 +1713,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.1
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.2
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -1750,7 +1759,7 @@ selects what runs. Everything else is optional:
 | Value | Effect |
 |---|---|
 | `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.11.1` | `pip install --no-deps hotato==2.11.1` |
+| an exact version, e.g. `2.11.2` | `pip install --no-deps hotato==2.11.2` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -1843,7 +1852,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.1
+      - uses: attenlabs/hotato@v2.11.2
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -1867,7 +1876,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.1
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.2
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -1923,7 +1932,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.11.1"
+        run: python -m pip install "hotato==2.11.2"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
@@ -2216,7 +2225,11 @@ until stdin closes. Then exit zero. Extra stdout bytes, a nonzero exit or
 a shutdown timeout fail the replay even after the last frame. Log to stderr.
 For local debugging, `hotato contract verify contracts --replay --agent TARGET`
 runs the agent again and can show the tail of stderr on a process failure.
-Keep that output private; the contracts lane's `replay_issue` omits stderr.
+Keep that text output private. `hotato prove`, its files, and the JSON, HTML,
+JUnit and Markdown output of `hotato contract verify` leave stderr out. They
+say in a fixed sentence that the call broke off; the same holds for error text
+from a bridge or a voice platform. The CI examples below use `--format json`
+for that reason: others may be able to read the log.
 
 A minimal agent loop:
 
@@ -2302,7 +2315,7 @@ jobs:
       - run: pip install 'hotato[livekit]' -r requirements.txt
       - run: docker run -d --network host livekit/livekit-server --dev
       - run: python agent.py start &
-      - run: hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880 --replay-timeout 30
+      - run: hotato contract verify contracts/ --replay --agent livekit:ws://127.0.0.1:7880 --replay-timeout 30 --format json
 ```
 
 `livekit-server --dev` accepts the key `devkey` with the secret `secret`.
@@ -2381,7 +2394,7 @@ jobs:
       - run: pip install 'hotato[pipecat]' -r requirements.txt
       - run: python bot.py &
       - run: for i in $(seq 30); do nc -z 127.0.0.1 8765 && break; sleep 1; done
-      - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765
+      - run: hotato contract verify contracts/ --replay --agent pipecat:ws://127.0.0.1:8765 --format json
 ```
 
 ## Vapi (hosted)
@@ -2432,7 +2445,8 @@ current behaviour, so a prompt or setting fix turns a red contract green.
   lag is on record too. A delay in receiving the assistant's audio cannot be
   told apart from network latency and is not flagged. After a failed call
   hotato reads the call once (`GET /call/<id>`) and adds Vapi's own
-  `endedReason` to that line. Every step has a timeout (`--replay-timeout`,
+  `endedReason` to it. Only the text report of `contract verify` shows that reason; JSON, files and `hotato prove` hold a fixed
+  sentence. Every step has a timeout (`--replay-timeout`,
   default 10 s); nothing waits forever. Redirects and proxies are never
   followed.
 
@@ -2448,7 +2462,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install hotato
-      - run: hotato contract verify contracts/ --replay --agent vapi:${{ vars.VAPI_ASSISTANT_ID }} --replay-allow-remote
+      - run: hotato contract verify contracts/ --replay --agent vapi:${{ vars.VAPI_ASSISTANT_ID }} --replay-allow-remote --format json
         env:
           VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
 ```
@@ -2563,13 +2577,14 @@ leaves your machine.
   running hotato falls more than 250 ms behind real time; the receipt's
   `max_late_ms` says how far behind it got. After a failed call hotato reads
   the conversation once (`GET /v1/convai/conversations/<id>`) and adds
-  ElevenLabs' own status and termination reason to that line. Nothing waits
-  forever. The conversation is always ended by closing the socket.
+  ElevenLabs' own status and termination reason to it. Only the text report of
+  `contract verify` shows that reason; JSON, files and `hotato
+  prove` hold a fixed sentence. Nothing waits forever. The conversation is always ended by closing the socket.
 
 In GitHub Actions, put the key in a repository secret:
 
 ```yaml
-      - run: hotato contract verify contracts/ --replay --agent elevenlabs:${{ vars.ELEVENLABS_AGENT_ID }} --replay-allow-remote
+      - run: hotato contract verify contracts/ --replay --agent elevenlabs:${{ vars.ELEVENLABS_AGENT_ID }} --replay-allow-remote --format json
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
 ```
@@ -4791,13 +4806,14 @@ excess output does not roll back files or other effects.
 ## Exit codes and errors
 
 The score envelope's `exit_code` (also `hotato.sdk.SuiteResult.exit_code`)
-is the **2.7 compatibility field**. It is 1 if that scoring path would have
-counted any failure under 2.7.0, otherwise 0. It is not a coverage check.
+is the **2.7 compatibility field**. It is 1 if a check fails now, or if that
+scoring path would have counted any failure under 2.7.0, otherwise 0. It is
+not a coverage check.
 For example, a labelled yield with a silent caller can keep a 1 even though
 it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
 A hold where the agent paused for under 0.70 s and went on keeps a 1: 2.7
 counted that pause as a yield and failed the hold. It now passes. A yield
-expectation on the same call now fails and keeps a 0.
+expectation on the same call now fails and gives a 1.
 The old bit depends on the scoring path **and the expectation**. For
 example, `check WAV --onset … --format json` already refused duplicate
 channels in 2.7.0, contributing 0. The SDK, reports, CSV export
@@ -4851,12 +4867,16 @@ both and `--replay-max-calls` caps that total.
 ## What it reports
 
 - The pass rate of A and of B over the trials that could be scored on both.
+- The label of each agent: its program and the words in which the two commands differ. Words that look like a
+  key are masked, but hotato cannot know every key: pass keys in environment variables, not in the command.
 - The difference B - A with an interval (Newcombe's hybrid score interval,
   95% by default, `--confidence` changes it).
 - The pairs where only A held and only B held, with the exact McNemar p-value.
 - A verdict: `b_better` or `b_worse` only when the interval excludes zero,
   else `no_difference_detected`. That is not proof the agents are equal: a
   small suite rarely excludes zero, so add variants.
+- `not_judged` when any trial is missing, unless one agent would still win with
+  every missing trial counted against it.
 
 Trials one agent could not complete (a recording that cannot be scored, or a
 call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
@@ -4894,9 +4914,11 @@ transcript, agent command, call id, file name or path.
 
 ## Exit codes
 
-- `0` the comparison ran (it measures; it does not gate).
+- `0` the comparison ran (without `--fail-on-worse` a worse B is not an error).
 - `1` with `--fail-on-worse`: B is worse and the interval excludes zero.
-- `2` unusable input (no contracts, a bad target, a bad `--confidence`).
+- `2` unusable input (no contracts, a bad target, a bad `--confidence`), or no
+  verdict because recordings could not be judged. With `--fail-on-worse` also
+  when agents did not complete enough trials for a verdict.
 
 No model is called and nothing leaves your machine except the replay itself.
 
@@ -4905,14 +4927,20 @@ No model is called and nothing leaves your machine except the replay itself.
 FILE: docs/ANALYZE.md
 ================================================================================
 
-# `hotato check FOLDER --out FILE`: drop a folder, hear the bug
+# Folder dashboards
+
+`hotato check FOLDER --out PATH` writes the **scan** dashboard without audio.
+See [Reports](REPORTS.md) for file and directory rules. It does not export
+ranked candidates, embed clips or write a sibling JSON file.
+
+## Legacy `hotato analyze`: drop a folder, hear the bug
 
 Point it at a folder of dual-channel call recordings and it finds the
 worst turn-taking moments across all of them, ranks them, and lets you
 hear each one.
 
 ```bash
-hotato check ./recordings --out hotato-analyze.html
+hotato analyze ./recordings --out hotato-analyze.html
 ```
 
 Writes an offline HTML dashboard and the ranked candidates beside it
@@ -5464,7 +5492,7 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). These modes are offline. hotato scan --from STACK downloads recent recordings (default: --since 7d --limit 100) and reports on the folder. There is no accuracy percentage anywhere.
+hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run. A matched pair not judged prevents an overall comparison (exit 2 unless --fail-on-worse exits 1 on a measured regression). These modes are offline. hotato scan --from STACK downloads recent recordings (default: --since 7d --limit 100) and reports on the folder. There is no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
@@ -5474,7 +5502,7 @@ Exit codes:
 
 - `0`: scanned: one recording's candidate moments were listed (with or without candidates; the count is reported), or a directory's folder health report was written (refused files listed with their reasons, never scored)
 - `1`: folder mode with --against and --fail-on-worse: at least one call is worse than in the earlier run
-- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, failed or empty platform pull, or an unusable --against (not a scan envelope or folder, or no call matches by file name)
+- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, failed or empty platform pull, or an unusable --against (not a scan envelope or folder, no matching names, or a matched call not judged)
 
 Example:
 
@@ -5592,7 +5620,7 @@ Exit codes:
 
 - `0`: compared (not a gate by default)
 - `1`: B is worse with --fail-on-worse
-- `2`: unusable input
+- `2`: unusable input, recordings not judged that could change the answer, or with --fail-on-worse an agent that did not complete its calls
 
 Example:
 
@@ -6930,7 +6958,7 @@ opt-ins below.
 |---|---|---|
 | `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge run --judge-egress-opt-in`. No proxy, no redirect to another host. |
 | `rubric.py` | `judge run --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
-| `sim_test.py` | The caller and judge model of `generate --llm` and the simulated-call judge (`HOTATO_JUDGE_PROVIDER` of `openai`, `anthropic` or `gemini`) | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
+| `sim_test.py` | The model that writes scenarios on the team server's scenario page, once `HOTATO_JUDGE_PROVIDER` is set (`ollama`, `openai`, `anthropic` or `gemini`), and `make_llm` in Python. No command calls it. | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 
 ## Model downloads
 
@@ -11181,6 +11209,20 @@ FILE: docs/REPORTS.md
 Two surfaces, one scorer: reproducible timing measurements read from the
 envelope a scoring run emits, with the method exposed at every layer.
 
+## Whole-call `check --out PATH`
+
+For a recording or folder, PATH is a file (an existing report is replaced).
+Use an existing directory or end a new directory with `/` to get a generated
+`autopsy-*.html` or `scan-*.html` inside it. Missing parents are created.
+Do not use an input file or recording as the destination.
+
+`--format json` changes stdout, **not** the report. HTML is the default;
+`--format html` explicitly requests it with `--out`. A folder produces a
+scan dashboard only. The local dashboard in `hotato-output` links to the
+individual pages; copies elsewhere omit those links. For one recording,
+`--format md` or a `.md`/`.markdown` file writes Markdown instead.
+`--format csv` is a separate scored export into a directory, not a dashboard.
+
 ## `hotato check`: the 5-minute path
 
 One command: pass a recording and it scores that; pass `--demo` and it
@@ -11738,6 +11780,12 @@ the path and names the files it skips. `--url`, `--project` and `--token` can
 come from `HOTATO_CLOUD_URL`, `HOTATO_CLOUD_PROJECT` and `HOTATO_CLOUD_TOKEN`.
 It refuses to send the token over plain `http` to a host that is not local,
 unless `--allow-insecure` is given.
+
+Never put a password or token in `--url`; the token goes in `--token`. An address
+with an `@`, or with a `%` in its host part, is refused before any name lookup.
+Write an `@` that belongs to the path as `%40`. Without an `@`, as in
+`https://SECRET/team`, `push` cannot tell a secret from a host name: it looks the
+name up and prints it in the error line.
 
 ## The calls list
 
@@ -13578,7 +13626,7 @@ FILE: docs/TRUST-GALLERY.md
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.11.1, offline. The rows
+Every block below is verbatim CLI output from hotato 2.11.2, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples

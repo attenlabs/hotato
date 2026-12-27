@@ -100,3 +100,18 @@ def _drive_opt_in(monkeypatch):
     Tests that use its fake providers run with the opt-in set; the test that
     checks the refusal removes it."""
     monkeypatch.setenv("HOTATO_DRIVE_OPT_IN", "1")
+
+
+@pytest.fixture
+def full_errors(monkeypatch):
+    """The errors of broken-off replays as the text report shows them; the result
+    itself holds fixed words only."""
+    from hotato import replay
+    seen, fixed_words = [], replay.public_error
+
+    def note(error):
+        seen.append(error)
+        return fixed_words(error)
+
+    monkeypatch.setattr(replay, "public_error", note)
+    return seen

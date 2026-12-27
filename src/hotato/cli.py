@@ -383,7 +383,7 @@ _EXIT_CODES: dict = {
             "call is worse than in the earlier run"),
         (2, "usage error, unreadable input (--stereo mode), a directory "
             "with no call recordings, failed or empty platform pull, or an unusable --against (not a scan "
-            "envelope or folder, or no call matches by file name)"),
+            "envelope or folder, no matching names, or a matched call not judged)"),
     ),
     "pin": (
         (0, "pinned: the incident became a portable .hotato contract bundle "
@@ -891,6 +891,41 @@ _ALIGNED_HELP = (
     "timing")
 
 
+def _protect_report(path, args, recordings=()):
+    """Do not turn an input (including an alias) into a report."""
+    from .scanfolder import AUDIO_EXTS
+
+    if path.lower().endswith(AUDIO_EXTS) or os.path.realpath(path).lower().endswith(AUDIO_EXTS):
+        raise ValueError("--out cannot replace a recording")
+    if os.path.isdir(path):
+        raise ValueError("--out must name a file, not a directory")
+    if not os.path.isfile(path):
+        return  # a new file, or a device such as /dev/stdout
+    for key in ("recording", "stereo", "caller", "agent", "cost_config",
+                "trace", "otel", "base", "before", "after", "before_caller",
+                "before_agent", "after_caller", "after_agent"):
+        src = getattr(args, key, None)
+        if isinstance(src, str) and os.path.exists(src) and os.path.samefile(src, path):
+            raise ValueError("--out cannot replace an input file")
+    if any(os.path.samefile(src, path) for src in recordings if os.path.exists(src)):
+        raise ValueError("--out cannot replace a recording")
+    # open-ok: isfile() above has ruled out a pipe or device
+    with open(path, "rb") as existing:
+        header = existing.read(12)
+    if (header.startswith((b"RIFF", b"RF64", b"fLaC", b"OggS", b"ID3"))
+            or header[4:8] == b"ftyp"):
+        raise ValueError("--out cannot replace a recording")
+
+
+def _report_destination(args, name, recordings=()):
+    path = args.out
+    if os.path.isdir(path) or path.endswith(("/", os.sep)):
+        path = os.path.join(path, os.path.basename(name))
+    _protect_report(path, args, recordings)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    return path
+
+
 def _cmd_report(args) -> int:
     from . import report as _report
 
@@ -922,12 +957,14 @@ def _cmd_report(args) -> int:
         out = "hotato-report.md" if args.format == "md" else "hotato-report.html"
     if getattr(args, "check_copy", False):
         from . import handoff
+        out = _report_destination(args, "hotato-report." + args.format)
         if args.embed_audio:
             if args.format != "html":
                 raise ValueError("audio requires HTML, not Markdown")
             if not args.explicit_audio:
                 print("warning: --embed-audio is deprecated; use --include-audio", file=sys.stderr)
             out = handoff.contains_audio_name(out)
+            _protect_report(out, args)
             print("contains audio, not for sharing", file=sys.stderr)
         else:
             # raw trace text and metadata can hold speech or local paths
@@ -1011,6 +1048,9 @@ def _cmd_export(args) -> int:
             "provide --stereo FILE, or both --caller FILE and --agent FILE, "
             "or --suite to export the bundled battery"
         )
+    if getattr(args, "check_copy", False):
+        for name in ("events.csv", "frames.csv", "envelope.json"):
+            _protect_report(os.path.join(args.out, name), args)
     res = _export.run_export(
         hide_source=getattr(args, "check_copy", False), out_dir=args.out,
         stereo=args.stereo,
@@ -1726,6 +1766,9 @@ def _cmd_contract_verify(args) -> int:
     # surprise emitted after verify already ran.
     notify_urls = _notify.validate_notify_urls(getattr(args, "notify", None))
     replay = _contract_replay_options(args)
+    broke_off = []
+    if replay is not None and args.format != "json":
+        replay["on_error"] = lambda cid, error: broke_off.append((cid, error))
     v = _contract.verify_contracts(
         args.dir, transcript_path=getattr(args, "transcript", None),
         replay=replay,
@@ -1770,6 +1813,10 @@ def _cmd_contract_verify(args) -> int:
         print(_errors.safe_json_dumps(_contract.verify_result_json(v), indent=2))
     else:
         print(_contract.render_verify_text(v))
+        # Only here, never in the result or a file: it can hold what the agent printed.
+        for cid, error in broke_off:
+            print(f"  why {cid} broke off (keep this to yourself, it can quote your "
+                  f"agent): {error}")
     # A share-safe run-summary on every verify (pass or fail) when --notify is
     # set; fail-open, so a down webhook never changes the exit code below.
     if notify_urls:
@@ -2062,6 +2109,11 @@ def _cmd_compare(args) -> int:
     after_name = _compare.input_name(args.after, args.after_caller,
                                      args.after_agent)
     if args.out:
+        _protect_report(args.out, args)
+    if args.out and cmp_env["result"] == "not_scorable":
+        _atomic_write_text(args.out, "<!doctype html><title>hotato prove</title>"
+                           "<p>No comparison: one or both recordings not judged.</p>")
+    elif args.out:
         # The shareable HTML report: the after take scored in full, with the
         # before take as the base for the per-scenario regression deltas.
         _report.write_report(
@@ -2125,7 +2177,7 @@ def _cmd_autopsy(args) -> int:
         if not getattr(args, "brief", False):
             print(f"check --demo: the call bundled in this install\n"
                   f"  {args.recording}", file=sys.stderr)
-    if getattr(args, "format", "text") in ("csv", "md") and not getattr(args, "out", None):
+    if getattr(args, "format", "text") in ("csv", "md", "html") and not getattr(args, "out", None):
         print(f"hotato check: --format {args.format} needs --out DIR/FILE "
               "(csv writes a folder, md a file)", file=sys.stderr)
         return 2
@@ -2176,7 +2228,10 @@ def _cmd_autopsy(args) -> int:
             from_platform, agent_id=getattr(args, "agent_id", None),
             call_id=getattr(args, "call_id", None))
     out_copy = getattr(args, "out", None)
-    markdown = args.format == "md" or (out_copy and out_copy.lower().endswith((".md", ".markdown")))
+    markdown = args.format == "md" or (out_copy and not os.path.isdir(out_copy)
+        and out_copy.lower().endswith((".md", ".markdown")))
+    if markdown and args.format == "html":
+        raise ValueError("--format html requires an HTML destination")
     if getattr(args, "fail_on", None) and any(hasattr(args, opt) for opt in
             ("onset", "expect", "max_talk_over", "max_time_to_yield", "no_fail")):
         raise ValueError("--fail-on checks the whole recording; do not combine it with moment limits or --no-fail")
@@ -2243,12 +2298,8 @@ def _cmd_autopsy(args) -> int:
         # `check WAV --out PATH` and `check --demo --out PATH`: the same
         # whole-call report, written to PATH, without audio unless
         # --include-audio (then the name says contains-audio).
-        if os.path.isdir(out_copy) or out_copy.endswith(("/", os.sep)):
-            name = os.path.basename(result["report_path"])
-            out_copy = os.path.join(out_copy, os.path.splitext(name)[0] + ".md" if markdown else name)
-        out_dir = os.path.dirname(out_copy)
-        if out_dir:
-            os.makedirs(out_dir, exist_ok=True)
+        name = result["report_path"]
+        out_copy = _report_destination(args, os.path.splitext(name)[0] + ".md" if markdown else name)
         # Keep the same incidents and platform advice. Indentation makes the
         # text a literal Markdown block, including any markup in a filename.
         content = html_str
@@ -2261,6 +2312,7 @@ def _cmd_autopsy(args) -> int:
                 print(f"check: the file name now says contains-audio: {named}",
                       file=sys.stderr)
             out_copy = named
+            _protect_report(out_copy, args)
             content = _handoff.label_audio_view(html_str)
         if not include_audio:
             _handoff.require_audio_free(content)
@@ -2350,13 +2402,25 @@ def _cmd_check_folder(args) -> int:
                    if args.cost_config else None)
     result, calls_raw = _scanfolder.run_scan_folder(
         args.recording, cost_config=cost_config, require_verdict=bool(args.fail_on))
+    dest = None
+    if getattr(args, "out", None):
+        if args.format in ("csv", "md") or (not os.path.isdir(args.out)
+                and args.out.lower().endswith((".md", ".markdown"))):
+            raise ValueError("folder reports require an HTML destination")
+        recordings = (os.path.join(args.recording, name) for name in
+                      [c["source"] for c in result["calls"]] + [r["file"] for r in result["refused"]])
+        dest = _report_destination(args, result["report_path"], recordings)
     prior_runs = _scanfolder.persist_run(result, calls_raw)
     result["prior_runs"] = prior_runs
-    if getattr(args, "out", None):
-        if args.format in ("csv", "md") or args.out.lower().endswith((".md", ".markdown")):
-            raise ValueError("folder reports require an HTML destination")
-        _atomic_write_text(args.out, _scanfolder.build_scan_report_html(
-            _scanfolder.shared_summary(result), prior_runs))
+    if dest:
+        summary = _scanfolder.shared_summary(result)
+        if not os.path.samefile(os.path.dirname(dest) or ".", os.path.dirname(result["report_path"])):
+            # The linked listening pages live only next to the local dashboard.
+            for call in summary["calls"]:
+                call["report_path"] = ""
+        _atomic_write_text(dest, _scanfolder.build_scan_report_html(summary, prior_runs))
+        result["report_path"] = dest
+        print(f"check: report written to {dest}", file=sys.stderr)
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
@@ -2490,21 +2554,21 @@ def _cmd_scan_folder(args) -> int:
                  else args.tolerance)
     if tolerance < 0:
         raise ValueError(f"--tolerance must be >= 0 seconds; got {tolerance}.")
+    scan_options = dict(min_gap_sec=args.min_gap, caller_channel=args.caller_channel,
+                        agent_channel=args.agent_channel,
+                        channel_explicit=getattr(args, "channel_explicit", False))
     previous = None
     if args.against is not None:
-        # Resolved before the run's own work so an unusable --against is a
-        # clean exit 2 with nothing written.
-        previous = _scangate.load_previous(args.against,
-                                           min_gap_sec=args.min_gap)
+        # Validate the baseline before writing anything for the current run.
+        previous = _scangate.load_previous(args.against, **scan_options)
     result, calls_raw = _scanfolder.run_scan_folder(
-        args.directory, cost_config=cost_config, min_gap_sec=args.min_gap,
-        caller_channel=args.caller_channel, agent_channel=args.agent_channel,
-        channel_explicit=getattr(args, "channel_explicit", False))
+        args.directory, cost_config=cost_config, **scan_options)
     gate = None
     if previous is not None:
         gate = _scangate.compare_runs(
-            result["calls"], previous[0], previous[1],
+            _scangate.gate_calls(result), previous[0], previous[1],
             tolerance_sec=tolerance, current_policy_sha=result["policy_sha"])
+        result["gate"] = gate
     # The per-call autopsy artifacts the worst-calls ranking links to (and
     # the envelopes `hotato pin` resolves), the folder report, and the
     # content-addressed summary envelope (its recorded_at provenance stamped
@@ -2512,16 +2576,17 @@ def _cmd_scan_folder(args) -> int:
     # -- the same persistence the platform health commands reuse.
     prior_runs = _scanfolder.persist_run(result, calls_raw)
     result["prior_runs"] = prior_runs
-    if gate is not None:
-        result["gate"] = gate
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
         print(_scanfolder.render_text(result, prior_runs))
         if gate is not None:
             print(_scangate.render_text(gate))
-    if gate is not None and args.fail_on_worse and gate["result"] == "worse":
-        return 1
+    if gate is not None:
+        if args.fail_on_worse and gate["tally"]["worse"]:
+            return 1
+        if gate["result"] == "not_judged":
+            return 2
     return 0
 
 
@@ -4682,11 +4747,10 @@ def build_parser(include_registered: bool = True,
     au.add_argument("--call-id", default=None, metavar="ID",
                     help="with --from: the call id; its config is read as "
                          "it ran (Vapi call overrides, Retell agent version)")
-    _add_format_arg(au, choices=("text", "json", "csv", "md"),
-                    help="output format (default text). With --out, csv "
-                         "writes the research export (CSV files) into the "
-                         "--out folder and md writes a Markdown report to "
-                         "the --out file.")
+    _add_format_arg(au, choices=("text", "json", "csv", "md", "html"),
+                    help="text or json on stdout. With --out: html (default); "
+                         "for one recording only, md (Markdown) or csv "
+                         "(research export directory).")
     _add_brief_arg(au, "each incident, the setting to check, the report "
                        "and the pin id")
     au.add_argument("--verbose", action="store_true",
@@ -4795,7 +4859,9 @@ def build_parser(include_registered: bool = True,
             "--against PREVIOUS the folder run is also a build-vs-build "
             "gate: calls are matched by file name and each call's critical "
             "incidents are judged worse, better or same against the earlier "
-            "run (--fail-on-worse exits 1 on any worse). These modes are offline. "
+            "run. A matched pair not judged prevents an overall comparison "
+            "(exit 2 unless --fail-on-worse exits 1 on a measured regression). "
+            "These modes are offline. "
             "hotato scan --from STACK downloads recent recordings (default: "
             "--since 7d --limit 100) and reports on the folder. There is "
             "no accuracy percentage anywhere."
@@ -6120,7 +6186,7 @@ def _dispatch(raw) -> int:
         if _wants_json(parsed_argv):
             print(json.dumps(_errors.error_object("usage_error", f"hotato: {unknown}")))
         else:
-            print(f"error: {unknown}", file=sys.stderr)
+            print(f"error: {_errors.hide_url_keys(unknown)}", file=sys.stderr)
         raise SystemExit(2)  # a usage error, as argparse's own is
     args = _parse_args_json_aware(parser, parsed_argv)
     if folded and folded[0] in ("report", "export"):
@@ -6158,7 +6224,7 @@ def _dispatch(raw) -> int:
             # plain "error:" line below stays for --format text.
             print(_errors.safe_json_dumps(_errors.cli_error(exc), indent=2))
             return 2
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_errors.hide_url_keys(exc)}", file=sys.stderr)
         return 2
 
 

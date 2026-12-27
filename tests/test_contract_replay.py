@@ -194,17 +194,17 @@ def test_text_render_says_what_was_replayed(pinned, tmp_path, capsys):
     assert "turns green when the replayed call passes" in text
 
 
-def test_agent_that_dies_mid_call_is_red_not_a_usage_error(pinned, tmp_path, capsys):
+def test_agent_that_dies_mid_call_is_red_not_a_usage_error(pinned, tmp_path, capsys, full_errors):
     rc, doc = _verify_json(capsys, str(pinned), "--replay", "--agent",
                            _agent("--crash"), "--replay-out", str(tmp_path))
     assert rc == 1
     r = doc["results"][0]
     assert not r["passed"] and not r["scorable"]
     assert r["not_scorable_reason"].startswith("replay failed:")
-    assert "fake agent crashed" in r["not_scorable_reason"]
+    assert "fake agent crashed" in full_errors[0]
 
 
-def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsys, monkeypatch):
+def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsys, monkeypatch, full_errors):
     """The write hits a broken pipe before the exit is noticed; the reason
     must still carry the agent's own stderr."""
     settled = []
@@ -218,8 +218,8 @@ def test_agent_that_exits_before_reading_explains_itself(pinned, tmp_path, capsy
     rc, doc = _verify_json(capsys, str(pinned), "--replay", "--agent",
                            _agent("--die-early"), "--replay-out", str(tmp_path))
     assert rc == 1
-    reason = doc["results"][0]["not_scorable_reason"]
-    assert reason.startswith("replay failed:")
+    assert doc["results"][0]["not_scorable_reason"].startswith("replay failed:")
+    reason = full_errors[0]
     assert settled and "stopped reading audio" in reason
     assert "fake agent died early" in reason
 
@@ -398,7 +398,7 @@ def test_websocket_bridge_red_then_green(pinned, tmp_path, capsys, mode, want_rc
     assert hello["onset_sec"] == pytest.approx(2.0)
 
 
-def test_unreachable_bridge_is_red(pinned, tmp_path, capsys):
+def test_unreachable_bridge_is_red(pinned, tmp_path, capsys, full_errors):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -407,7 +407,7 @@ def test_unreachable_bridge_is_red(pinned, tmp_path, capsys):
                            f"ws://127.0.0.1:{port}/replay", "--replay-out", str(tmp_path),
                            "--replay-timeout", "120")
     assert rc == 1
-    assert "could not connect" in doc["results"][0]["not_scorable_reason"]
+    assert "could not connect" in full_errors[0]
 
 
 # --- the root Action passes the replay target through as argv -------------------

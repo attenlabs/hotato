@@ -374,6 +374,10 @@ def _refuse_remote_target(args: argparse.Namespace) -> None:
     """Refuse a non-loopback --target-ws without --allow-remote before any call
     is scheduled or any package is written. The transport keeps its own gate
     per connection; this only moves the refusal to the start (exit 2)."""
+    if args.target_ws and getattr(args, "header_env", None):
+        from hotato.errors import check_key_address
+
+        check_key_address(args.target_ws)  # before the lookup below
     if args.allow_remote or not args.target_ws:
         return
     from hotato.errors import sanitize_url

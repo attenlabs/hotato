@@ -277,6 +277,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     (contract, variant), in a stable order."""
     from . import contract as _contract
     from .core import run_single
+    from .signal_check import is_judged, refusal_reason
 
     if replay is None:
         raise ValueError("--variants needs --replay-agent TARGET: variants are "
@@ -339,7 +340,11 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                     ws_connector=replay.get("ws_connector"),
                     echo=built["echo"])
             except _replay.ReplayError as exc:
-                row.update(held=False, replay_failed=True, why=[f"replay failed: {exc}"])
+                # Fixed words: this row goes into the proof, and the error can
+                # hold what the agent printed.
+                from .prove import _replay_issue
+                row.update(held=False, replay_failed=True,
+                           why=[_replay_issue({"replay": {"error": str(exc)}})])
                 rows.append(row)
                 continue
             if built["echo"] and receipt.get("echo"):
@@ -348,6 +353,7 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
             pol = c["policy"]["pass_conditions"]
             env = run_single(
                 stereo=out_wav, onset_sec=built["onset_sec"],
+                gate_verdict_eligibility=bool(replay.get("compare_signals")),
                 expect=c["label"]["expected_behavior"],
                 stack=c["source"].get("stack"),
                 max_talk_over_sec=pol.get("max_talk_over_sec"),
@@ -355,10 +361,11 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
                 short_pauses_yield=_attest.short_pauses_yield(c))
             ev = env["events"][0]
             v = ev.get("verdict") or {}
-            if ev.get("scorable") is False:
+            if ev.get("scorable") is False or not is_judged(ev):
                 # Not a failure: the recording could not be judged.
-                row.update(held=False, scored=False,
-                           why=[_short_unscorable(ev.get("not_scorable_reason"))])
+                row.update(held=False, scored=False, signal_issue=refusal_reason(ev),
+                           why=[_short_unscorable(ev.get("not_scorable_reason") or
+                                                 (ev.get("signal_check") or {}).get("message"))])
                 rows.append(row)
                 continue
             ok = bool(v.get("passed"))

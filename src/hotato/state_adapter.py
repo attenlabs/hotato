@@ -520,6 +520,7 @@ class HttpStateAdapter(StateAdapter):
         headers.setdefault("User-Agent", f"hotato/{_http_version()} (+https://hotato.dev)")
         if body is not None:
             headers["Content-Type"] = "application/json"
+        _errors.check_key_request(url, headers)
         req = urllib.request.Request(url, data=body, method=method, headers=headers)
         safe_url = _errors.sanitize_url(url)
 

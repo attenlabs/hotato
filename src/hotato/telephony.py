@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Protocol, Tuple
 
+from . import errors as _errors
 from .call_runtime import Capability, CapabilityState, CapabilityUnavailable, capability
 from .errors import safe_json_dumps
 from .manifest import canonical_json
@@ -113,6 +114,7 @@ class UrllibTransport:
     """Bounded HTTPS transport for fixed provider origins."""
 
     def request(self, method: str, url: str, *, headers: Mapping[str, str], body: bytes, timeout: float) -> Tuple[int, Mapping[str, str], bytes]:
+        _errors.check_key_request(url, headers)
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != "https" or parsed.username or parsed.password or parsed.fragment:
             raise TelephonyError("provider transport requires a credential-free HTTPS URL")

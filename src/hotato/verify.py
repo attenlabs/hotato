@@ -46,7 +46,9 @@ from . import evidence as _evidence
 from ._stats import dist_summary
 from .aggregate import is_envelope
 from .attribution import footer_html as _attribution_footer
+from .compare import scorable as _scorable
 from .errors import open_regular as _open_regular
+from .signal_check import is_judged, refusal_reason
 
 SCHEMA_ID = "hotato.verify.v1"
 
@@ -166,19 +168,12 @@ def _load_side(path: str, label: str) -> Tuple[list, list]:
                 )
             seen[key] = fname
             tagged = dict(ev)
+            if not is_judged(env):
+                tagged["judged"] = False
+                tagged["signal_check"] = env.get("signal_check") or {}
             tagged["_source_file"] = fname
             events.append(tagged)
     return envelopes, events
-
-
-def _scorable(event: dict) -> bool:
-    # An event is judgeable only if it is not flagged not-scorable AND actually
-    # carries a verdict object WITH a `passed` field. A malformed / incomplete /
-    # older-schema side (no verdict, or a verdict missing `passed`) is
-    # not_scorable, never a crash -- matching compare.classify_pair's guard.
-    v = event.get("verdict")
-    return (event.get("scorable") is not False
-            and isinstance(v, dict) and "passed" in v)
 
 
 def _passed(event: dict) -> bool:
@@ -249,6 +244,7 @@ def verify_sides(
     hold_guards = []
     hold_guards_pass = []
     regressions = []
+    reasons = set()
 
     for key in paired_keys:
         b, a = before_by[key], after_by[key]
@@ -281,12 +277,16 @@ def verify_sides(
                 "audio_provenance": a.get("audio_provenance"),
             },
         })
-        b_failed = _scorable(b) and not _passed(b)
-        if b_failed:
+        if result == "not_scorable":
+            for label, event in (("before", b), ("after", a)):
+                if not _scorable(event):
+                    reasons.add(f"{label}: {refusal_reason(event)}")
+            continue
+        if not _passed(b):
             used_to_fail.append(key)
             if _passed(a):
                 now_pass.append(key)
-        if not expect_yield and _passed(b):
+        elif not expect_yield:
             hold_guards.append(key)
             if _passed(a):
                 hold_guards_pass.append(key)
@@ -297,7 +297,7 @@ def verify_sides(
     n = len(now_pass)
     l = len(hold_guards)
     k = len(hold_guards_pass)
-    claim_supported = m >= min_n
+    claim_supported = m >= min_n and not counts["not_scorable"]
 
     # --- evidence classification (additive; the claim and counts above are
     #     unchanged) -----------------------------------------------------------
@@ -318,7 +318,9 @@ def verify_sides(
         audio_identity = "asserted"
     evidence_block = _envelope_evidence(audio_identity)
 
-    if claim_supported:
+    if reasons:
+        statement = "No overall comparison; " + "; ".join(sorted(reasons))
+    elif claim_supported:
         head = (
             f"{n} of {m} fixtures that used to fail now pass"
             + (f", and {k} of {l} hold fixtures still pass" if l else "")
@@ -427,7 +429,8 @@ def render_text(v: dict, *, superseded_by: Optional[str] = None) -> str:
             "this line."
         )
     else:
-        tag = "CLAIM" if claim["supported"] else "REFUSED (low n)"
+        tag = ("CLAIM" if claim["supported"] else "REFUSED (not judged)"
+               if r["not_scorable"] else "REFUSED (low n)")
         lines.append(f"  {tag}: {claim['statement']}")
     for name, side in (("before", v["distribution"]["before"]),
                        ("after", v["distribution"]["after"])):
@@ -531,7 +534,9 @@ def verdict_model(v: dict) -> dict:
     b_p95 = _p95(v["distribution"]["before"]["talk_over_sec"])
     a_p95 = _p95(v["distribution"]["after"]["talk_over_sec"])
 
-    if passed:
+    if v["results"].get("not_scorable"):
+        conclusion = v["claim"]["statement"]
+    elif passed:
         conclusion = ("Timing improved on this battery. "
                       "Hotato reports coincidence, not causation.")
     elif regressed_any:

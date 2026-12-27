@@ -372,4 +372,24 @@ def voices_leak(result: dict) -> bool:
 def is_judged(result: dict) -> bool:
     """False when ``result`` (a scan or check result, or one of its folder rows)
     says its recording could not be judged. An older result has no such block."""
-    return bool((result.get("signal_check") or {}).get("judged", True))
+    return bool(result.get("judged", True)
+                and (result.get("signal_check") or {}).get("judged", True))
+
+
+def refusal_reason(event: dict) -> str:
+    """Share-safe labels only. Never quote free text from a saved run."""
+    check = event.get("signal_check") or {}
+    for fault in check.get("faults") or []:
+        if not isinstance(fault, dict) or fault.get("judged"):
+            continue
+        role = fault.get("channel")
+        if fault.get("code") == "too_quiet" and role in ("caller", "agent"):
+            return f"{role} too quiet or obscured by noise"
+        if fault.get("code") == "crosstalk":
+            return "cross-channel leakage"
+    reason = str(event.get("not_scorable_reason") or "")
+    for phrase in ("same signal", "cross-channel leakage", "not talking at the caller onset",
+                   "caller channel has no detected speech", "agent channel has no detected speech"):
+        if phrase in reason:
+            return "agent " + phrase if phrase.startswith("not talking") else phrase
+    return "recording marked not judged" if not is_judged(event) else "no scorable verdict"

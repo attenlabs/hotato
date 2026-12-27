@@ -291,18 +291,8 @@ def _replay_issue(row: dict) -> str:
     """Never copy agent stderr, target details or free text into a proof."""
     error = (row.get("replay") or {}).get("error")
     if error:
-        if error.startswith("the agent process"):
-            return "replay failed: agent process stopped early; check its stderr"
-        if error.startswith("the agent did not answer"):
-            return "replay failed: frame timeout; flush one reply per caller frame"
-        if error.startswith("extra bytes"):
-            return "replay failed: extra stdout bytes; send logs to stderr"
-        if error.startswith(("the agent failed after", "the agent did not exit",
-                             "the agent did not close stdout")):
-            return "replay failed: agent did not shut down cleanly after the last frame"
-        if error.startswith("replay needs a two-channel"):
-            return "replay failed: pin a two-channel recording with a separate caller channel"
-        return "replay failed: no recording scored; check the target and docs/REPLAY.md"
+        from .replay import public_error
+        return public_error(error)
     if "not talking at the caller onset" in (row.get("not_scorable_reason") or ""):
         return "not scorable: agent not talking at caller onset; start it mid-answer"
     return "not scorable: check the caller onset and channel mapping"
@@ -342,6 +332,16 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     entry = _lane("contracts", verdict, counts, evidence)
     # "frozen": the stored clip was re-scored, the agent was not tested.
     entry["mode"] = _em.of(res)
+    if replay is not None:
+        unclear = [r for r in res["results"] if r.get("signal_issue")]
+        if unclear:
+            counts["not_judged"] = len(unclear)
+            counts["failed"] -= len(unclear)
+            if not (counts["failed"] or res["tampered"] or res["assertions_failed"]):
+                entry["verdict"] = VERDICT_INCONCLUSIVE
+            entry["replay_issue"] = "Replay not judged: " + "; ".join(sorted(
+                {r["signal_issue"] for r in unclear}))
+            return entry
     if replay is not None and res["count"] == 1:
         row = res["results"][0]
         if not row["scorable"]:
@@ -370,8 +370,8 @@ def _lane_variants(path: str, replay: Dict[str, Any], n: int,
     s = _variants.summarize(res)
     if s["failed"]:
         verdict = VERDICT_FAIL
-    elif s["scored"] == 0:
-        verdict = VERDICT_INCONCLUSIVE  # nothing could be scored: not a pass
+    elif s["not_scorable"]:
+        verdict = VERDICT_INCONCLUSIVE
     else:
         verdict = VERDICT_PASS
     entry = _lane("variants", verdict,
@@ -441,6 +441,8 @@ def _lane_verify(before: str, after: str, min_n: int) -> Dict[str, Any]:
         "min_n": res["min_n"],
         "claim_supported": bool(res["claim"]["supported"]),
     }
+    if res["results"]["not_scorable"]:
+        counts["not_scorable"] = res["results"]["not_scorable"]
     # The same fail-closed reading hotato fix trial applies to verify's
     # rollup: any regression fails; a below-min-n or zero-improvement
     # battery is inconclusive, never a soft pass.
@@ -450,7 +452,10 @@ def _lane_verify(before: str, after: str, min_n: int) -> Dict[str, Any]:
         verdict = VERDICT_INCONCLUSIVE
     else:
         verdict = VERDICT_PASS
-    return _lane("verify", verdict, counts, evidence)
+    entry = _lane("verify", verdict, counts, evidence)
+    if counts.get("not_scorable"):
+        entry["issue"] = res["claim"]["statement"]
+    return entry
 
 
 def _lane_gauntlet() -> Dict[str, Any]:
@@ -554,6 +559,7 @@ def run_prove(
         from .variants import check_noise_target
         check_noise_target(noise, replay["target"])
         reserve_calls([replay], contracts, variants or 0)
+        replay = dict(replay, compare_signals=True)
 
     lanes: List[Dict[str, Any]] = []
     if contracts is not None:
@@ -637,11 +643,9 @@ def _table_rows(proof: Dict[str, Any]) -> List[Dict[str, str]]:
 
 
 def _replay_line(entry: dict) -> Optional[str]:
-    if entry["lane"] != "contracts":
-        return None
     m = entry.get("measurement")
     if not m:
-        return entry.get("replay_issue")
+        return entry.get("issue") or entry.get("replay_issue")
     return "Pinned call: " + measurement_line(m)
 
 
@@ -764,6 +768,8 @@ def render_brief(proof: Dict[str, Any]) -> str:
             lines.append(f"{overall}  {entry['lane']}: {entry['verdict']}")
         if entry.get("refusal"):
             lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
+        if issue := entry.get("issue") or entry.get("replay_issue"):
+            lines.append(f"  {issue}")
     if not lines:
         lines.append(overall)
     return "\n".join(lines) + "\n"
@@ -845,7 +851,7 @@ def render_junit(proof: Dict[str, Any]) -> str:
                      f"{counts_body}</failure>\n    ")
         elif verdict != VERDICT_PASS:
             errors = 1
-            reason = entry.get("refusal") or (
+            reason = entry.get("refusal") or _replay_line(entry) or (
                 f"the {lane} lane came back inconclusive: it could not "
                 f"support its claim ({_counts_cell(entry['counts'])}); "
                 "never read as green"

@@ -1047,11 +1047,15 @@ def _project_contract_lanes(
         )
     elif unit.get("not_scorable_reason") or unit.get("verdict_eligible") is False:
         status = "INCONCLUSIVE"
-        observed = _scrub_summary(
+        reason = str(
             unit.get("not_scorable_reason")
             or unit.get("verdict_ineligible_reason")
             or "the recording is no longer scorable"
         )
+        if reason.startswith("replay failed: "):
+            from .replay import public_error
+            reason = public_error(reason)  # never what the agent printed
+        observed = _scrub_summary(reason)
     else:
         status = "FAIL"
         observed = _contract_fail_observed(unit.get("expect"), measurement)

@@ -364,7 +364,7 @@ def test_a_reply_that_reuses_the_interruption_id_is_kept_and_recorded(
 
 
 def test_a_socket_that_dies_as_it_opens_is_one_unscorable_contract(
-        pinned, tmp_path, el_env, capsys, monkeypatch):
+        pinned, tmp_path, el_env, capsys, monkeypatch, full_errors):
     """The first message is sent before any audio: its failure must not abort the run."""
     el_env("mute")
     real = _ws.WebSocketClient.send_text
@@ -378,7 +378,7 @@ def test_a_socket_that_dies_as_it_opens_is_one_unscorable_contract(
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
-    assert "failed as it opened" in json.dumps(r)
+    assert "failed as it opened" in full_errors[0]
 
 
 def test_a_ping_is_answered_with_its_own_event_id(pinned, tmp_path, el_env, capsys):
@@ -407,12 +407,12 @@ def test_other_documented_formats_are_handled(pinned, tmp_path, el_env, capsys, 
 
 
 @pytest.mark.parametrize("bad", ["mp3_44100", "pcm_96000", "alaw_8000"])
-def test_an_unknown_agent_format_is_refused_with_its_name(pinned, tmp_path, el_env, capsys, bad):
+def test_an_unknown_agent_format_is_refused_with_its_name(pinned, tmp_path, el_env, capsys, bad, full_errors):
     fake = el_env("fixed", out_fmt=bad)
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
-    assert r["scorable"] is False and bad in r["not_scorable_reason"]
-    assert "does not handle" in r["not_scorable_reason"] or "not handle" in r["not_scorable_reason"]
+    assert r["scorable"] is False and bad in full_errors[0]
+    assert "does not handle" in full_errors[0] or "not handle" in full_errors[0]
     _assert_closed(fake)  # the conversation is still ended
 
 
@@ -595,15 +595,15 @@ def test_redirects_are_never_followed():
 
 # --- errors become a not-scorable result, never a hang or a pass --------------------------------------
 
-def test_http_error_from_the_signed_url_request(pinned, tmp_path, el_env, capsys):
+def test_http_error_from_the_signed_url_request(pinned, tmp_path, el_env, capsys, full_errors):
     el_env("fixed", http_status=401)
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
-    assert "HTTP 401" in r["not_scorable_reason"] and "Unknown agent" in r["not_scorable_reason"]
+    assert "HTTP 401" in full_errors[0] and "Unknown agent" in full_errors[0]
 
 
-def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys, monkeypatch):
+def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys, monkeypatch, full_errors):
     waits = _failure_clock(monkeypatch, _el, drop=True)
     fake = el_env("drop")
     assert guarded(_verify, pinned, tmp_path) == 1
@@ -611,11 +611,11 @@ def test_socket_drop_mid_call(pinned, tmp_path, el_env, capsys, monkeypatch):
     assert fake.chunks == 16
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False
-    assert "before the caller audio ended" in r["not_scorable_reason"] \
-        or "mid-call" in r["not_scorable_reason"]
-    assert "stand-in-test" in r["not_scorable_reason"]  # ElevenLabs' own record, looked up once
+    assert "before the caller audio ended" in full_errors[0] \
+        or "mid-call" in full_errors[0]
+    assert "stand-in-test" in full_errors[0]  # ElevenLabs' own record, looked up once
     assert fake.status_gets == 1
-    assert TOKEN not in json.dumps(r) and KEY not in json.dumps(r)
+    assert TOKEN not in json.dumps(r) + full_errors[0] and KEY not in json.dumps(r) + full_errors[0]
 
 
 def _expire_metadata(monkeypatch, *, queued=False):
@@ -648,16 +648,16 @@ def _expire_metadata(monkeypatch, *, queued=False):
     monkeypatch.setattr(_el, "_clock", clock)
 
 
-def test_a_silent_socket_is_not_a_hang_and_is_ended(pinned, tmp_path, el_env, capsys, monkeypatch):
+def test_a_silent_socket_is_not_a_hang_and_is_ended(pinned, tmp_path, el_env, capsys, monkeypatch, full_errors):
     fake = el_env("nometa")
     _expire_metadata(monkeypatch)
     assert guarded(_verify, pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
-    assert r["scorable"] is False and "no conversation_initiation_metadata" in r["not_scorable_reason"]
+    assert r["scorable"] is False and "no conversation_initiation_metadata" in full_errors[0]
     _assert_closed(fake)
 
 
-def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, el_env, capsys, monkeypatch):
+def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, el_env, capsys, monkeypatch, full_errors):
     el_env("fixed")
     monkeypatch.setattr(_el, "_MAX_LATE_SEC", 0.25)
     waits = _failure_clock(monkeypatch, _el, drop=False)
@@ -665,18 +665,18 @@ def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, el_env, capsys, mo
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
     assert len(waits) == 20
-    assert "behind real time" in json.dumps(r)
+    assert "behind real time" in full_errors[0]
 
 
-def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, el_env, capsys):
+def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, el_env, capsys, full_errors):
     fake = el_env("mute")
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
-    assert r["scorable"] is False and "no audio" in r["not_scorable_reason"]
+    assert r["scorable"] is False and "no audio" in full_errors[0]
     _assert_closed(fake)
 
 
-def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys):
+def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys, full_errors):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -684,7 +684,7 @@ def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys):
     s.close()
     monkeypatch.setenv("HOTATO_ELEVENLABS_API_BASE", f"http://127.0.0.1:{port}")
     assert _verify(pinned, tmp_path) == 1
-    assert "could not reach ElevenLabs" in _result(capsys)["results"][0]["not_scorable_reason"]
+    assert "could not reach ElevenLabs" in full_errors[0]
 
 
 # --- speakerphone echo ----------------------------------------------------------------------------

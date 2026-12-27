@@ -194,6 +194,7 @@ def _http_get_json(url: str, headers: Optional[dict] = None, timeout: int = 30) 
     # missed it.
     from . import capture as _capture
     _capture._ensure_safe_opener()
+    _errors.check_key_request(url, _h)
     req = urllib.request.Request(url, headers=_h)
     if req.get_method() != "GET":  # pragma: no cover - Request with no data is GET
         raise ValueError("inspect only issues read-only GET requests")

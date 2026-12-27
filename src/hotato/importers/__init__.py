@@ -14,6 +14,7 @@ import importlib
 import os
 from typing import Any, Callable, Dict, List, Optional
 
+from .. import errors as _errors
 from ._common import (
     ImportInputError,
     Result,
@@ -49,6 +50,7 @@ def check_base_url(url: str) -> str:
     """The API base URL the key is sent to: https, or http only to this machine."""
     from urllib.parse import urlparse
 
+    _errors.check_key_address(url.strip())
     u = urlparse(url.strip())
     local = (u.hostname or "") in ("localhost", "127.0.0.1", "::1")
     if not u.hostname or u.scheme not in ("https", "http") or (u.scheme == "http" and not local):

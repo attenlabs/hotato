@@ -91,6 +91,12 @@ come from `HOTATO_CLOUD_URL`, `HOTATO_CLOUD_PROJECT` and `HOTATO_CLOUD_TOKEN`.
 It refuses to send the token over plain `http` to a host that is not local,
 unless `--allow-insecure` is given.
 
+Never put a password or token in `--url`; the token goes in `--token`. An address
+with an `@`, or with a `%` in its host part, is refused before any name lookup.
+Write an `@` that belongs to the path as `%40`. Without an `@`, as in
+`https://SECRET/team`, `push` cannot tell a secret from a host name: it looks the
+name up and prints it in the error line.
+
 ## The calls list
 
 The Calls page filters by agent, verdict, fault, tag, period, text and the value

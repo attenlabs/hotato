@@ -3,6 +3,20 @@
 Two surfaces, one scorer: reproducible timing measurements read from the
 envelope a scoring run emits, with the method exposed at every layer.
 
+## Whole-call `check --out PATH`
+
+For a recording or folder, PATH is a file (an existing report is replaced).
+Use an existing directory or end a new directory with `/` to get a generated
+`autopsy-*.html` or `scan-*.html` inside it. Missing parents are created.
+Do not use an input file or recording as the destination.
+
+`--format json` changes stdout, **not** the report. HTML is the default;
+`--format html` explicitly requests it with `--out`. A folder produces a
+scan dashboard only. The local dashboard in `hotato-output` links to the
+individual pages; copies elsewhere omit those links. For one recording,
+`--format md` or a `.md`/`.markdown` file writes Markdown instead.
+`--format csv` is a separate scored export into a directory, not a dashboard.
+
 ## `hotato check`: the 5-minute path
 
 One command: pass a recording and it scores that; pass `--demo` and it

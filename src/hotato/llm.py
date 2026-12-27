@@ -45,6 +45,8 @@ import urllib.request
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from . import errors as _errors
+
 try:  # the CLI's handled-error class: an unavailable backend exits 2 with one line
     from ._engine.vad import BackendUnavailable as _Unavailable
 except Exception:  # pragma: no cover
@@ -192,6 +194,8 @@ class Client:
             self._check_local(self.cfg.url)
 
     def _check_local(self, url: str) -> None:
+        if self.cfg.api_key:
+            _errors.check_key_address(url)
         if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise ValueError(f"llm: {url!r} is not an http(s) URL")
         if not self.cfg.allow_remote and not is_local_url(url):
@@ -208,6 +212,7 @@ class Client:
             headers["Content-Type"] = "application/json"
         if self.cfg.api_key:
             headers["Authorization"] = f"Bearer {self.cfg.api_key}"
+        _errors.check_key_request(url, headers)
         req = urllib.request.Request(url, data=data, headers=headers,
                                      method="POST" if body is not None else "GET")
         try:

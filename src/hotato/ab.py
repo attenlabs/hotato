@@ -38,7 +38,7 @@ __all__ = [
 KIND = "hotato.ab"
 VERSION = 1
 
-VERDICTS = ("b_better", "b_worse", "no_difference_detected", "no_trials")
+VERDICTS = ("b_better", "b_worse", "no_difference_detected", "no_trials", "not_judged")
 
 
 def _z(confidence: float) -> float:
@@ -111,12 +111,26 @@ def compare_trials(a: Dict[str, Optional[bool]], b: Dict[str, Optional[bool]],
     out["interval"] = [round(lo, 4), round(hi, 4)]
     out["verdict"] = ("b_better" if lo > 0 else "b_worse" if hi < 0
                       else "no_difference_detected")
+    if excluded and not _still_wins(out["verdict"], a, b, keys, z):
+        out["verdict"] = "not_judged"
     return out
+
+
+def _still_wins(verdict: str, a: Dict[str, Optional[bool]], b: Dict[str, Optional[bool]],
+                keys: Sequence[str], z: float) -> bool:
+    """True when the winner still wins with every missing result counted against it."""
+    if verdict not in ("b_better", "b_worse"):
+        return False
+    better = verdict == "b_better"
+    ka = sum(better if a.get(k) is None else bool(a[k]) for k in keys)
+    kb = sum((not better) if b.get(k) is None else bool(b[k]) for k in keys)
+    _, lo, hi = newcombe_diff(ka, len(keys), kb, len(keys), z)
+    return lo > 0 if better else hi < 0
 
 
 def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
                    seed: Optional[int] = None, noise: Optional[Sequence[str]] = None,
-                   pinned: Optional[List[dict]] = None) -> Dict[str, Optional[bool]]:
+                   pinned: Optional[List[dict]] = None, issues=None) -> Dict[str, Optional[bool]]:
     """Replay every pinned contract (and ``variants`` variants of each) against
     ``replay["target"]``; return ``{trial id: held, or None if not scorable}``.
     ``pinned``, when given, gets each pinned call's measurement appended."""
@@ -138,7 +152,10 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
     res = _contract.verify_contracts(contracts, replay=replay)
     for r in res["results"]:
         trial = key(f"{r['id']}/pinned")
-        trials[trial] = None if r.get("scorable") is False else bool(r["passed"])
+        usable = r.get("scorable", True) and not r.get("signal_issue")
+        trials[trial] = bool(r["passed"]) if usable else None
+        if not usable and issues is not None and not (r.get("replay") or {}).get("error"):
+            issues.add(_no_result(r))
         if pinned is not None:
             pinned.append({**_measured(r), "trial": trial, "held": trials[trial]})
     if variants:
@@ -147,6 +164,8 @@ def collect_trials(contracts: str, replay: Dict[str, Any], variants: int = 0,
             # A hosted call that never completed may be the vendor's outage, so it
             # says nothing about the agent. A local agent that dies did fail.
             scored = row.get("scored", True) and not (row.get("replay_failed") and hosted)
+            if not scored and issues is not None:
+                issues.add("variant: " + row.get("signal_issue", "no scorable replay"))
             trials[key(f"{row['contract']}/{row['id']}")] = bool(row["held"]) if scored else None
     return trials
 
@@ -156,8 +175,12 @@ def _no_result(r: Dict[str, Any]) -> Optional[str]:
     nothing private; None when it has one."""
     if r.get("authenticity") == "tampered":
         return "the pin was altered"
+    if r.get("signal_issue"):
+        return r["signal_issue"]
     if r.get("scorable") is False:
         failed = str(r.get("not_scorable_reason") or "").startswith("replay failed")
+        if "not talking at the caller onset" in (r.get("not_scorable_reason") or ""):
+            return "agent not talking at the caller onset"
         return "the replay failed" if failed else "the call could not be scored"
     if not r.get("verdict_eligible", True):
         return "the score was refused"
@@ -272,7 +295,9 @@ def _diff_words(a: List[str], b: List[str]) -> Tuple[List[str], List[str]]:
 
     def side(words: List[str], lo: int, hi: int) -> List[str]:
         out: List[str] = []
-        if lo > 0 and words[lo - 1].startswith("-") and not words[lo].startswith("-"):
+        # The name of an option only: "--token=KEY" or "-pKEY" holds its value.
+        if lo > 0 and re.fullmatch(r"-[A-Za-z]|--[A-Za-z][A-Za-z0-9_-]*", words[lo - 1]) \
+                and not _looks_secret(words[lo - 1]) and not words[lo].startswith("-"):
             out.append(words[lo - 1])
         for k in range(lo, hi):
             w = words[k]
@@ -347,11 +372,16 @@ def run_ab(contracts: str, agent_a: str, agent_b: str, *, variants: int = 0,
     check_noise_target(noise, ra["target"])
     check_noise_target(noise, rb["target"])
     reserve_calls([ra, rb], contracts, variants)
+    ra["compare_signals"] = rb["compare_signals"] = True
     pa: List[dict] = []
     pb: List[dict] = []
-    ta = collect_trials(contracts, ra, variants, seed, noise, pinned=pa)
-    tb = collect_trials(contracts, rb, variants, seed, noise, pinned=pb)
+    issues_a, issues_b = set(), set()
+    ta = collect_trials(contracts, ra, variants, seed, noise, pinned=pa, issues=issues_a)
+    tb = collect_trials(contracts, rb, variants, seed, noise, pinned=pb, issues=issues_b)
     res = compare_trials(ta, tb, confidence=confidence)
+    if issues_a or issues_b:
+        res["not_judged"] = [f"{side}: {why}" for side, issues in (("A", issues_a), ("B", issues_b))
+                             for why in sorted(issues)]
     label_a, label_b = agent_labels(ra["target"], rb["target"])
     res.update({
         "kind": KIND, "version": VERSION,
@@ -384,7 +414,9 @@ def _pinned_lines(res: Dict[str, Any]) -> List[str]:
 
     pinned = res.get("pinned") or []
     if len(pinned) != 1:
-        return []
+        return [f"pinned call {i}, {side.upper()}: no result: {pair[side]['no_result']}"
+                for i, pair in enumerate(pinned, 1) for side in ("a", "b")
+                if pair[side].get("no_result")]
     lines = []
     for side in ("a", "b"):
         one = pinned[0][side]
@@ -413,6 +445,8 @@ def _timing_only(res: Dict[str, Any]) -> List[str]:
 def render_text(res: Dict[str, Any]) -> str:
     c = int(round(res["confidence"] * 100))
     lines = [f"hotato prove --ab: A {res['agent_a']}  vs  B {res['agent_b']}"]
+    lines.extend("  Not judged: " + issue for issue in res.get("not_judged", [])
+                 if ": variant:" in issue)
     if not res["trials"]:
         lines.append("no trial could be scored on both agents: nothing to compare.")
         lines += ["  " + x for x in _pinned_lines(res)]
@@ -428,6 +462,7 @@ def render_text(res: Dict[str, Any]) -> str:
     lines.append(f"  only A held: {res['only_a_held']}   only B held: "
                  f"{res['only_b_held']}   McNemar p = {res['mcnemar_p']}")
     verdict = {
+        "not_judged": "No overall comparison: some trials were not judged.",
         "b_better": "B is better: the interval is above zero.",
         "b_worse": "B is worse: the interval is below zero.",
         "no_difference_detected": ("no difference detected: the interval "
@@ -445,10 +480,11 @@ def render_md(res: Dict[str, Any]) -> str:
     c = int(round(res["confidence"] * 100))
     out: List[str] = [f"# A/B: {res['agent_a']} vs {res['agent_b']}", ""]
     if not res["trials"]:
-        return "\n".join(out + ["No trial could be scored on both agents.", ""])
+        return "\n".join(out + ["No trial could be scored on both agents.", *_pinned_lines(res), ""])
     lo, hi = res["interval"]
     out += [
-        f"Verdict: **{res['verdict']}**", "",
+        ("No overall comparison: some trials were not judged." if res["verdict"] == "not_judged"
+         else f"Verdict: **{res['verdict']}**"), "",
         "| | held | rate |", "|---|---|---|",
         f"| A | {res['a']['held']} of {res['trials']} | {_pct(res['a']['rate'])} |",
         f"| B | {res['b']['held']} of {res['trials']} | {_pct(res['b']['rate'])} |", "",

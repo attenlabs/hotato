@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
+from . import errors as _errors
 from .errors import sanitize_url
 
 __all__ = [
@@ -272,6 +273,8 @@ def connect(
         raise ValueError("deadline must be an absolute monotonic number")
     if deadline <= clock():
         raise WebSocketTimeout("WebSocket connection deadline expired")
+    checked_headers = [_validate_header(k, v) for k, v in (headers or {}).items()]
+    _errors.check_key_request(url, headers)
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -303,7 +306,6 @@ def connect(
         )
     if remote and parsed.scheme.lower() != "wss":
         raise ValueError("remote WebSocket connections require wss://")
-    checked_headers = [_validate_header(k, v) for k, v in (headers or {}).items()]
     if subprotocol is not None:
         if not isinstance(subprotocol, str) or not _HTTP_TOKEN.fullmatch(subprotocol):
             raise ValueError("WebSocket subprotocol must be one non-empty token")

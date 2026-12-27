@@ -690,7 +690,8 @@ def shared_summary(result: dict) -> dict:
     cost = dict(result["cost"], source="cost config") if result.get("cost") else None
     return dict(result, directory=result["id"], calls=calls, channel_mapping=mapping, cost=cost,
                 not_judged=[dict(r, file=ids[r["file"]]) for r in result["not_judged"]],
-                refused=[dict(file=os.path.basename(r["file"]), reason="see local diagnostics")
+                refused=[dict(file=os.path.basename(r["file"]), match_key=match_key(r["file"]),
+                              reason="see local diagnostics")
                          for r in result["refused"]])
 
 
@@ -1031,6 +1032,15 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
         '</div></div></header>',
     ]
 
+    gate = result.get("gate")
+    if gate:
+        label = ("No overall comparison: one or more pairs not judged"
+                 if gate["result"] == "not_judged" else gate["result"])
+        if gate.get("silences_only"):
+            label += (". Only silences were compared, not talk-over, in "
+                      f"{len(gate['silences_only'])} one-channel recording(s)")
+        body.append(f'<section class="card">Build gate: {esc(label)}</section>')
+
     score = health.get("critical_free_call_rate")
     health_bits = ['<section class="card"><div class="ctitle">Health</div>']
     if score is not None:
@@ -1174,8 +1184,8 @@ def build_scan_report_html(result: dict, prior_runs: List[dict]) -> str:
             rows.append(
                 '<div class="crow">'
                 f'<span class="crank">#{i}</span>'
-                f'<span class="cfile"><a href="{esc(href)}">'
-                f'{esc(c["source"])}</a></span>'
+                + (f'<span class="cfile"><a href="{esc(href)}">{esc(c["source"])}</a></span>'
+                   if href else f'<span class="cfile">{esc(c["source"])}</span>')
                 + crit_html +
                 f'<span class="cnum">{c["warning"]} warning'
                 f'{"" if c["warning"] == 1 else "s"} &middot; '

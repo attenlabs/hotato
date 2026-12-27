@@ -695,6 +695,7 @@ def _urllib_json_call(url: str, *, data: Optional[bytes], headers: Dict[str, str
     guard on every redirect target, so a redirecting judge endpoint can never
     exfiltrate the judge API key. A judge command may be the first
     network-touching command in a process, so this must run before ANY request."""
+    _errors.check_key_request(url, headers)
     import urllib.error
     import urllib.request
 
