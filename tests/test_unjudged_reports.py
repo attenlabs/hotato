@@ -182,6 +182,8 @@ def test_a_leak_that_was_found_never_supports_a_pass(name, capsys):
     from hotato import cli
 
     wav = os.path.join(REAL, name + '.example.wav')
+    if not os.path.isfile(wav):
+        pytest.skip('corpus/real/audio not present (partial checkout / sdist)')
     assert cli.main(['prove', '--before', wav, '--after', wav, '--expect', 'yield']) == 2
     out = capsys.readouterr().out
     assert 'NOT SCORABLE' in out and 'crosstalk' in out
