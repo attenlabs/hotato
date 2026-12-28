@@ -1637,7 +1637,14 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
                 replay_error = str(exc)
         if replay_error is not None:
             # A call that could not be completed is never a pass: report it
-            # as not scorable (exit 1), with the reason, and move on.
+            # as not scorable (exit 1), with the reason, and move on. The result
+            # holds fixed words only: the error can hold what the agent printed,
+            # and a result ends up in files, reports and CI logs. ``on_error`` is
+            # the one way to the error itself.
+            bundle_id = contract.get("id") or os.path.basename(bundle_dir)
+            if replay.get("on_error"):
+                replay["on_error"](bundle_id, replay_error)
+            words = _replay.public_error(replay_error)
             auth = _attest.assess_contract(contract, bundle_dir=bundle_dir)
             return {
                 "id": contract.get("id") or os.path.basename(bundle_dir),
@@ -1647,7 +1654,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
                 "scorable": False,
                 "verdict_eligible": True,
                 "verdict_ineligible_reason": None,
-                "not_scorable_reason": f"replay failed: {replay_error}",
+                "not_scorable_reason": words,
                 "measurement": {"did_yield": None, "seconds_to_yield": None,
                                 "talk_over_sec": None},
                 "authenticity": auth["authenticity"],
@@ -1655,7 +1662,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
                 "authenticity_reason": auth["reason"],
                 "assertions": None,
                 "replay": {"target": replay["target"]["display"],
-                           "error": replay_error},
+                           "error": words[len("replay failed: "):]},
             }
 
     if rec_type == "diarized-mono":
@@ -1682,6 +1689,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
         # the same bundle file the same way here.
         env = run_single(
             stereo=score_path, onset_sec=onset_sec, expect=expect, stack=stack,
+            gate_verdict_eligibility=bool(replay and replay.get("compare_signals")),
             max_talk_over_sec=pol.get("max_talk_over_sec"),
             max_time_to_yield_sec=pol.get("max_time_to_yield_sec"),
             short_pauses_yield=_attest.short_pauses_yield(contract),
@@ -1705,7 +1713,15 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
             verdict_trust_rep
         )
     event = env["events"][0]
-    scorable = event.get("scorable") is not False
+    from .signal_check import is_judged, refusal_reason
+    scorable = event.get("scorable") is not False and is_judged(event)
+    issue = None
+    if replay is not None and replay.get("compare_signals"):
+        if not is_judged(event) or (not scorable and refusal_reason(event) in
+                                    ("same signal", "cross-channel leakage")):
+            issue = refusal_reason(event)
+        elif not verdict_eligible:
+            issue = "channel mapping or leakage check refused the score"
     verdict_ok = scorable and verdict_eligible
     v = event.get("verdict") or {}
     passed = verdict_ok and bool(v.get("passed"))
@@ -1771,6 +1787,7 @@ def _verify_one(bundle_dir: str, *, transcript_path: Optional[str] = None,
         "expect": expect,
         "passed": passed,
         "scorable": scorable,
+        **({"signal_issue": issue} if issue else {}),
         # K6: distinct from `scorable` -- False here REFUSES the contract (a
         # suspected channel swap or contract-mode crosstalk/leakage), never a
         # silent pass, even though the engine itself found the audio scorable.
@@ -1821,7 +1838,9 @@ def verify_contracts(path: str, *, transcript_path: Optional[str] = None,
     ``replay``, if given, switches to the REPLAY lane (docs/REPLAY.md): a
     dict with ``target`` (from :func:`hotato.replay.parse_target`),
     ``out_dir`` (where each new recording is written) and optional
-    ``seed`` / ``frame_ms`` / ``pace`` / ``timeout``. Each contract's caller
+    ``seed`` / ``frame_ms`` / ``pace`` / ``timeout`` / ``on_error`` (called with
+    the contract id and the full error when a call breaks off; the result itself
+    says it in fixed words, never what the agent printed). Each contract's caller
     channel is replayed against that agent and the NEW recording is scored
     with the same onset, label and policy; a call that cannot be completed is
     a non-passing, not-scorable contract. Without it nothing changes: the
@@ -2568,7 +2587,10 @@ def pack_contract(bundle_dir: str, *, out_path: Optional[str] = None,
     manifest = {rel: _sha256_file(fp) for rel, fp in entries}
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
-    tmp_out = out_path + ".part"
+    # A new file under a random name, so nothing planted at the path is followed.
+    tmp_out = f"{out_path}.{os.urandom(8).hex()}.part"
+    # O_EXCL: never follows or reuses what is there. 0o666 keeps the user's umask.
+    os.close(os.open(tmp_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
     try:
         # open-ok: write mode to a temp path this function just created
         with zipfile.ZipFile(tmp_out, "w", zipfile.ZIP_DEFLATED,
@@ -2717,6 +2739,23 @@ def _read_member_capped(zf: zipfile.ZipFile, name: str, max_bytes: int) -> bytes
     return b"".join(chunks)
 
 
+def _files_outside_a_bundle(folder: str, manifest: dict) -> list:
+    """Files in ``folder`` that are neither in the archive being unpacked nor
+    part of the bundle layout, so replacing the folder would lose them."""
+    known = set(manifest) | {"traces/.gitkeep", "traces/voice_trace.jsonl",
+                             _attest.ATTESTATION_NAME}
+    for value in _REL.values():
+        known.update(value.values() if isinstance(value, dict) else [value])
+    others = []
+    for root, dirs, files in os.walk(folder):
+        links = [d for d in dirs if os.path.islink(os.path.join(root, d))]
+        for name in files + links:
+            rel = os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")
+            if rel not in known:
+                others.append(rel)
+    return sorted(others)
+
+
 def unpack_contract(archive_path: str, out_dir: str, *,
                     force: bool = False, max_bytes: Optional[int] = None) -> dict:
     """Unpack a ``.hotato`` archive to ``out_dir``, verifying every member
@@ -2760,7 +2799,26 @@ def unpack_contract(archive_path: str, out_dir: str, *,
     # With --force the existing out_dir is NOT touched yet: the archive must
     # first prove valid end to end (every guard + full extraction into the
     # temp dir below). A hostile or corrupt archive must never cost the user
-    # the directory they asked to replace.
+    # the directory they asked to replace. --force replaces only an empty
+    # folder or an earlier unpack, so a wrong --out never deletes other files.
+    if force and os.path.lexists(out_dir):
+        real = os.path.normcase(os.path.realpath(out_dir))
+        here = os.path.normcase(os.path.realpath(os.getcwd()))
+        why = None
+        # "link/" and "link/." name the target folder, so test the bare name.
+        if os.path.islink(os.path.normpath(out_dir)):
+            why = "is a link"
+        elif (here + os.sep).startswith(real.rstrip(os.sep) + os.sep):
+            why = "holds the current folder"
+        elif not os.path.isdir(out_dir):
+            why = "is not a folder"
+        elif os.listdir(out_dir) and not os.path.isfile(
+                os.path.join(out_dir, "contract.json")):
+            why = "has files and no contract.json"
+        if why:
+            raise ValueError(
+                f"--force will not replace {out_dir!r}: it {why}; choose a new --out"
+            )
 
     parent = os.path.dirname(os.path.normpath(out_dir)) or "."
     os.makedirs(parent, exist_ok=True)
@@ -2908,6 +2966,13 @@ def unpack_contract(archive_path: str, out_dir: str, *,
                     )
 
         if os.path.exists(out_dir):
+            others = _files_outside_a_bundle(out_dir, manifest)
+            if others:
+                raise ValueError(
+                    f"--force will not replace {out_dir!r}: it holds files that are "
+                    f"not part of this contract ({', '.join(map(repr, others[:3]))}); "
+                    "move them or choose a new --out"
+                )
             shutil.rmtree(out_dir)
         os.replace(tmp_out, out_dir)
     except BaseException:

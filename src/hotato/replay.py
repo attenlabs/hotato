@@ -69,6 +69,7 @@ import ipaddress
 import json
 import os
 import queue
+import re
 import shlex
 import shutil
 import struct
@@ -105,6 +106,32 @@ _STDERR_TAIL_BYTES = 2000
 
 class ReplayError(RuntimeError):
     """The replayed call could not be completed (a per-contract failure)."""
+
+
+_PUBLIC_ERRORS = (
+    (("the agent process",),
+     "agent process stopped early; check its stderr"),
+    (("the agent did not answer",),
+     "frame timeout; flush one reply per caller frame"),
+    (("extra bytes",),
+     "extra stdout bytes; send logs to stderr"),
+    (("the agent failed after", "the agent did not exit",
+      "the agent did not close stdout"),
+     "agent did not shut down cleanly after the last frame"),
+    (("replay needs a two-channel",),
+     "pin a two-channel recording with a separate caller channel"),
+)
+
+
+def public_error(error: str) -> str:
+    """The failure in fixed words, for anything written to be shared. The error
+    itself can hold what the agent printed, its path and its arguments. Text
+    that is already fixed stays as it is."""
+    error = error[len("replay failed: "):] if error.startswith("replay failed: ") else error
+    for starts, words in _PUBLIC_ERRORS:
+        if error == words or error.startswith(starts):
+            return "replay failed: " + words
+    return "replay failed: no recording scored; check the target and docs/REPLAY.md"
 
 
 # --- target ------------------------------------------------------------------
@@ -169,6 +196,9 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         if not argv:
             raise ValueError("--agent cmd: needs a command, e.g. cmd:'python agent.py --replay'")
         exe = argv[0]
+        if re.match(r"[A-Za-z_]\w*=", exe):        # KEY=value: never repeat the value
+            raise ValueError(f"--agent cmd: starts with {exe.split('=', 1)[0]}=..., not with a program. "
+                             "Set environment variables before hotato; the agent inherits them")
         if os.sep not in exe and (os.altsep is None or os.altsep not in exe):
             resolved = shutil.which(exe)
             if resolved is None:
@@ -198,8 +228,13 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         return {"kind": "ws", "url": spec, "display": display,
                 "allow_remote": not loopback,
                 "endpoint_sha256": hashlib.sha256(display.encode("utf-8")).hexdigest()}
+    # Without a known start this may be a whole command line, with its keys.
+    kind = re.match(r"([A-Za-z][A-Za-z0-9+-]{1,15}):", spec)      # one letter is a Windows drive
+    if kind and kind[1] == "demo":
+        raise ValueError("--agent: the stand-in agent is demo, demo:fixed or demo:buggy")
     raise ValueError(
-        f"--agent {spec.split(':', 1)[0]!r} is not a replay target hotato can drive. "
+        f"--agent {repr(kind[1]) if kind else 'without a kind such as cmd: in front'} "
+        "is not a replay target hotato can drive. "
         "Use cmd:<command> for a local agent process, livekit:ws://host:port for a "
         "LiveKit Agents room, pipecat:ws://host:port for a Pipecat bot, "
         "vapi:<assistantId> for an assistant hosted on Vapi, "

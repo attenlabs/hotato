@@ -63,6 +63,90 @@ def sanitize_url(url) -> str:
     return urlunsplit((parsed.scheme.lower(), netloc, parsed.path, query, ""))
 
 
+def holds_at_sign(address) -> bool:
+    """True when ``address`` holds an ``@`` anywhere, not in its host part only.
+
+    A user name or password in front of the host ends in ``@``. When the
+    password holds a ``/``, ``?`` or ``#`` that is not percent-encoded, a URL
+    parser ends the host there: it takes the text before it for the host and the
+    rest of the password for the path, so a check of the host part finds
+    nothing. The whole text is therefore checked, before any name lookup. The
+    full-width and small forms of the sign count too.
+    """
+    return any(sign in str(address) for sign in ("@", "\uff20", "\ufe6b"))
+
+
+# A host part with brackets is one IPv6 address in them, then a port or nothing.
+# Python 3.12.0 keeps text outside the brackets and looks it up with the host.
+_BRACKETED = _re.compile(r"\[[0-9A-Fa-f:.]+(%25[0-9A-Za-z._~-]+)?\](:[0-9]*)?")
+# The one "%" that a host part may hold: %25 in front of an IPv6 zone.
+_IPV6_WITH_ZONE = _re.compile(r"\[[0-9A-Fa-f:.]+%25[0-9A-Za-z._~-]+\](:[0-9]*)?")
+# Request headers that carry no secret; any other header is taken for a key.
+_KEYLESS_HEADERS = frozenset(
+    ("accept", "content-type", "user-agent", "cartesia-version", "anthropic-version"))
+
+
+def address_fault(address):
+    """The one rule for an address that a key is sent to: ``None`` when it is
+    good, else ``"at"``, ``"percent"``, ``"backslash"`` or ``"invalid"``. Each
+    of these lets an address name one host to a reader and another to the
+    library that looks it up. No lookup, no I/O."""
+    import unicodedata
+    from urllib.parse import urlsplit
+
+    if holds_at_sign(address):
+        return "at"
+    try:
+        parsed = urlsplit(str(address))
+    except ValueError:
+        return "invalid"
+    # The full-width and small forms of a sign count as the sign itself.
+    host_part = unicodedata.normalize("NFKC", parsed.netloc)
+    if "%" in host_part and not _IPV6_WITH_ZONE.fullmatch(host_part):
+        return "percent"
+    if "\\" in host_part:
+        return "backslash"
+    if ("[" in host_part or "]" in host_part) and not _BRACKETED.fullmatch(host_part):
+        return "invalid"
+    try:
+        _ = parsed.port  # read for its check: a number from 0 to 65535, or none
+    except ValueError:
+        return "invalid"
+    return None
+
+
+_ADDRESS_FAULTS = {
+    "at": 'it holds an "@"; a user name or password does not belong in an address, and '
+          'an "@" that belongs to the path is written %40',
+    "percent": 'its host part holds a "%", which can stand for an "@"',
+    "backslash": 'its host part holds a "\\"; write it with slashes',
+    "invalid": "it is not valid; check the host and port",
+}
+
+
+def check_key_address(address) -> None:
+    """Refuse, before any lookup, an address that no key may be sent to. The
+    message repeats none of the address."""
+    fault = address_fault(address)
+    if fault:
+        raise ValueError("refusing to send the key to this address: " + _ADDRESS_FAULTS[fault])
+
+
+def check_key_request(url, headers) -> None:
+    """:func:`check_key_address` for a request whose ``headers`` carry a key,
+    and the same rule for the key itself: printable ASCII only. The HTTP
+    library repeats a key with a line break in it in its error text."""
+    keys = [str(value) for name, value in (headers or {}).items()
+            if value and str(name).lower() not in _KEYLESS_HEADERS]
+    if not keys:
+        return
+    check_key_address(url)
+    if not all(" " <= ch <= "~" for value in keys for ch in value):
+        raise ValueError(
+            "refusing to send the key: it holds a line break, a control character or "
+            "a character that no key has; copy it again")
+
+
 def sanitize_urls_in_text(value) -> str:
     """Redact every URL embedded in arbitrary exception/body text.
 
@@ -74,6 +158,21 @@ def sanitize_urls_in_text(value) -> str:
     """
     text = str(value)
     return _URL_IN_TEXT_RE.sub(lambda match: sanitize_url(match.group(0)), text)
+
+
+def hide_url_keys(value) -> str:
+    """Shorten only the URLs that carry a login, a query or a fragment.
+
+    For every error hotato prints: a user who gives a pre-signed recording URL
+    where a file is expected must not find its signature in a build log. Other
+    URLs, and examples such as ``ws://host:port/path``, stay as they are.
+    """
+    def hide(match):
+        url = match[0]
+        after = _re.split(r"[?#]", url, maxsplit=1)[1:]
+        return sanitize_url(url) if "@" in url or after and _re.search(r"\w", after[0]) else url
+
+    return _URL_IN_TEXT_RE.sub(hide, str(value))
 
 
 def sanitize_destination(url) -> str:
@@ -583,7 +682,7 @@ def error_object(error_code: str, message: str) -> dict:
         "schema_version": SCHEMA_VERSION,
         "ok": False,
         "error_code": error_code,
-        "message": message,
+        "message": hide_url_keys(message),
         "exit_code": ERROR_EXIT_CODE,
     }
 

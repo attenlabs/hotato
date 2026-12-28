@@ -188,6 +188,82 @@ def test_provider_request_shapes(monkeypatch):
     assert seen[0][0].endswith("/v1/messages") and seen[0][2]["x-api-key"] == "k"
     assert ":generateContent" in seen[1][0] and seen[1][2]["x-goog-api-key"] == "k"
     assert seen[2][0].endswith("/chat/completions")
+    # none of the default models takes a temperature
+    assert "temperature" not in seen[0][1] and seen[0][1]["max_tokens"] == 16000
+    assert seen[1][1]["generationConfig"] == {}
+    assert "temperature" not in seen[2][1]
+
+
+@pytest.mark.parametrize("provider, model, sent", [
+    ("anthropic", "claude-sonnet-5-6", False),
+    ("anthropic", "claude-haiku-5-5", False),
+    ("anthropic", "claude-fable-5-2", False),
+    ("anthropic", "claude-opus-4-7", False),
+    ("anthropic", "claude-opus-4-8", False),
+    ("anthropic", "claude-opus-4-10", False),
+    ("anthropic", "claude-sonnet-4-6", True),
+    ("anthropic", "claude-haiku-4-5-20251001", True),
+    ("anthropic", "claude-sonnet-4-20250514", True),
+    ("anthropic", "claude-3-5-haiku-20241022", True),
+    ("gemini", "gemini-3.5-flash-lite", False),
+    ("gemini", "gemini-3.8-flash", False),
+    ("gemini", "gemini-3.10-flash", False),
+    ("gemini", "gemini-flash-latest", False),
+    ("gemini", "gemini-3.1-flash-lite", True),
+    ("gemini", "gemini-3-pro", True),
+    ("gemini", "gemini-2.5-flash-lite", True),
+    ("openai", "gpt-6-luna", False),
+    ("openai", "gpt-5.1", False),
+    ("openai", "openai/gpt-10", False),
+    ("openai", "o3", False),
+    ("openai", "gpt-4o-mini", True),
+    ("openai", "gpt-4.1", True),
+    ("openai", "gpt-oss-20b", True),
+    ("openai", "olmo-3", True),
+    ("openai", "gpt-35-turbo", True),
+    ("openai", "ft:gpt-4o-mini-2024-07-18:org::abc", True),
+    ("openai", "ft:gpt-5-mini:org::abc", False),
+    ("openai", "ft:o4-mini-2025-04-16:org::abc", False),
+    ("openai", "openai.gpt-5-mini", False),
+    ("openai", "anthropic/claude-opus-4.8", False),
+    ("openai", "anthropic/claude-opus-4.7", False),
+    ("openai", "anthropic/claude-sonnet-4.6", True),
+    ("openai", "google/gemini-3.5-flash", False),
+    ("openai", "google/gemini-2.5-flash-lite", True),
+    ("anthropic", "anthropic.claude-sonnet-4-5-20250929-v1:0", True),
+    ("anthropic", "claude-opus-4-5@20251101", True),
+    ("gemini", "gemma-3-27b-it", True),
+    ("ollama", "gpt-6-luna", True),
+])
+def test_temperature_is_sent_and_recorded_only_where_the_model_takes_it(
+        monkeypatch, provider, model, sent):
+    bodies = []
+
+    def fake_post(url, payload, headers, subject, timeout=None):
+        bodies.append(payload)
+        return {"content": [{"type": "text", "text": "A"}],
+                "candidates": [{"content": {"parts": [{"text": "A"}]}}],
+                "choices": [{"message": {"content": "A"}}]}
+
+    monkeypatch.setattr(S, "_post_json", fake_post)
+    llm = S.make_llm(provider, model, egress_opt_in=True, env={}, temperature=0.0, seed=7)
+    assert llm.chat("s", [{"role": "user", "content": "hi"}]) == "A"
+    where = bodies[0]["generationConfig"] if provider == "gemini" else bodies[0]
+    assert ("temperature" in where) is sent
+    assert llm.temperature == (0.0 if sent else None)
+    if provider != "anthropic":
+        assert where["seed"] == 7
+    elif sent:
+        assert where["max_tokens"] == 1500
+
+
+@pytest.mark.parametrize("reason", ["max_tokens", "refusal"])
+def test_a_claude_reply_without_text_is_an_error_not_an_empty_answer(monkeypatch, reason):
+    monkeypatch.setattr(S, "_post_json", lambda *a, **k: {
+        "content": [{"type": "thinking", "thinking": ""}], "stop_reason": reason})
+    llm = S.make_llm("anthropic", egress_opt_in=True, env={"ANTHROPIC_API_KEY": "k"})
+    with pytest.raises(S.SimError, match=reason):
+        llm.chat("s", [{"role": "user", "content": "hi"}])
 
 
 def test_vapi_and_retell_targets(monkeypatch):

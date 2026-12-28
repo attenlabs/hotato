@@ -79,7 +79,7 @@ def probe(provider: str, api_key: str, timeout: float = 10.0) -> Tuple[bool, str
     else:
         return False, "unknown provider"
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
+        with _urlopen(req, timeout) as resp:  # noqa: S310 fixed https host
             return (200 <= resp.status < 300), f"{PROVIDERS[provider]} answered HTTP {resp.status}"
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
@@ -101,6 +101,14 @@ _RETELL_PAGE = 100
 _RETELL_PAGES = 20
 
 
+def _urlopen(req, timeout: float):
+    """urlopen that drops the platform key on a redirect to another host."""
+    from ..capture import _ensure_safe_opener
+
+    _ensure_safe_opener()
+    return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 fixed https host
+
+
 def _vendor_json(provider: str, method: str, url: str, api_key: str, body: Any = None,
                  timeout: float = 5.0) -> Any:
     """One JSON call to a fixed vendor host. Raises ValueError with a short
@@ -111,7 +119,7 @@ def _vendor_json(provider: str, method: str, url: str, api_key: str, body: Any =
         "Authorization": f"Bearer {api_key}", "Accept": "application/json",
         "Content-Type": "application/json", "User-Agent": "hotato-cloud"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https host
+        with _urlopen(req, timeout) as resp:  # noqa: S310 fixed https host
             return json.loads(resp.read(2_000_000).decode("utf-8") or "null")
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
@@ -339,7 +347,7 @@ def _probe_platform(provider: str, api_key: str, timeout: float) -> Tuple[bool, 
         return False, str(exc)
     req.add_header("User-Agent", "hotato-cloud")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 fixed https hosts
+        with _urlopen(req, timeout) as resp:  # noqa: S310 fixed https hosts
             return (200 <= resp.status < 300), f"{name} answered HTTP {resp.status}"
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):

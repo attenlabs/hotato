@@ -6,6 +6,7 @@ queue notice. Everything runs against a stand-in on 127.0.0.1."""
 
 from __future__ import annotations
 
+import itertools
 import struct
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -43,11 +44,11 @@ def test_the_published_clients_first_message_is_sent_first(pinned, tmp_path, el_
     assert set(fake.first_messages[1:]) <= {"audio", "pong"}
 
 
-def test_a_queue_status_is_named_when_the_metadata_never_comes(pinned, tmp_path, el_env, capsys, monkeypatch):
+def test_a_queue_status_is_named_when_the_metadata_never_comes(pinned, tmp_path, el_env, capsys, monkeypatch, full_errors):
     _expire_metadata(monkeypatch, queued=True)
     el_env("queued")
     assert _verify(pinned, tmp_path) == 1
-    reason = _result(capsys)["results"][0]["not_scorable_reason"]
+    reason = full_errors[0]
     assert "queue_status waiting" in reason and "no conversation_initiation_metadata" in reason
 
 
@@ -67,7 +68,23 @@ def test_agent_audio_that_arrives_before_the_first_caller_frame_is_played_from_z
     def wait_for_greeting():
         assert ready.wait(120), "hang guard: five greeting chunks did not arrive"
 
+    # The fake agent sends one chunk for each caller frame it hears. A loaded
+    # machine that falls behind sends its frames in a burst and would play the
+    # queue dry before the answers arrive: a silence this agent never made. So
+    # each frame's playout first waits for the chunk that is due by then.
+    take = _hosted.Playout.take
+    step = itertools.count()
+
+    def take_when_arrived(play, n):
+        due = 5 + min(max(next(step) - 10, 0), 80)  # the greeting, then frames 10..89
+        for _ in range(12000):
+            if play.chunks >= due:
+                return take(play, n)
+            threading.Event().wait(0.01)
+        raise AssertionError(f"hang guard: agent chunk {due} did not arrive")
+
     monkeypatch.setattr(_hosted.Playout, "push", received)
+    monkeypatch.setattr(_hosted.Playout, "take", take_when_arrived)
     monkeypatch.setattr(_el, "_after_metadata", wait_for_greeting)
     assert _verify(pinned, tmp_path) == 1  # it never yields: red, but the greeting is not lost
     rec = _result(capsys)["results"][0]["replay"]

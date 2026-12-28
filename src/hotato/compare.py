@@ -31,6 +31,7 @@ import os
 from typing import Optional
 
 from .core import run_single
+from .signal_check import is_judged
 
 __all__ = ["compare_recordings", "classify_pair", "render_text", "RESULTS"]
 
@@ -41,24 +42,17 @@ RESULTS = ("fixed", "regressed", "improved", "worse", "unchanged",
 _EPS = 0.0005
 
 
-def _side(*, stereo, caller, agent, aligned, caller_channel, agent_channel, onset_sec,
-          expect, stack, max_talk_over_sec, max_time_to_yield_sec):
-    """Score one side exactly like ``hotato run`` and return
-    (envelope, event)."""
-    env = run_single(
-        stereo=stereo,
-        caller=caller,
-        agent=agent,
-        caller_channel=caller_channel,
-        agent_channel=agent_channel,
-        aligned=aligned,
-        onset_sec=onset_sec,
-        expect=expect,
-        stack=stack,
-        max_talk_over_sec=max_talk_over_sec,
-        max_time_to_yield_sec=max_time_to_yield_sec,
-    )
-    return env, env["events"][0]
+def _side(label, **inputs):
+    """Score one side with the same signal checks as check."""
+    try:
+        env = run_single(gate_verdict_eligibility=True, **inputs)
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"{label}: {exc}") from exc
+    event = env["events"][0]
+    if not is_judged(event):
+        event["scorable"] = False
+        event["not_scorable_reason"] = event["signal_check"]["message"]
+    return env, event
 
 
 def _num(x):
@@ -105,6 +99,13 @@ def _both_fail_result(expect_yield: bool, be: dict, ae: dict) -> str:
     return "unchanged"
 
 
+def scorable(event: dict) -> bool:
+    """A partial failure is evidence of an incident, not a comparable score."""
+    v = event.get("verdict")
+    return (is_judged(event) and event.get("scorable") is not False
+            and isinstance(v, dict) and "passed" in v)
+
+
 def classify_pair(expect_yield: bool, before_event: dict, after_event: dict) -> str:
     """The before/after result WORD for one scored event pair, from real
     measurements only (see the module docstring's taxonomy). This is the single
@@ -114,18 +115,7 @@ def classify_pair(expect_yield: bool, before_event: dict, after_event: dict) -> 
 
     An unjudgeable side is ``not_scorable`` -- never an invented verdict.
     """
-    # An event is only judgeable if it is not flagged not-scorable AND actually
-    # carries a verdict object with a `passed` field. An envelope event that omits
-    # `scorable` yet also omits `verdict`, OR carries a verdict dict missing
-    # `passed` (a malformed / incomplete / older-schema side), degrades to the
-    # honest not_scorable outcome instead of raising KeyError.
-    def _has_verdict(ev: dict) -> bool:
-        v = ev.get("verdict")
-        return isinstance(v, dict) and "passed" in v
-
-    b_scorable = before_event.get("scorable") is not False and _has_verdict(before_event)
-    a_scorable = after_event.get("scorable") is not False and _has_verdict(after_event)
-    if not (b_scorable and a_scorable):
+    if not (scorable(before_event) and scorable(after_event)):
         return "not_scorable"
     b_pass = bool(before_event["verdict"]["passed"])
     a_pass = bool(after_event["verdict"]["passed"])
@@ -183,18 +173,15 @@ def compare_recordings(
     )
     b_onset = before_onset_sec if before_onset_sec is not None else onset_sec
     a_onset = after_onset_sec if after_onset_sec is not None else onset_sec
-    b_env, b_event = _side(stereo=before_stereo, caller=before_caller,
+    b_env, b_event = _side("before", stereo=before_stereo, caller=before_caller,
                            agent=before_agent, onset_sec=b_onset, **shared)
-    a_env, a_event = _side(stereo=after_stereo, caller=after_caller,
+    a_env, a_event = _side("after", stereo=after_stereo, caller=after_caller,
                            agent=after_agent, onset_sec=a_onset, **shared)
-
-    b_scorable = b_event.get("scorable") is not False
-    a_scorable = a_event.get("scorable") is not False
     result = classify_pair(want_yield, b_event, a_event)
 
     bv, av = b_event["verdict"], a_event["verdict"]
     d_tov = None
-    if b_scorable and a_scorable:
+    if result != "not_scorable":
         d_tov = round(av["talk_over_sec"] - bv["talk_over_sec"], 3)
     return {
         "tool": "hotato",

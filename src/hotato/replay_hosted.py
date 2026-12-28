@@ -32,6 +32,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
+from . import errors as _errors
 from .replay import ReplayError, _is_loopback_ip
 
 __all__ = [
@@ -176,6 +177,13 @@ def http_json(vendor: str, method: str, url: str, headers: Mapping[str, str],
     """One JSON request. ``headers`` carries the credential and goes only to
     ``url``; a redirect is an error, never followed."""
     data = None if body is None else json.dumps(body).encode("utf-8")
+    try:
+        _errors.check_key_request(url, headers)
+    except ValueError as exc:
+        if _errors.address_fault(url):
+            raise
+        # the address is good, so the key is at fault: one call failed
+        raise ReplayError(f"could not send {method} {url_path(url)}: {exc}") from None
     req = urllib.request.Request(url, data=data, method=method, headers={
         **headers, "content-type": "application/json", "accept": "application/json"})
     where = url_path(url)

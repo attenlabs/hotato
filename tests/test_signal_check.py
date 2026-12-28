@@ -649,3 +649,19 @@ def test_the_other_readers_do_not_pass_a_call_they_could_not_judge(here, buried)
     assert rep["scanned"][0]["not_judged"].startswith("not judged: ")
     page = analyze.build_dashboard_html(rep, files)
     assert "the caller is too quiet" in page
+
+
+@pytest.mark.parametrize('db', [-20, -26])
+def test_a_leak_that_hides_the_stop_never_passes_a_hold(tmp_path, db):
+    from hotato.core import run_single
+
+    # The agent stops at 4.6 s; the caller, on until 7 s, is faintly on its channel too.
+    caller, agent = _voices([(4, 7)], [(0.5, 4.6), (8, 11)])
+    path = str(tmp_path / 'leak.wav')
+    _write(path, caller, [a + 10 ** (db / 20) * c for a, c in zip(agent, caller)], 8000)
+    scored = {(expect, gated): run_single(stereo=path, expect=expect, onset_sec=4.0,
+                                          gate_verdict_eligibility=gated)['events'][0]
+              for expect in ('yield', 'hold') for gated in (False, True)}
+    assert scored['hold', False]['verdict']['passed']      # what the leak alone would say
+    assert scored['hold', True]['scorable'] is False
+    assert not scored['yield', True]['verdict']['passed']  # and it never helps a yield

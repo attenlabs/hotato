@@ -498,6 +498,54 @@ def _prepare_output_dir(workspace: str, output: str) -> Tuple[str, Optional[int]
     return full, dir_fd
 
 
+# hotato's own sentences for a replay that broke off (hotato.replay.public_error).
+_NO_RECORDING = "no recording scored; check the target and "
+_FIXED_REASONS = (
+    "agent process stopped early; check its stderr",
+    "frame timeout; flush one reply per caller frame",
+    "extra stdout bytes; send logs to stderr",
+    "agent did not shut down cleanly after the last frame",
+    "pin a two-channel recording with a separate caller channel",
+    _NO_RECORDING + "docs/REPLAY.md",
+    _NO_RECORDING + "https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md",
+)
+
+
+def _without_agent_output(text: str) -> str:
+    """The verify JSON without what a failed agent printed: the output folder is
+    often uploaded or quoted. Anything else comes back unchanged, hotato's own
+    fixed sentences included."""
+    try:
+        doc = json.loads(text)
+        rows = [r for r in doc["results"] if (r.get("replay") or {}).get("error")
+                and not (r["replay"]["error"] in _FIXED_REASONS and r.get("not_scorable_reason")
+                         == "replay failed: " + r["replay"]["error"])]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return text
+    for r in rows:
+        said = _FIXED_REASONS[-1]
+        r["replay"]["error"] = said
+        r["not_scorable_reason"] = "replay failed: " + said
+    return json.dumps(doc, indent=2) + "\n" if rows else text
+
+
+def _clean_result_leaf(name: str, dir_fd: Optional[int], full_out: str) -> None:
+    """The same for the result that `prove` wrote itself: an older hotato puts
+    the raw error there, and the annotations, the summary, the records and the
+    report are all made from this file."""
+    path = os.path.join(full_out, name)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, ValueError):
+        return  # missing or unreadable: load_result says so
+    clean = _without_agent_output(text)
+    if clean != text:
+        os.unlink(path)
+        with _open_new(name, dir_fd=dir_fd, dir_path=full_out) as fh:
+            fh.write(clean)
+
+
 def run_hotato(cfg: Dict[str, Any]) -> Tuple[int, str]:
     """Run the command from the workspace; capture stdout to the result file.
 
@@ -524,7 +572,9 @@ def run_hotato(cfg: Dict[str, Any]) -> Tuple[int, str]:
     if proc.stderr:
         sys.stderr.write(proc.stderr)
     with _open_new(result_name, dir_fd=dir_fd, dir_path=full_out) as fh:
-        fh.write(proc.stdout)
+        fh.write(_without_agent_output(proc.stdout))
+    if cfg.get("use_prove"):
+        _clean_result_leaf(_RESULT_NAME[cfg["mode"]], dir_fd, full_out)
     return proc.returncode, result_path
 
 

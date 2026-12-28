@@ -32,6 +32,8 @@ import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlencode, urljoin, urlparse
 
+from . import errors as _errors
+
 STACK = "kore"
 BASE_URL = "https://agents.kore.ai"
 _DEFAULT_WINDOW_SEC = 7 * 86400
@@ -41,6 +43,7 @@ _ROLE_MAP = {"user": "caller", "caller": "caller", "customer": "caller",
 
 def _base(creds: dict) -> str:
     raw = (creds.get("base_url") or BASE_URL).strip().rstrip("/")
+    _errors.check_key_address(raw)
     p = urlparse(raw)
     if p.scheme != "https" or not p.hostname or (p.path or "") not in ("", "/"):
         raise ValueError(f"{raw!r} is not an https Kore.ai host; set KORE_BASE_URL "

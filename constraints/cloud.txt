@@ -24,7 +24,7 @@ cffi==2.1.1
 click==8.5.1
 cryptography==51.0.1
 dnspython==2.9.2
-fastapi==0.168.4
+fastapi==0.169.0
 h11==0.16.0
 httpcore==1.0.9
 httpx==0.29.0
@@ -35,8 +35,8 @@ joserfc==1.8.0
 lxml==6.2.1
 markupsafe==3.0.4
 opentelemetry-api==1.46.2
-psycopg==3.3.10
-psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+psycopg==3.3.11
+psycopg-binary==3.3.11 ; implementation_name != 'pypy'
 pycparser==3.12 ; implementation_name != 'PyPy'
 pydantic==2.14.4
 pydantic-core==2.50.5

@@ -123,11 +123,17 @@ def test_fixed_agent_holds_buggy_agent_fails(contracts, tmp_path, capsys, monkey
     assert "held on 0 of 4 scored variants" in _prove.render_text(bad)
 
 
-def test_byte_reproducible_and_seeded(contracts, tmp_path, monkeypatch):
+@pytest.mark.parametrize("n,code", [(4, 0), (5, 2)])
+def test_byte_reproducible_and_seeded(contracts, tmp_path, monkeypatch, n, code):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1765000000")
     for name, seed in (("a", "5"), ("b", "5"), ("c", "6")):
-        assert _run(contracts, "--fixed", tmp_path / name, n=5,
-                      extra=["--variants-seed", seed]) in (0, 1)
+        # The fifth variant adds noise: this agent stops before the onset.
+        assert _run(contracts, "--fixed", tmp_path / name, n=n,
+                    extra=["--variants-seed", seed]) == code
+        if code == 2:
+            doc = json.loads((tmp_path / name / "proof.json").read_text())
+            assert doc["overall"] == "inconclusive"
+            assert doc["lanes"][-1]["counts"]["not_scorable"] == 1
     def h(n):
         return hashlib.sha256((tmp_path / n / "proof.json").read_bytes()).hexdigest()
 
@@ -137,3 +143,90 @@ def test_byte_reproducible_and_seeded(contracts, tmp_path, monkeypatch):
 def test_variants_needs_replay_agent(contracts, tmp_path):
     with pytest.raises(ValueError):
         _prove.run_prove(contracts=contracts, variants=3)
+
+
+@pytest.mark.parametrize("dies", [
+    "sys.exit('api-key-MARKER')",                                    # at once
+    "sys.stdin.buffer.read(640); sys.exit('api-key-MARKER')",        # mid-call
+    "print('api-key-MARKER', file=sys.stderr, flush=True); sys.stdin.buffer.read()",  # no answer
+])
+def test_what_a_failing_agent_prints_stays_out_of_every_file(tmp_path, capsys, monkeypatch, dies):
+    from hotato import contract, pr_report
+    from hotato import replay as _replay
+    from hotato.investigate import demo_recording_path
+    real = _replay.replay_call
+    monkeypatch.setattr(_replay, "replay_call",
+                        lambda *a, **k: real(*a, **{**k, "timeout": 1.0}))
+    agent = tmp_path / "agent.py"
+    agent.write_text("import sys\n" + dies + "\n", encoding="utf-8")
+    pins, out = str(tmp_path / "contracts"), tmp_path / "out"
+    out.mkdir()
+    contract.create_contract(stereo=demo_recording_path(), contract_id="c", expect="yield",
+                             onset_sec=2.0, out_dir=pins)
+    target = f"cmd:{sys.executable} {agent} --token arg-MARKER"
+    assert cli.main([
+        "prove", "--contracts", pins, "--variants", "2", "--replay-agent", target,
+        "--replay-out", str(tmp_path / "rec"), "--out", str(out / "proof"),
+        "--contracts-result", str(out / "r.json"), "--contracts-junit", str(out / "r.xml"),
+        "--step-summary", str(out / "s.md"), "--pr-comment", str(out / "c.md")]) == 1
+    printed = capsys.readouterr()
+    assert "MARKER" not in printed.out + printed.err
+    verify = ["contract", "verify", pins, "--replay", "--agent", target,
+              "--replay-out", str(tmp_path / "rec2")]
+    assert cli.main([*verify, "--html", str(out / "v.html"),
+                     "--junit", str(out / "v.xml"), "--step-summary", str(out / "vs.md"),
+                     "--pr-comment", str(out / "vc.md")]) == 1
+    files = [f for f in out.rglob("*") if f.is_file()]
+    assert len(files) >= 10
+    for f in files:
+        assert "MARKER" not in f.read_text(encoding="utf-8"), f.name
+    assert "replay failed: " in (out / "r.json").read_text(encoding="utf-8")
+    # The report in your own terminal still shows it, the JSON result does not.
+    assert "api-key-MARKER" in capsys.readouterr().out
+    assert cli.main([*verify, "--format", "json"]) == 1
+    printed = capsys.readouterr()
+    assert "MARKER" not in printed.out + printed.err
+    result = contract.verify_contracts(pins, replay={
+        "target": _replay.parse_target(target), "out_dir": str(tmp_path / "rec3")})
+    assert "MARKER" not in repr(result)
+    # A result file of hotato 2.11.1 or older holds it: what reads one leaves it out.
+    doc = json.loads(printed.out)
+    for r in doc["results"]:
+        r["replay"]["error"] = "the agent process died; agent stderr: api-key-MARKER"
+        r["not_scorable_reason"] = "replay failed: " + r["replay"]["error"]
+    raw = json.dumps(doc)
+    spec = _ilu.spec_from_file_location("_gate", os.path.join(_HERE, "..", "ci", "action", "gate.py"))
+    gate = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    kept = gate._without_agent_output(raw)
+    assert "MARKER" not in kept and json.loads(kept)["exit_code"] == 1
+    assert gate._without_agent_output("not json") == "not json"
+    # The sentences of this hotato stay as they are, each one.
+    texts = [words for _, words in _replay._PUBLIC_ERRORS]
+    texts.append(_replay.public_error("something else")[len("replay failed: "):])
+    for words in texts:
+        fixed = json.dumps({"results": [{"replay": {"error": words},
+                                         "not_scorable_reason": "replay failed: " + words}]})
+        assert gate._without_agent_output(fixed) == fixed, words
+    # `prove` writes the result itself; annotations and summary are made from it.
+    leaf = tmp_path / "contract-verify.json"
+    leaf.write_text(raw, encoding="utf-8")
+    gate._clean_result_leaf(leaf.name, None, str(tmp_path))
+    notes = gate.contract_annotations(json.loads(leaf.read_text(encoding="utf-8")))
+    assert notes and "MARKER" not in leaf.read_text(encoding="utf-8") + "".join(notes)
+    spec = _ilu.spec_from_file_location("_app_ci", os.path.join(_HERE, "..", "ci", "action", "app_ci.py"))
+    app_ci = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(app_ci)
+    said = app_ci.outcome("pass", json.loads(raw)["results"][0])
+    assert said[0] == "error" and said[1].startswith("replay failed: ") and "MARKER" not in said[1]
+    (tmp_path / "raw.json").write_text(raw, encoding="utf-8")
+    cli.main(["record", "render", str(tmp_path / "raw.json"), "--all", "--out", str(tmp_path / "records")])
+    records = [f for f in (tmp_path / "records").rglob("*") if f.is_file()]
+    assert len(records) >= 4
+    for f in records:
+        assert "MARKER" not in f.read_text(encoding="utf-8"), f.name
+    assert any("replay failed: " in f.read_text(encoding="utf-8") for f in records)
+    old = {"results": [{"id": "c", "scorable": False, "not_scorable_reason":
+                        "replay failed: the agent process died; agent stderr: MARKER"}]}
+    (unit, *_) = pr_report._contract_units(old)
+    assert "MARKER" not in json.dumps(unit) and "agent process stopped early" in json.dumps(unit)

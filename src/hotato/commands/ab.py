@@ -61,7 +61,7 @@ def run(args) -> int:
         f.write("\n")
     with open(os.path.join(out, "ab.md"), "w", encoding="utf-8") as f:
         f.write(ab.render_md(res))
-    _record("ab", res, res["verdict"] != "b_worse")
+    _record("ab", res, res["verdict"] in ("b_better", "no_difference_detected"))
     if args.format == "json":
         print(json.dumps(res, indent=2))
     else:
@@ -70,7 +70,14 @@ def run(args) -> int:
         from hotato.cli import _atomic_write_text
         ab_handoff.write(res, args.handoff, _atomic_write_text)
         print(f"wrote {args.handoff}: before and after, no audio", file=sys.stderr)
-    return 1 if args.fail_on_worse and res["verdict"] == "b_worse" else 0
+    if args.fail_on_worse and res["verdict"] == "b_worse":
+        return 1
+    # Missing results that could change the answer cannot clear a build. Without
+    # the gate, a crashed agent (no recording returned) keeps its exit 0.
+    if res["verdict"] in ("not_judged", "no_trials") and (
+            res.get("not_judged") or (args.fail_on_worse and res["excluded"])):
+        return 2
+    return 0
 
 
 def _record(kind, res, ok):
@@ -90,7 +97,7 @@ COMMAND = Command(
     name="ab",
     exit_codes=((0, "compared (not a gate by default)"),
                 (1, "B is worse with --fail-on-worse"),
-                (2, "unusable input")),
+                (2, "unusable input, recordings not judged that could change the answer, or with --fail-on-worse an agent that did not complete its calls")),
     help="A/B two agent versions on the same pinned calls: pass-rate difference with an interval",
     configure=configure,
     run=run,

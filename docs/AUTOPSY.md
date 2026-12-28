@@ -378,8 +378,17 @@ calls that changed (every matched call is in the JSON):
 
 With `--format json` the folder envelope gains an additive `gate` block
 (`result`, `tally`, `tolerance_sec`, per-call `calls`, `unmatched`).
-Exit codes: 1 when `--fail-on-worse` is set and any call is worse, else 0;
-2 for unusable input (a `PREVIOUS` that is neither a folder nor a scan
+A one-channel recording is compared on its silences only; `silences_only` in
+the block, the text output and the HTML report say so. A matched pair with a
+refusal, a call not judged, or one channel in one run and two in the other is
+listed under `not_judged` in that block instead of under
+`calls`, even if an incident was heard. The remaining pairs keep their own
+results, but the overall `result` is `not_judged`: fewer incidents could just
+mean that less was heard. The HTML report shows the same overall result.
+
+Exit codes: 1 when `--fail-on-worse` is set and a judged pair is worse;
+otherwise 2 for an incomplete gate, 0 for a complete one.
+Exit 2 also covers unusable input (a `PREVIOUS` that is neither a folder nor a scan
 envelope, no call matching by file name, a negative tolerance, or the gate
 flags without `--against`). When the two runs used different `--min-gap`
 values the text says so. Everything is read from the two runs' measured

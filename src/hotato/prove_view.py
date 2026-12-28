@@ -13,6 +13,8 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from . import autopsy_view as _v
+from . import compare
+from .signal_check import refusal_reason
 from .verify import _event_key, _load_side
 
 __all__ = ["compare_rows", "render_compare_html", "write_compare"]
@@ -39,12 +41,13 @@ def _num(x) -> Optional[float]:
 
 
 def _facts(e: dict) -> dict:
-    scorable = e.get("scorable") is not False
+    scorable = compare.scorable(e)
     v = (e.get("verdict") or {}) if scorable else {}
     m = e.get("measurements") or {}
     return {
         "passed": bool(v.get("passed")),
         "scorable": scorable,
+        **({"reason": refusal_reason(e)} if not scorable else {}),
         "onset": _num(m.get("caller_onset_sec")),
         "yield": _num(v.get("seconds_to_yield")),
         "did_yield": v.get("did_yield"),
@@ -133,6 +136,10 @@ def render_compare_html(rows: List[dict], *, before_label: str = "before",
         for lab, side, name in ((before_label, "before", "before the fix"),
                                 (after_label, "after", "after the fix")):
             f = r[side]
+            if not f["scorable"]:
+                body.append(f'<div class="mrow"><span class="lab">{esc(lab)}</span>'
+                            f'<span>Not judged: {esc(f["reason"])}</span></div>')
+                continue
             aria = r["id"] + " " + name
             body.append(f'<div class="mrow"><span class="lab">{esc(lab)}</span>'
                         f'{_strip(f, t_max, aria)}'

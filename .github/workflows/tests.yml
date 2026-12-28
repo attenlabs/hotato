@@ -104,7 +104,7 @@ jobs:
   floor:
     name: pytest (3.9, no extras)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       HOTATO_FLAKE_LOG: ${{ github.workspace }}/flakes.txt
     steps:

@@ -1,11 +1,17 @@
-# `hotato check FOLDER --out FILE`: drop a folder, hear the bug
+# Folder dashboards
+
+`hotato check FOLDER --out PATH` writes the **scan** dashboard without audio.
+See [Reports](REPORTS.md) for file and directory rules. It does not export
+ranked candidates, embed clips or write a sibling JSON file.
+
+## Legacy `hotato analyze`: drop a folder, hear the bug
 
 Point it at a folder of dual-channel call recordings and it finds the
 worst turn-taking moments across all of them, ranks them, and lets you
 hear each one.
 
 ```bash
-hotato check ./recordings --out hotato-analyze.html
+hotato analyze ./recordings --out hotato-analyze.html
 ```
 
 Writes an offline HTML dashboard and the ranked candidates beside it

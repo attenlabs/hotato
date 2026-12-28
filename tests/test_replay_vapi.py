@@ -485,12 +485,12 @@ def test_mcp_treats_a_vapi_target_as_remote():
 
 # --- errors become a not-scorable result, never a hang or a pass -----------------------------------
 
-def test_http_error_from_create(pinned, tmp_path, vapi_env, capsys):
+def test_http_error_from_create(pinned, tmp_path, vapi_env, capsys, full_errors):
     vapi_env("fixed", http_status=401)
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
-    assert "HTTP 401" in r["not_scorable_reason"] and "Invalid assistantId" in r["not_scorable_reason"]
+    assert "HTTP 401" in full_errors[0] and "Invalid assistantId" in full_errors[0]
 
 
 def _failure_clock(monkeypatch, vendor, *, drop):
@@ -525,7 +525,7 @@ def _failure_clock(monkeypatch, vendor, *, drop):
     return waits
 
 
-def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys, monkeypatch):
+def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys, monkeypatch, full_errors):
     waits = _failure_clock(monkeypatch, _vapi, drop=True)
     fake = vapi_env("drop")
     assert guarded(_verify, pinned, tmp_path) == 1
@@ -533,12 +533,12 @@ def test_socket_drop_mid_call(pinned, tmp_path, vapi_env, capsys, monkeypatch):
     assert fake.received_bytes == 16 * FRAME * 2
     r = _result(capsys)["results"][0]
     assert r["scorable"] is False
-    assert "before the caller audio ended" in r["not_scorable_reason"] or "mid-call" in r["not_scorable_reason"]
-    assert "pipeline-error-test" in r["not_scorable_reason"]  # Vapi's own endedReason, looked up once
+    assert "before the caller audio ended" in full_errors[0] or "mid-call" in full_errors[0]
+    assert "pipeline-error-test" in full_errors[0]  # Vapi's own endedReason, looked up once
     assert fake.status_gets == 1
 
 
-def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, vapi_env, capsys, monkeypatch):
+def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, vapi_env, capsys, monkeypatch, full_errors):
     """A timing tool must not report its own delay as the assistant's."""
     vapi_env("fixed")
     monkeypatch.setattr(_vapi, "_MAX_LATE_SEC", 0.25)
@@ -547,17 +547,17 @@ def test_a_stall_on_this_side_is_not_scored(pinned, tmp_path, vapi_env, capsys, 
     r = _result(capsys)["results"][0]
     assert r["passed"] is False and r["scorable"] is False
     assert len(waits) == 20
-    assert "behind real time" in json.dumps(r)
+    assert "behind real time" in full_errors[0]
 
 
-def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, vapi_env, capsys):
+def test_no_agent_audio_is_not_a_pass(pinned, tmp_path, vapi_env, capsys, full_errors):
     vapi_env("mute")
     assert _verify(pinned, tmp_path) == 1
     r = _result(capsys)["results"][0]
-    assert r["scorable"] is False and "no audio" in r["not_scorable_reason"]
+    assert r["scorable"] is False and "no audio" in full_errors[0]
 
 
-def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys):
+def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys, full_errors):
     monkeypatch.setenv("VAPI_API_KEY", "k")
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -565,7 +565,7 @@ def test_unreachable_api_is_not_a_hang(pinned, tmp_path, monkeypatch, capsys):
     s.close()
     monkeypatch.setenv("HOTATO_VAPI_API_BASE", f"http://127.0.0.1:{port}")
     assert _verify(pinned, tmp_path) == 1
-    assert "could not reach Vapi" in _result(capsys)["results"][0]["not_scorable_reason"]
+    assert "could not reach Vapi" in full_errors[0]
 
 
 # --- the cost guard -----------------------------------------------------------------------------------

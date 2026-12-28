@@ -204,3 +204,112 @@ def test_without_against_folder_output_is_unchanged(tmp_path, monkeypatch, capsy
     assert "build gate" not in out and "gate:" not in out
     rc, out = _run(["scan", a, "--format", "json"], capsys)
     assert "gate" not in json.loads(out)
+
+
+def _mono(src, dest):
+    import wave
+    with wave.open(src, "rb") as r:
+        width, rate, frames = r.getsampwidth(), r.getframerate(), r.readframes(r.getnframes())
+        assert r.getnchannels() == 2
+    left = b"".join(frames[i:i + width] for i in range(0, len(frames), 2 * width))
+    with wave.open(str(dest), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(left)
+
+
+def test_one_channel_pairs_compare_silences_and_say_so(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    a = _folder(tmp_path, "a", {"call.wav": BARGE})
+    b = _folder(tmp_path, "b", {"call.wav": BARGE})
+    for d in (a, b):
+        _mono(DEAD, os.path.join(d, "one.wav"))
+    rc, out = _run(["scan", b, "--against", a, "--fail-on-worse"], capsys)
+    assert rc == 0 and "gate: SAME" in out
+    assert "only silences were compared, not talk-over: one.wav" in out
+    rc, out = _run(["scan", b, "--against", a, "--format", "json"], capsys)
+    doc = json.loads(out)
+    assert rc == 0 and doc["gate"]["silences_only"] == ["one.wav"]
+    with open(doc["report_path"], encoding="utf-8") as fh:
+        assert "Only silences were compared" in fh.read()
+
+
+def test_one_channel_against_two_is_not_judged(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    a = _folder(tmp_path, "a", {"call.wav": DEAD})
+    b = _folder(tmp_path, "b", {})
+    _mono(DEAD, os.path.join(b, "call.wav"))
+    for prev, cur, side in ((a, b, "current"), (b, a, "previous")):
+        rc, out = _run(["scan", cur, "--against", prev], capsys)
+        assert rc == 2
+        assert f"call.wav, {side}: one channel in this run, two in the other" in out
+
+
+def test_one_channel_worse_silence_still_fails():
+    def call(crit, worst):
+        return {"source": "one.wav", "mode": "mono", "judged": True,
+                "kind_stats": {"latency-gap": _stats(crit, worst)}}
+    gate = scangate.compare_runs([call(2, 5.0)], {"one.wav": call(1, 5.0)}, {})
+    assert gate["result"] == "worse" and gate["silences_only"] == ["one.wav"]
+
+
+def _saved(tmp_path, folder, capsys, edit):
+    """The summary saved for a folder, edited into the form of an older version."""
+    rc, out = _run(["scan", folder, "--format", "json"], capsys)
+    assert rc == 0
+    [path] = (tmp_path / "hotato-output").glob("scan-*.json")
+    doc = json.loads(path.read_text())
+    edit(doc)
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps(doc))
+    return str(old)
+
+
+def _names_only(doc):
+    for r in doc["refused"]:
+        del r["match_key"]
+
+
+def test_refused_call_saved_without_its_folder_still_blocks(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    a = _folder(tmp_path, "a", {"call.wav": WARN, "b.wav": WARN})
+    b = _folder(tmp_path, "b", {"call.wav": WARN, "b.wav": WARN})
+    for d in (a, b):
+        os.mkdir(os.path.join(d, "sub"))
+    with open(os.path.join(a, "sub", "b.wav"), "wb") as fh:
+        fh.write(b"junk")
+    shutil.copy(WARN, os.path.join(b, "sub", "b.wav"))
+    old = _saved(tmp_path, a, capsys, _names_only)
+    rc, out = _run(["scan", b, "--against", old, "--format", "json"], capsys)
+    gate = json.loads(out)["gate"]
+    assert rc == 2 and gate["not_judged"] == ["sub/b.wav"]
+    # the call of the same name at the top is compared, and its regression counts
+    shutil.copy(BARGE, os.path.join(b, "b.wav"))
+    rc, out = _run(["scan", b, "--against", old, "--fail-on-worse", "--format", "json"], capsys)
+    gate = json.loads(out)["gate"]
+    assert rc == 1 and gate["not_judged"] == ["sub/b.wav"]
+    assert {c["source"]: c["verdict"] for c in gate["calls"]} == {"b.wav": "worse", "call.wav": "same"}
+
+
+def test_refused_call_gone_from_this_run_is_only_unmatched(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    a = _folder(tmp_path, "a", {"call.wav": WARN})
+    b = _folder(tmp_path, "b", {"call.wav": WARN})
+    with open(os.path.join(a, "gone.wav"), "wb") as fh:
+        fh.write(b"junk")
+    old = _saved(tmp_path, a, capsys, _names_only)
+    rc, out = _run(["scan", b, "--against", old, "--format", "json"], capsys)
+    gate = json.loads(out)["gate"]
+    assert rc == 0 and gate["result"] == "same"
+    assert gate["unmatched"]["only_in_previous"] == ["gone.wav"]
+
+
+def test_one_channel_against_two_in_a_summary_without_judged(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    a = _folder(tmp_path, "a", {"call.wav": BARGE})
+    b = _folder(tmp_path, "b", {})
+    _mono(BARGE, os.path.join(b, "call.wav"))
+    old = _saved(tmp_path, a, capsys, lambda doc: [c.pop("judged") for c in doc["calls"]])
+    rc, out = _run(["scan", b, "--against", old], capsys)
+    assert rc == 2 and "gate: NOT_JUDGED" in out

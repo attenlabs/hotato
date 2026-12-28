@@ -269,6 +269,29 @@ def looks_like_case_path(path: str) -> bool:
 # LLM providers (one tiny interface; transport reused from rubric.py)
 # =========================================================================
 
+# Newer hosted models take no temperature: Claude 4.7 and later and OpenAI's
+# reasoning models answer a request that carries one with an error, and Gemini
+# 3.5 and later ignore it. It is then neither sent nor recorded in the result.
+# The name decides, not the provider: a gateway serves "anthropic/claude-..."
+# behind an OpenAI-compatible URL. A Claude or Gemini name not listed here gets
+# none; any other name takes one.
+_CLAUDE_WITH_TEMPERATURE = re.compile(
+    r"claude-(?:instant|[23]\b|(?:opus|sonnet|haiku)-4(?:[-.][0-6])?(?:-\d{8})?(?![-.]?\d))")
+_GEMINI_WITH_TEMPERATURE = re.compile(r"gemini-(?:[12]\b|3(?:\.[0-4])?(?![.\d]))")
+_OPENAI_WITHOUT_TEMPERATURE = re.compile(
+    r"(?:^|[/:.])(?:o\d|gpt-(?:[5-9]|[12]\d)(?!\d))")
+
+
+def _takes_temperature(provider: str, model: str) -> bool:
+    if provider == "ollama":
+        return True
+    if "claude-" in model:
+        return bool(_CLAUDE_WITH_TEMPERATURE.search(model))
+    if "gemini-" in model:
+        return bool(_GEMINI_WITH_TEMPERATURE.search(model))
+    return not _OPENAI_WITHOUT_TEMPERATURE.search(model)
+
+
 class LLM:
     provider = "base"
     model = ""
@@ -322,7 +345,8 @@ class OpenAICompatLLM(LLM):
         self.provider, self.model = provider, model
         self.base_url = base_url.rstrip("/")
         self.key = key
-        self.temperature, self.seed = temperature, seed
+        self.temperature = temperature if _takes_temperature(provider, model) else None
+        self.seed = seed
         self.timeout = timeout
 
     def preflight(self) -> None:
@@ -345,8 +369,11 @@ class OpenAICompatLLM(LLM):
 
     def chat(self, system, messages):
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
-        payload = {"model": self.model, "temperature": self.temperature,
-                   "messages": [{"role": "system", "content": system}, *messages]}
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *messages]}
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
         if self.seed is not None:
             payload["seed"] = self.seed
         data = _post_json(f"{self.base_url}/chat/completions", payload, headers,
@@ -365,7 +392,8 @@ class AnthropicLLM(LLM):
                  timeout: float = _HTTP_TIMEOUT):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
         # The Messages API takes no seed; it is not recorded for this provider.
-        self.temperature, self.seed = temperature, None
+        self.temperature = temperature if _takes_temperature("anthropic", model) else None
+        self.seed = None
         self.timeout = timeout
 
     def preflight(self) -> None:
@@ -374,17 +402,25 @@ class AnthropicLLM(LLM):
                            "--judge-provider anthropic")
 
     def chat(self, system, messages):
-        payload = {"model": self.model, "max_tokens": 1500, "temperature": self.temperature,
+        # Models that take no temperature think before they answer, and the
+        # thinking counts toward max_tokens.
+        payload = {"model": self.model, "max_tokens": 16000,
                    "system": system, "messages": list(messages)}
+        if self.temperature is not None:
+            payload.update(max_tokens=1500, temperature=self.temperature)
         data = _post_json(f"{self.base_url}/v1/messages", payload,
                           {"x-api-key": self.key or "",
                            "anthropic-version": "2023-06-01"}, "anthropic LLM",
                           self.timeout)
         try:
-            return "".join(b.get("text", "") for b in data["content"]
+            text = "".join(b.get("text", "") for b in data["content"]
                            if isinstance(b, dict) and b.get("type") == "text")
         except (KeyError, TypeError) as exc:
             raise SimError("anthropic LLM returned an unexpected envelope") from exc
+        if not text and data.get("stop_reason") in ("max_tokens", "refusal"):
+            raise SimError(f"anthropic LLM {self.model} gave no answer "
+                           f"(stop_reason {data['stop_reason']})")
+        return text
 
 
 class GeminiLLM(LLM):
@@ -394,7 +430,8 @@ class GeminiLLM(LLM):
                  *, temperature: float = 0.2, seed: Optional[int] = None,
                  timeout: float = _HTTP_TIMEOUT):
         self.model, self.key, self.base_url = model, key, base_url.rstrip("/")
-        self.temperature, self.seed = temperature, seed
+        self.temperature = temperature if _takes_temperature("gemini", model) else None
+        self.seed = seed
         self.timeout = timeout
 
     def preflight(self) -> None:
@@ -403,14 +440,17 @@ class GeminiLLM(LLM):
                            "GOOGLE_API_KEY) for --judge-provider gemini")
 
     def chat(self, system, messages):
+        config: Dict[str, Any] = {}
+        if self.temperature is not None:
+            config["temperature"] = self.temperature
+        if self.seed is not None:
+            config["seed"] = self.seed
         payload = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "model" if m["role"] == "assistant" else "user",
                           "parts": [{"text": m["content"]}]} for m in messages],
-            "generationConfig": {"temperature": self.temperature},
+            "generationConfig": config,
         }
-        if self.seed is not None:
-            payload["generationConfig"]["seed"] = self.seed
         data = _post_json(f"{self.base_url}/v1beta/models/{self.model}:generateContent",
                           payload, {"x-goog-api-key": self.key or ""}, "gemini LLM",
                           self.timeout)
@@ -421,8 +461,8 @@ class GeminiLLM(LLM):
             raise SimError("gemini LLM returned an unexpected envelope") from exc
 
 
-_DEFAULT_MODELS = {"openai": "gpt-4o-mini", "anthropic": "claude-sonnet-4-5",
-                   "gemini": "gemini-2.5-flash"}
+_DEFAULT_MODELS = {"openai": "gpt-6-luna", "anthropic": "claude-sonnet-5-6",
+                   "gemini": "gemini-3.5-flash-lite"}
 
 
 def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
@@ -433,7 +473,8 @@ def make_llm(provider: Optional[str] = None, model: Optional[str] = None,
     """Build the caller or judge LLM. Provider: flag, else ``$HOTATO_JUDGE_PROVIDER``,
     else local ``ollama``. ``hosted`` and ``openai-compat`` are aliases of
     ``openai`` (any OpenAI-compatible base URL). A judge is built with
-    ``temperature=0`` and ``seed`` (hotato's judge rule). Raises
+    ``temperature=0`` and ``seed`` (hotato's judge rule); a model that takes no
+    temperature gets none, and its ``temperature`` is None. Raises
     :class:`SimError` before any request when the choice needs egress that was
     not opted into."""
     env = os.environ if env is None else env

@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol
 from urllib.parse import urlsplit
 
+from . import errors as _errors
 from .caller import SUPPORTED, UNOBSERVABLE, UNSUPPORTED
 
 EVIDENCE_SCHEMA = "hotato.livekit-evidence.v1"
@@ -137,6 +138,7 @@ def _bounded_text(value: Any, label: str, maximum: int = 512) -> str:
 
 def _validate_url(value: Any, allow_remote: bool) -> str:
     value = _bounded_text(value, "LiveKit URL", 4096)
+    _errors.check_key_address(value)  # the access token is sent to it
     parsed = urlsplit(value)
     if parsed.scheme not in {"ws", "wss"} or not parsed.hostname:
         raise ValueError("LiveKit URL must use ws:// or wss:// and include a host")

@@ -110,8 +110,13 @@ def cmd_proposer(command: str, *, timeout: float = 600.0):
         try:
             p = subprocess.run(argv, input=json.dumps(ctx), capture_output=True,
                                text=True, timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ValueError(f"the proposer command failed to run ({exc})")
+        except subprocess.TimeoutExpired:       # its text holds the whole command
+            raise ValueError(f"the proposer command did not finish within {timeout:g} s; "
+                             "it must print one JSON object and exit") from None
+        except OSError as exc:
+            raise ValueError("the proposer command failed to run "
+                             f"({exc.strerror or type(exc).__name__}); after cmd: comes a program "
+                             "that can be found from here") from None
         if p.returncode != 0:
             raise ValueError(f"the proposer command exited {p.returncode}: {p.stderr.strip()[:200]}")
         try:

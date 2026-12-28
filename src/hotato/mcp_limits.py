@@ -50,6 +50,12 @@ def workspace_path(value: str) -> Path:
     path = Path(value)
     if not value or value.startswith("~") or ".." in path.parts or len(path.parts) > 64:
         raise Refused("expected a workspace path without '..' or '~'")
+    # There, "inside the workspace" would mean every file the user can read.
+    real = root.resolve()
+    home = Path(os.path.expanduser("~")).resolve()
+    if real == Path(real.anchor) or real == home or real in home.parents:
+        raise Refused("start hotato-mcp in a project folder, not in /, the home folder "
+                      "or a folder above it")
     try:
         parts = (root / path).relative_to(root).parts
     except ValueError:
@@ -123,14 +129,59 @@ def _check_paths(name, args):
             raise Refused("expected a regular workspace file or directory")
 
     for key, value in args.items():
-        if key not in _PATHS or value is None or (key == 'persona' and isinstance(value, dict)):
+        # For pin, `from` is a folder; for check and scan it names a platform.
+        is_path = key in _PATHS or (name == 'pin' and key == 'from')
+        if not is_path or value is None or (key == 'persona' and isinstance(value, dict)):
             continue
         for item in value if isinstance(value, list) else [value]:
             path = workspace_path(item)
+            # Hidden files such as .env hold secrets; .hotato is our own folder.
+            if any(p.startswith('.') and p != '.hotato'
+                   for p in path.relative_to(Path.cwd()).parts):
+                raise Refused(f"hidden files and folders are not accepted for {key}")
             if name != 'init' or args.get('subcommand') == 'starter':
                 check(path)
     for value in _defaults(name, args):
         check(workspace_path(value))
+
+
+def _check_suite_refs(args):
+    """A suite names test files, and a test names a scenario file. Hold each to
+    the rule for a named path: inside the workspace and not hidden."""
+    from . import conversation_test as ct
+    from .errors import open_regular
+    from .suite_run import load_suite_file
+
+    root = Path.cwd().resolve()
+
+    def inside(cand):
+        real = Path(os.path.realpath(cand))
+        if root not in real.parents:
+            raise Refused("the suite names a file outside the workspace")
+        if any(p.startswith('.') and p != '.hotato' for p in real.relative_to(root).parts):
+            raise Refused("the suite names a hidden file")
+
+    try:
+        doc, base = load_suite_file(args["suite"])
+    except (KeyError, TypeError, OSError, ValueError):
+        return  # the command reads it the same way and reports the problem
+    for ref in doc["tests"]:
+        # Both places suite_run may look.
+        for test in (ref, os.path.join(base, ref)):
+            if not os.path.isfile(test):
+                continue
+            inside(test)
+            try:
+                with open_regular(test, "r", encoding="utf-8") as fh:
+                    scenario = ct.parse_conversation_test(fh.read()).get("scenario")
+            except (AttributeError, OSError, ValueError):
+                continue
+            if not isinstance(scenario, str) or not scenario:
+                continue
+            here = os.path.dirname(os.path.abspath(test))
+            for cand in (scenario, os.path.join(here, scenario)):
+                if os.path.isfile(cand):
+                    inside(cand)
 
 
 def check_arguments(name, args):
@@ -166,6 +217,8 @@ def check_arguments(name, args):
     _check_extra(args.get("extra_args") or ())
     _check_targets(name, args)
     _check_paths(name, args)
+    if name == "scenario" and args.get("action") == "run_suite":
+        _check_suite_refs(args)
 
 
 # Only reviewed CLI options may supplement the named properties. Never pass

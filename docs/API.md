@@ -527,13 +527,14 @@ excess output does not roll back files or other effects.
 ## Exit codes and errors
 
 The score envelope's `exit_code` (also `hotato.sdk.SuiteResult.exit_code`)
-is the **2.7 compatibility field**. It is 1 if that scoring path would have
-counted any failure under 2.7.0, otherwise 0. It is not a coverage check.
+is the **2.7 compatibility field**. It is 1 if a check fails now, or if that
+scoring path would have counted any failure under 2.7.0, otherwise 0. It is
+not a coverage check.
 For example, a labelled yield with a silent caller can keep a 1 even though
 it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
 A hold where the agent paused for under 0.70 s and went on keeps a 1: 2.7
 counted that pause as a yield and failed the hold. It now passes. A yield
-expectation on the same call now fails and keeps a 0.
+expectation on the same call now fails and gives a 1.
 The old bit depends on the scoring path **and the expectation**. For
 example, `check WAV --onset … --format json` already refused duplicate
 channels in 2.7.0, contributing 0. The SDK, reports, CSV export

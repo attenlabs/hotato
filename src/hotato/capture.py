@@ -457,15 +457,16 @@ class _CredentialSafeRedirectHandler:
                 if guard is not None:
                     guard(newurl)
                 new = super().redirect_request(req, fp, code, msg, headers, newurl)
+                if new is not None and guard is not None:
+                    new.hotato_redirect_guard = guard  # and on the next hop
                 if new is not None and not _same_origin(req.full_url, new.full_url):
+                    # Keep only headers that cannot hold a secret. A list of
+                    # key names would miss the next vendor's, or a user's own.
                     for collection in (new.headers, new.unredirected_hdrs):
                         for h in list(collection):
-                            if h.lower() in (
-                                "authorization", "proxy-authorization", "cookie",
-                                # key headers (Ultravox, Kore.ai, ElevenLabs)
-                                "x-api-key", "xi-api-key",
-                                # AWS session token (Amazon Connect S3 GetObject)
-                                "x-amz-security-token",
+                            if h.lower() not in (
+                                "accept", "accept-encoding", "accept-language",
+                                "user-agent", "range",
                             ):
                                 del collection[h]
                 # A 3xx can point the request at an internal / metadata IP just as
@@ -542,6 +543,7 @@ def _http_get(url: str, headers: Optional[dict] = None, timeout: int = 60,
     # and every pull actually reach the API. Callers may still override it.
     hdrs = dict(headers or {})
     hdrs.setdefault("User-Agent", f"hotato/{_version()} (+https://hotato.dev)")
+    _errors.check_key_request(url, hdrs)
     req = urllib.request.Request(url, headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec - user-supplied API
@@ -632,6 +634,7 @@ def _http_post(
     hdrs = dict(headers or {})
     hdrs.setdefault("User-Agent", f"hotato/{_version()} (+https://hotato.dev)")
     hdrs.setdefault("Content-Type", content_type)
+    _errors.check_key_request(url, hdrs)
     req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec - user-supplied API
@@ -820,8 +823,11 @@ def _reject_private_host(hostname: str, what: str) -> None:
             ip = ipaddress.ip_address(ip_str.split("%", 1)[0])
         except ValueError:
             continue
-        if (ip.is_private or ip.is_loopback or ip.is_link_local
-                or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+        # not is_global also covers 100.64.0.0/10 (overlay networks, one
+        # cloud's metadata address), which is_private leaves out.
+        if (not ip.is_global or ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+                or getattr(ip, "is_site_local", False)):  # fec0::/10, withdrawn
             raise ValueError(
                 f"refusing to fetch {what}: host {hostname!r} resolves to the "
                 f"non-public address {ip_str} (loopback / private / link-local / "
@@ -2875,6 +2881,10 @@ def run_connect(stack, *, api_key=None, account_sid=None, auth_token=None,
     overrides = _overrides_from(api_key, account_sid, auth_token, model_id,
                                 agent_id, base_url)
     creds = resolve_creds(stack, overrides)
+    if creds.get("base_url"):
+        # Before it is stored: every later pull sends the key to it, and a
+        # failed auth check above all is only a note.
+        _errors.check_key_address(creds["base_url"])
 
     verified = None
     note = ""

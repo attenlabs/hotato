@@ -139,4 +139,4 @@ def test_the_matcher_catches_a_retired_banner():
 def test_check_help_declares_format():
     rc, out = _run(["check", "--help"])
     assert rc == 0
-    assert "{text,json,csv,md}" in out
+    assert "{text,json,csv,md,html}" in out

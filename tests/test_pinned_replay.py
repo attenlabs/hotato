@@ -71,13 +71,13 @@ def _run(pinned, tmp_path, target):
     ('--crash', 'none', 'replay failed: agent process'),
     ('--silent', 'replay', 'not scorable: agent not talking at caller onset'),
 ])
-def test_not_a_timing_failure(pinned, tmp_path, mode, evidence, diagnosis):
+def test_not_a_timing_failure(pinned, tmp_path, mode, evidence, diagnosis, full_errors):
     script = Path(__file__).with_name('_replay_fake_agent.py')
     proof, row = _run(pinned, tmp_path, 'cmd:' + shlex.join([sys.executable, str(script), mode]))
     assert not row['scorable'] and proof['exit_code'] == 1
     assert proof['lanes'][0]['mode'] == evidence
     if mode == '--crash':
-        assert 'fake agent crashed' in row['replay']['error']
+        assert 'fake agent crashed' in full_errors[0]
     for render in (prove.render_text, prove.render_md, prove.serialize):
         text = render(proof)
         assert diagnosis in text

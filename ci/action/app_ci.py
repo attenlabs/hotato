@@ -207,6 +207,10 @@ def outcome(which: str, res: Optional[Dict[str, Any]]) -> Tuple[str, str]:
         return "error", "no result"
     if res.get("authenticity") == "tampered":
         return "error", "the bundle changed after it was pinned"
+    if (res.get("replay") or {}).get("error"):
+        # Never the error itself: it can hold what the agent printed.
+        return "error", ("replay failed: no call completed; run hotato contract verify "
+                         "--replay yourself to see why")
     if not res.get("scorable", True) or not res.get("verdict_eligible", True):
         return "error", str(res.get("not_scorable_reason") or res.get("verdict_ineligible_reason") or "not scored")
     meas = res.get("measurement") or {}
@@ -408,7 +412,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         _annotation("error", "hotato app", str(exc))
         _summary(f"### hotato test set: could not run\n\n{exc}")
         return 2
-    except (zipfile.BadZipFile, subprocess.TimeoutExpired, OSError, ValueError) as exc:
+    except subprocess.TimeoutExpired:
+        # Its text holds the whole command, the agent's arguments included.
+        _annotation("error", "hotato app", "hotato took too long and was stopped")
+        return 2
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
         _annotation("error", "hotato app", f"{type(exc).__name__}: {str(exc)[:200]}")
         return 2
 

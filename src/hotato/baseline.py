@@ -206,6 +206,11 @@ def check_envelopes(tolerances: Dict[str, Dict[str, Any]],
     per tolerance dimension, and return the check envelope (``exit_code`` 0
     within tolerance / 1 on drift). A dimension with no measurements on a
     side raises ValueError (the exit-2 refusal)."""
+    from .signal_check import is_judged, refusal_reason
+    for label, side in (("before", baseline_env), ("after", candidate_env)):
+        for event in [side, *side.get("events", [])]:
+            if isinstance(event, dict) and not is_judged(event):
+                raise ValueError(f"No comparison: {label}: {refusal_reason(event)}")
     dims: Dict[str, Any] = {}
     drifted: List[str] = []
     for dim, tol in tolerances.items():

@@ -751,9 +751,9 @@ _FOLDED_FLAGS = {
         ("--expect", dict(choices=("yield", "hold"), help="the behaviour expected at --onset")),
         ("--max-talk-over", dict(metavar="SECONDS", help="with --onset: the talk-over budget")),
         ("--max-time-to-yield", dict(metavar="SECONDS", help="with --onset: the time-to-yield budget")),
-        ("--out", dict(metavar="PATH", help="write HTML, Markdown or a CSV directory; check WAV --out "
-                                           "writes the whole-call report without audio (add --score-yield for "
-                                           "the older scored-moment report)")),
+        ("--out", dict(metavar="PATH", help="write a whole-call report or folder dashboard without audio. "
+                                           "Use a file (replaced), an existing directory or a new DIR/. "
+                                           "For a scored moment instead, add --score-yield")),
         ("--trust-only", dict(action="store_true", help="only run the input-health gate (channels, swap, scorability)")),
         ("--rank", dict(action="store_true", help="rank the candidate moments of a call")),
         ("--all", dict(action="store_true", help="with --demo: run the whole demo battery")),

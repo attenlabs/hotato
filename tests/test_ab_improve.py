@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from hotato import ab, ab_handoff, cli, improve
+from hotato import ab, ab_handoff, cli, improve, replay
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = _ilu.spec_from_file_location("_tcr", os.path.join(_HERE, "test_contract_replay.py"))
@@ -72,7 +72,39 @@ def _agent(mode):
     return f"cmd:{sys.executable} {FAKE_AGENT} --{mode}"
 
 
-def test_ab_buggy_vs_fixed(contracts, tmp_path, capsys):
+@pytest.fixture(scope="module")
+def judged_contracts(tmp_path_factory):
+    # For a rate comparison every variant must be judgeable. Use the demo
+    # interruption rather than two equal-level tones. Leave headroom so the
+    # added line noise alone does not trip the fake agent's RMS trigger.
+    from importlib import resources
+
+    from hotato._engine.audio import read_wav, write_wav
+    d = tmp_path_factory.mktemp("abvoice")
+    audio = read_wav(str(resources.files("hotato").joinpath(
+        "data/demo/failing/audio/fd-01-missed-interruption.example.wav")))
+    wav = str(d / "voice.wav")
+    write_wav(wav, audio.sample_rate, [[0.3 * x for x in audio.get(0)], audio.get(1)])
+    for cid in ("ab1", "ab2"):
+        assert cli.main(["pin", "--stereo", wav, "--onset", "2.0", "--expect", "yield",
+                         "--id", cid, "--out", str(d), "--max-time-to-yield", "1.5"]) == 0
+    return str(d)
+
+
+@pytest.mark.parametrize("a,b,n,code,verdict", [("buggy", "fixed", 4, 0, "b_better"),
+                                                 ("fixed", "buggy", 5, 1, "b_worse")])
+def test_ab_clear_winner_despite_unjudged_variants(contracts, tmp_path, capsys, a, b, n, code, verdict):
+    # The equal-level tones lose a few pairs to crosstalk or an inaudible onset.
+    # Every judged pair agrees, so the missing ones cannot change the answer.
+    args = ["ab", "--contracts", contracts, "--agent-a", _agent(a), "--agent-b", _agent(b),
+            "--variants", str(n), "--out", str(tmp_path), "--format", "json"]
+    assert cli.main(args + ["--fail-on-worse"]) == code
+    result = json.loads(capsys.readouterr().out)
+    assert result["verdict"] == verdict and result["excluded"] and result["not_judged"]
+
+
+def test_ab_buggy_vs_fixed(judged_contracts, tmp_path, capsys):
+    contracts = judged_contracts
     rc = cli.main(["ab", "--contracts", contracts,
                    "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
                    "--variants", "4", "--out", str(tmp_path / "o"), "--format", "json"])
@@ -373,6 +405,58 @@ def test_agent_labels():
     assert labels(["python", "a.py"], ["python", "a.py", "--fast"]) == ("cmd:python (A)", "cmd:python ... --fast")
 
 
+def test_agent_labels_never_show_the_value_of_a_shared_option():
+    for shared in ("--token=hunter2", "--db-password=hunter2", "-phunter2", "--x=hunter2"):
+        targets = [{"kind": "cmd", "display": "cmd:python", "argv": ["python", "a.py", shared, last]}
+                   for last in ("one", "two")]
+        assert "hunter2" not in "".join(ab.agent_labels(*targets))
+    targets = [{"kind": "cmd", "display": "cmd:python", "argv": ["python", "--mode", m]} for m in ("one", "two")]
+    assert ab.agent_labels(*targets) == ("cmd:python ... --mode one", "cmd:python ... --mode two")
+
+
+def test_an_error_about_a_command_never_repeats_its_arguments():
+    for spec in ("python bot.py --token=hunter2", "python bot.py --token=hunter2 --url=http://h/x",
+                 "cmd:API_KEY=hunter2 python bot.py", "cmd:API_KEY=hunter2/x python bot.py"):
+        with pytest.raises(ValueError) as err:
+            replay.parse_target(spec)
+        assert "hunter2" not in str(err.value) and "cmd:" in str(err.value)
+    with pytest.raises(ValueError, match="'http' is not a replay target"):
+        replay.parse_target("http://h/x?key=hunter2")
+    with pytest.raises(ValueError, match="without a kind such as cmd:"):
+        replay.parse_target("C:/agents/bot.exe")
+    with pytest.raises(ValueError, match="demo:fixed or demo:buggy"):
+        replay.parse_target("demo:other")
+    slow = improve.cmd_proposer(f'"{sys.executable}" -c "import time; time.sleep(30)" --token=hunter2', timeout=0.2)
+    missing = improve.cmd_proposer("API_KEY=hunter2 python tune.py")
+    for propose in (slow, missing):
+        with pytest.raises(ValueError, match="the proposer command") as err:
+            propose({})
+        assert "hunter2" not in str(err.value)
+
+
+@pytest.mark.parametrize("argv", [["check"], ["scan"], [], ["check", "--format", "json"], ["scan", "--format", "json"]])
+def test_an_error_about_a_web_address_never_repeats_its_key(argv, capsys):
+    argv = argv[:1] + ["https://user:hunter2@files.example/call.wav?sig=hunter2"] + argv[1:]
+    try:
+        assert cli.main(argv) == 2
+    except SystemExit as exc:
+        assert exc.code == 2
+    out = "".join(capsys.readouterr())
+    assert "hunter2" not in out and "files.example/call.wav" in out
+
+
+def test_only_addresses_with_a_key_are_shortened():
+    from hotato.errors import hide_url_keys
+
+    for url in ("https://h/a?%70age=hunter2", "https://h/a#/hunter2", "https://h/a?;k=hunter2", "wss://u:hunter2@h/a",
+                "http://[::1]:80/a?k=hunter2", "http://h/a?k=1 and (https://h/b?k=hunter2)."):
+        text = hide_url_keys("'" + url + "' is not a directory")
+        assert "hunter2" not in text and text.endswith("is not a directory"), text
+    for text in ("why? #1 me@h.example", "calls/a?b#c@d.wav", "ws://host:port/path", "see https://h/a.", "(http://[::1]:80/a)",
+                 "Is it https://h/a?"):
+        assert hide_url_keys(text) == text
+
+
 def test_agent_labels_never_show_a_credential():
     def t(*argv):
         return {"kind": "cmd", "argv": list(argv), "display": "cmd:" + os.path.basename(argv[0])}
@@ -406,7 +490,8 @@ def test_agent_labels_never_show_a_credential():
     assert ab.agent_labels(ws, ws) == ("ws://127.0.0.1:9000/agent",) * 2
 
 
-def test_ab_same_agent_no_difference_and_fail_on_worse(contracts, tmp_path, capsys):
+def test_ab_same_agent_no_difference_and_fail_on_worse(judged_contracts, tmp_path, capsys):
+    contracts = judged_contracts
     base = ["ab", "--contracts", contracts, "--out", str(tmp_path / "o")]
     assert cli.main(base + ["--agent-a", _agent("fixed"), "--agent-b", _agent("fixed")]) == 0
     assert "no difference detected" in capsys.readouterr().out

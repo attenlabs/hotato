@@ -1529,6 +1529,11 @@ def _score_single(
             aligned)
         n = min(c.num_samples, a.num_samples)
         _check_onset_within_duration(onset_sec, n / c.sample_rate)
+        if gate_verdict_eligibility:
+            # Split WAVs bypass _stereo_gate, but still need distinct tracks.
+            from .trust import _channels_identical
+            if _channels_identical(c.get(0)[:n], a.get(0)[:n]):
+                verdict_ineligible_reason = "the two channels carry the same signal"
         result, pause, engine_result = _score_pair(
             c.get(0)[:n], a.get(0)[:n], c.sample_rate, onset_sec, cfg, short_pauses_yield)
         echo = _echo_block(c.get(0)[:n], a.get(0)[:n], c.sample_rate, cfg)

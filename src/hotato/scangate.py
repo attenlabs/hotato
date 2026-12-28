@@ -53,7 +53,15 @@ def match_key(relative_name: str) -> str:
     return MATCH_PREFIX + hashlib.sha256(relative_name.encode("utf-8")).hexdigest()[:32]
 
 
-def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
+def gate_calls(result: dict) -> List[dict]:
+    """Keep refusals in the pairing set, not in the incident counts."""
+    return list(result.get("calls") or []) + [
+        {"source": r.get("match_key") or r["file"], "judged": False,
+         "not_judged_reason": "recording refused: " + r.get("reason", "unusable input")}
+        for r in result.get("refused") or []]
+
+
+def load_previous(against: str, *, min_gap_sec: float, **channels) -> Tuple[dict, dict]:
     """Resolve ``--against`` into ``(calls_by_source, meta)``.
 
     ``against`` is either a scan summary envelope (the
@@ -65,10 +73,10 @@ def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
     from . import scanfolder as _sf
 
     if os.path.isdir(against):
-        result, _raw = _sf.run_scan_folder(against, min_gap_sec=min_gap_sec)
+        result, _raw = _sf.run_scan_folder(against, min_gap_sec=min_gap_sec, **channels)
         meta = {"source": "folder", "directory": result["directory"],
                 "id": result["id"], "policy_sha": result["policy_sha"]}
-        return {c["source"]: c for c in result["calls"]}, meta
+        return {c["source"]: c for c in gate_calls(result)}, meta
     if not os.path.isfile(against):
         raise ValueError(
             f"--against {against!r}: no such folder or scan envelope. Pass "
@@ -93,15 +101,22 @@ def load_previous(against: str, *, min_gap_sec: float) -> Tuple[dict, dict]:
             "were stored in the envelope. Pass the earlier build's folder "
             "of recordings instead, or re-run hotato scan on it.")
     stored = doc.get("policy_sha")
+    refused = [r for r in (doc.get("refused") or []) if isinstance(r, dict)]
     meta = {"source": "envelope", "directory": doc.get("directory"),
-            "id": doc.get("id"), "policy_sha": stored}
-    return {(c.get("match_key") or c["source"]): c for c in calls
+            "id": doc.get("id"), "policy_sha": stored,
+            # Up to 2.11.1 a refused file was saved without its folder.
+            "refused_names": sorted({r["file"] for r in refused
+                                     if r.get("file") and not r.get("match_key")})}
+    keyed = dict(doc, calls=calls, refused=[r for r in refused if r.get("match_key")])
+    return {(c.get("match_key") or c["source"]): c for c in gate_calls(keyed)
             if c.get("match_key") or c.get("source")}, meta
 
 
 def _scored(call: dict) -> bool:
-    """A call too unclear to judge says nothing unless it holds a critical."""
-    return bool(call.get("judged", True) or call.get("critical"))
+    # A real incident on an unclear call is not a complete incident count.
+    if "judged" not in call:
+        return True  # older summaries did not record signal eligibility
+    return bool(call["judged"])
 
 
 def _side(stats: Optional[dict], sev: str) -> dict:
@@ -138,6 +153,13 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
         # A shared envelope keys calls by a name hash: read it back as names.
         names = {match_key(n): n for n in cur}
         previous = {names.get(k, k): v for k, v in previous.items()}
+    previous = dict(previous)
+    for base in meta.get("refused_names") or []:
+        refusal = {"judged": False, "not_judged_reason":
+                   f"recording refused (the saved result names only {base})"}
+        for name in [n for n in cur if n not in previous
+                     and base in (n, os.path.basename(n))] or [base]:
+            previous.setdefault(name, refusal)
     matched = sorted(set(cur) & set(previous))
     if not matched:
         raise ValueError(
@@ -146,13 +168,23 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
             "names (paths inside the folder).")
     rows = []
     tally = {"worse": 0, "better": 0, "same": 0}
-    not_judged = []
+    reasons = {}
     warning_changed = 0
+    silences_only = []
     for name in matched:
-        if not all(_scored(side[name]) for side in (previous, cur)):
-            # Nothing was found because nothing could be heard: neither
-            # better, worse nor the same.
-            not_judged.append(name)
+        for label, call in (("previous", previous[name]), ("current", cur[name])):
+            if not _scored(call):
+                reasons.setdefault(name, {})[label] = (
+                    call.get("not_judged_reason") or "not judged")
+        mono = [side[name].get("mode") == "mono" for side in (previous, cur)]
+        if name not in reasons and any(mono):
+            # One channel holds both voices: silences are measured, talk-over is not.
+            if all(mono):
+                silences_only.append(name)
+            elif all("mode" in side[name] for side in (previous, cur)):
+                reasons[name] = {("previous" if mono[0] else "current"):
+                                 "one channel in this run, two in the other"}
+        if name in reasons:
             continue
         pks = previous[name].get("kind_stats") or {}
         cks = cur[name].get("kind_stats") or {}
@@ -180,7 +212,8 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
                      "warning_changes": warns})
     only_cur = sorted(set(cur) - set(previous))
     only_prev = sorted(set(previous) - set(cur))
-    overall = ("worse" if tally["worse"] else
+    overall = ("not_judged" if reasons else
+               "worse" if tally["worse"] else
                "better" if tally["better"] else "same")
     prev_sha = meta.get("policy_sha")
     return {
@@ -193,11 +226,13 @@ def compare_runs(current_calls: List[dict], previous: dict, meta: dict, *,
         "result": overall,
         "tally": {**tally, "matched": len(matched),
                   "warning_changed": warning_changed,
-                  "not_judged": len(not_judged),
+                  "not_judged": len(reasons),
                   "only_in_current": len(only_cur),
                   "only_in_previous": len(only_prev)},
         "calls": rows,
-        "not_judged": not_judged,
+        "not_judged": list(reasons),
+        **({"reasons": reasons} if reasons else {}),
+        **({"silences_only": silences_only} if silences_only else {}),
         "unmatched": {"only_in_current": only_cur,
                       "only_in_previous": only_prev},
     }
@@ -221,6 +256,15 @@ def render_text(gate: dict) -> str:
         f"gating); {t['only_in_current'] + t['only_in_previous']} unmatched; "
         f"tolerance {gate['tolerance_sec']:.2f}s",
     ]
+    if t["not_judged"]:
+        lines[0] = (f"  No overall comparison: {t['not_judged']} of "
+                    f"{t['matched']} matched calls not judged.")
+        if gate["calls"]:
+            lines.append(f"  Judged pairs only: {t['worse']} worse, "
+                         f"{t['better']} better, {t['same']} same")
+    if gate.get("silences_only"):
+        lines.append("  one channel, so only silences were compared, not talk-over: "
+                     + ", ".join(gate["silences_only"]))
     if gate["policy_match"] is False:
         lines.append("  note: the two runs used different analysis policies "
                      "(--min-gap); thresholds differ between them")
@@ -249,6 +293,9 @@ def render_text(gate: dict) -> str:
     if gate.get("not_judged"):
         lines.append("  not judged in one of the runs, so not compared: "
                      + ", ".join(gate["not_judged"]))
+        for name, sides in gate.get("reasons", {}).items():
+            for label, reason in sides.items():
+                lines.append(f"    {name}, {label}: {reason}")
     for label, names in (("only in this run", gate["unmatched"]["only_in_current"]),
                          ("only in the earlier run",
                           gate["unmatched"]["only_in_previous"])):

@@ -153,7 +153,7 @@ hotato pin apx-cc33f46fad58
 
 ## hotato scan
 
-hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run (--fail-on-worse exits 1 on any worse). These modes are offline. hotato scan --from STACK downloads recent recordings (default: --since 7d --limit 100) and reports on the folder. There is no accuracy percentage anywhere.
+hotato scan --stereo WAV walks the caller and agent VAD activity tracks across the WHOLE recording and lists candidate turn-taking moments as timing facts: overlap onsets (the caller became active while the agent was active, with the overlap length and whether the agent went silent), agent starts during caller activity, and long response gaps after the caller finished. Candidates are timing events, not intent: this tool cannot know whether a caller sound was 'mhm' or 'stop'. You decide the expected behavior and label the moment with hotato pin. Long files are read in a windowed pass. hotato scan DIRECTORY runs the autopsy engine over every recording in the folder (stereo deterministic, mono best-effort, unreadable files refused with the reason) and writes the folder health report: the Voice Stability Score, which is the measured share of calls with no critical incidents times 100 (no weights, nothing else blended in), the per-category breakdown with worst measured magnitudes, and the worst-calls ranking linking to each call's own autopsy report, plus a machine-readable summary envelope and a run-over-run trend strip when prior envelopes exist. With --against PREVIOUS the folder run is also a build-vs-build gate: calls are matched by file name and each call's critical incidents are judged worse, better or same against the earlier run. A matched pair not judged prevents an overall comparison (exit 2 unless --fail-on-worse exits 1 on a measured regression). These modes are offline. hotato scan --from STACK downloads recent recordings (default: --since 7d --limit 100) and reports on the folder. There is no accuracy percentage anywhere.
 
 Arguments: `directory`.
 
@@ -163,7 +163,7 @@ Exit codes:
 
 - `0`: scanned: one recording's candidate moments were listed (with or without candidates; the count is reported), or a directory's folder health report was written (refused files listed with their reasons, never scored)
 - `1`: folder mode with --against and --fail-on-worse: at least one call is worse than in the earlier run
-- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, failed or empty platform pull, or an unusable --against (not a scan envelope or folder, or no call matches by file name)
+- `2`: usage error, unreadable input (--stereo mode), a directory with no call recordings, failed or empty platform pull, or an unusable --against (not a scan envelope or folder, no matching names, or a matched call not judged)
 
 Example:
 
@@ -281,7 +281,7 @@ Exit codes:
 
 - `0`: compared (not a gate by default)
 - `1`: B is worse with --fail-on-worse
-- `2`: unusable input
+- `2`: unusable input, recordings not judged that could change the answer, or with --fail-on-worse an agent that did not complete its calls
 
 Example:
 

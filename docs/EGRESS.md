@@ -66,7 +66,7 @@ opt-ins below.
 |---|---|---|
 | `llm.py` | Every command that asks a model: `generate`, `scenario generate`, `simulate` with a model caller, `judge`, `redteam --judge llm` | `127.0.0.1:11434` (Ollama) or `127.0.0.1:8080` (llama.cpp). Another host is refused unless `HOTATO_LLM_ALLOW_REMOTE=1`, or `allow_remote` in `~/.hotato/llm.json`, or `judge run --judge-egress-opt-in`. No proxy, no redirect to another host. |
 | `rubric.py` | `judge run --judge SPEC` | A local Ollama judge. A non-local endpoint, or a hosted provider, is refused (exit 2) unless you pass `--judge-egress-opt-in` or set `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
-| `sim_test.py` | The caller and judge model of `generate --llm` and the simulated-call judge (`HOTATO_JUDGE_PROVIDER` of `openai`, `anthropic` or `gemini`) | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
+| `sim_test.py` | The model that writes scenarios on the team server's scenario page, once `HOTATO_JUDGE_PROVIDER` is set (`ollama`, `openai`, `anthropic` or `gemini`), and `make_llm` in Python. No command calls it. | Local Ollama. A hosted provider or a non-local endpoint raises before any request unless `HOTATO_JUDGE_EGRESS_OPT_IN=1`. |
 
 ## Model downloads
 

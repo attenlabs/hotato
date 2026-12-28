@@ -706,7 +706,7 @@ def test_field_across_producers(field_case, tmp_path, capsys, suite):
 
 def test_field_raw_consumers_and_trust(field_case):
     from hotato import capture, compare, trust
-    name, _, raw, _, single = field_case
+    name, gated, raw, _, single = field_case
     if name == 'missing':
         with pytest.raises((ValueError, OSError)):
             capture.score(single['stereo'])
@@ -715,7 +715,7 @@ def test_field_raw_consumers_and_trust(field_case):
     options = {k: v for k, v in single.items() if k != 'stereo'}
     comparison = compare.compare_recordings(before_stereo=path, after_stereo=path, **options)
     for side in ('before', 'after'):
-        assert comparison[side]['envelope']['exit_code'] == raw
+        assert comparison[side]['envelope']['exit_code'] == gated
     # Capture has no timing-limit arguments. The duplicate actually yielded,
     # just too late for the limits above. Trust has its own 0/2 health flag.
     captured = capture.score(path, onset_sec=single['onset_sec'])
