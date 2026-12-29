@@ -111,11 +111,12 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 # capture stacks plus Telnyx, which records dual-channel WAV on request, Bland,
 # which records mono on request, Cartesia, whose saved call recordings are
 # pulled as mono (channel layout unconfirmed, see MONO_STACKS above),
-# ElevenLabs, whose conversation audio is one mono mix, and Synthflow, which
-# documents no dual-channel option; all five are pulled with
+# ElevenLabs, whose conversation audio is one mono mix, Synthflow, which
+# documents no dual-channel option, and Plivo, whose stereo channel order is
+# undocumented, so it is read as mixed audio; all six are pulled with
 # `hotato scan --from STACK`, not `hotato capture`.
 SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs",
-                         "synthflow")
+                         "synthflow", "plivo")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1652,6 +1653,33 @@ docs.synthflow.ai/recordings-migration-guide (the recording_url date).
          hotato scan --from synthflow --allow-mono
 '''
 
+_PLIVO_SETUP_TEMPLATE = '''\
+Plivo -- turn recording on in the XML your answer_url returns. Plivo records
+stereo by default, each party on its own channel, but does not document which
+channel is the caller. Hotato therefore reads Plivo recordings as mixed audio:
+it cannot attribute talk-over to caller vs agent, scores them only behind
+--allow-mono / HOTATO_ALLOW_MONO=1, and the results are indicative only.
+
+Under the hood: hotato lists the account's recordings with the Plivo Recording
+API and downloads each recording_url, which is scored offline. The only network
+egress is the direct download from Plivo to your machine.
+API basis: plivo.com/docs/voice/xml/record and
+plivo.com/docs/voice/xml/record/record-complete-session.
+
+    1. Record the whole call: put <Record> first in the answer XML, before the
+       elements that run the call (<Dial>, <Speak>, <Stream>, ...):
+         <Response>
+           <Record recordSession="true" maxLength="3600" fileFormat="wav"/>
+           ...
+         </Response>
+       maxLength is in seconds and defaults to 60: set it above your longest
+       call, or the recording stops early.
+    2. Make a call and let it end.
+    3. Score it:
+         export PLIVO_AUTH_ID=YOUR_AUTH_ID  PLIVO_AUTH_TOKEN=YOUR_AUTH_TOKEN
+         hotato scan --from plivo --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1663,6 +1691,7 @@ _SETUP = {
     "cartesia": _CARTESIA_SETUP_TEMPLATE,
     "elevenlabs": _ELEVENLABS_SETUP_TEMPLATE,
     "synthflow": _SYNTHFLOW_SETUP_TEMPLATE,
+    "plivo": _PLIVO_SETUP_TEMPLATE,
 }
 
 
