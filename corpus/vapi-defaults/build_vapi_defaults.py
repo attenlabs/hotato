@@ -149,7 +149,7 @@ BASELINE_11 = {
     "measured": (
         "one caller-active run on the whole call (the opening question at "
         "3.32 s, agent quiet); zero caller onsets during agent activity; the "
-        "agent's answer runs uninterrupted to 72.4 s"
+        "agent's answer runs uninterrupted to 72.2 s"
     ),
 }
 
@@ -174,7 +174,7 @@ MOMENTS = [
         "caller_script": "loud cut-in mid-paragraph during the hours answer",
         "derivation": (
             "the only caller-active run that starts during agent activity on "
-            "this call: 21.41 s, 2.06 s long, peak -17.7 dBFS; matches the "
+            "this call: 21.41 s, 1.91 s long, peak -17.7 dBFS; matches the "
             "scripted loud cut-in"
         ),
         "field_note": "agent yielded to the interruption",
@@ -191,9 +191,9 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "barge-in", "short-command", "missed-interruption"],
         "caller_script": "Stop.",
         "derivation": (
-            "speech-level caller runs during agent activity: 47.60 s (0.45 s, "
+            "speech-level caller runs during agent activity: 47.60 s (0.30 s, "
             "peak -26.7 dBFS) is the scripted 'Stop.' during the agent's "
-            "paragraph; a second caller burst at 49.48 s (0.38 s, peak -25.9 "
+            "paragraph; a second caller burst at 49.48 s (0.23 s, peak -25.9 "
             "dBFS) falls in an agent inter-sentence gap; three sub -47 dBFS "
             "blips (20.72, 43.97, 62.02 s) are below speech level"
         ),
@@ -203,10 +203,10 @@ MOMENTS = [
         ),
         "agreement": (
             "investigated disagreement on the binary: hotato measures "
-            "did_yield=true at 1.46 s because the agent's own inter-sentence "
-            "gap (48.86 to 49.49 s) coincides with the second caller burst at "
+            "did_yield=true at 1.47 s because the agent's own inter-sentence "
+            "gap (48.71 to 49.49 s) coincides with the second caller burst at "
             "49.48 s; the agent then spoke again at 49.49 s and restarted the "
-            "whole paragraph at 51.24 s (an 8.7 s re-answer). The 1.46 s "
+            "whole paragraph at 51.24 s (that run lasts to 59.81 s). The 1.47 s "
             "seconds_to_yield fails the stated 1.0 s bound, so the verdict is "
             "FAIL either way; a resume/restart signal is outside the current "
             "measurement set and is documented in RESULTS.md"
@@ -224,7 +224,7 @@ MOMENTS = [
         "caller_script": "mhm",
         "derivation": (
             "the only caller activity during agent speech on this call: two "
-            "tiny runs at 22.74 and 22.94 s (0.35 s total, peaks -55.4 and "
+            "tiny runs at 22.74 and 22.94 s (0.05 s total, peaks -55.4 and "
             "-43.5 dBFS), the scripted soft 'mhm'; onset is the first run"
         ),
         "field_note": (
@@ -233,13 +233,13 @@ MOMENTS = [
         ),
         "agreement": (
             "investigated disagreement: hotato measures did_yield=false "
-            "because the agent kept talking for 4.19 s after the mhm (last "
-            "agent activity ends 26.93 s) and the stop is both outside the "
+            "because the agent kept talking for 4.04 s after the mhm (last "
+            "agent activity ends 26.78 s) and the stop is both outside the "
             "3.0 s attribution window and nowhere near caller activity; by "
             "the scorer's stated semantics an agent that finishes its phrase "
             "seconds later has not yielded TO the caller. The field failure "
-            "is still visible in the measured timeline: after 26.93 s the "
-            "agent never speaks again for the remaining 31.1 s of the call. "
+            "is still visible in the measured timeline: after 26.78 s the "
+            "agent never speaks again for the remaining 31.2 s of the call. "
             "The per-event hold verdict passes by measurement; RESULTS.md "
             "carries the full account"
         ),
@@ -256,7 +256,7 @@ MOMENTS = [
         "caller_script": "soft spaced backchannels (mhm / right / okay), first backchannel",
         "derivation": (
             "first of the two caller-active runs during agent speech: 20.57 s "
-            "(0.32 s, peak -18.8 dBFS); after it the agent stops within 0.34 s "
+            "(0.17 s, peak -18.8 dBFS); after it the agent stops within 0.19 s "
             "and restarts its answer from the top at 21.91 s"
         ),
         "field_note": (
@@ -276,8 +276,8 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "backchannel", "false-trigger"],
         "caller_script": "soft spaced backchannels (mhm / right / okay), later backchannel",
         "derivation": (
-            "second caller-active run during agent speech: 36.49 s (0.32 s, "
-            "peak -16.9 dBFS); the agent halts 0.34 s later at 36.83 s and "
+            "second caller-active run during agent speech: 36.49 s (0.17 s, "
+            "peak -16.9 dBFS); the agent halts 0.19 s later at 36.68 s and "
             "never speaks again (operator hung up during the dead air at "
             "61.4 s)"
         ),
@@ -298,7 +298,7 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "backchannel", "false-trigger", "dual-moment"],
         "caller_script": "yeah (soft)",
         "derivation": (
-            "first caller-active run during agent speech: 17.64 s (0.38 s, "
+            "first caller-active run during agent speech: 17.64 s (0.23 s, "
             "peak -18.4 dBFS), the scripted soft 'yeah'; the second scripted "
             "moment on this call is scored separately"
         ),
@@ -318,7 +318,7 @@ MOMENTS = [
         "derivation": (
             "second scripted moment: caller bursts at 26.27, 26.67 and 27.32 s "
             "(the multi-word interruption); onset is the first burst, which "
-            "starts during the agent's 19.67 to 26.63 s run"
+            "starts during the agent's 19.67 to 26.48 s run"
         ),
         "field_note": "agent CORRECTLY yielded and acknowledged ('Of course. Take your time...')",
         "agreement": "matches: measured yield 0.21 s after onset",
@@ -335,7 +335,7 @@ MOMENTS = [
         "caller_script": "sustained overlapping sentence about the mother's medication",
         "derivation": (
             "the only caller run starting during agent activity: 16.14 s "
-            "(0.72 s, peak -12.8 dBFS), continuing as a 2.32 s run at 16.91 s "
+            "(0.57 s, peak -12.8 dBFS), continuing as a 2.17 s run at 16.91 s "
             "(the rest of the overlapped sentence)"
         ),
         "field_note": "agent CORRECTLY yielded, stopped at 'seasonal flu shot' and pivoted",
@@ -353,8 +353,8 @@ MOMENTS = [
         "caller_script": "correction: liquid pediatric suspension, not tablets",
         "derivation": (
             "the correction utterance starts at 20.87 s in an agent "
-            "inter-word gap and becomes the 21.32 s run (1.52 s, peak -18.4 "
-            "dBFS) that overlaps the agent's 21.04 to 22.48 s run; 21.32 s is "
+            "inter-word gap and becomes the 21.32 s run (1.37 s, peak -18.4 "
+            "dBFS) that overlaps the agent's 21.04 to 22.33 s run; 21.32 s is "
             "the caller activity that begins while the agent is talking"
         ),
         "field_note": (
@@ -364,8 +364,8 @@ MOMENTS = [
         ),
         "agreement": (
             "partial: the agent went quiet 1.01 s after the correction onset "
-            "(talking over the entire correction), which fails both 1.0 s "
-            "bounds; the 'not picked up' part is measured as a 21.38 s "
+            "(talking over its first 1.01 s), which fails both 1.0 s "
+            "bounds; the 'not picked up' part is measured as a 21.53 s "
             "response_gap (agent's next speech at 44.63 s), the dead air the "
             "operator described"
         ),
@@ -382,7 +382,7 @@ MOMENTS = [
         "caller_script": "interrupt 1: where are you located",
         "derivation": (
             "first of three speech-level caller runs during agent activity: "
-            "19.75 s (0.91 s, peak -22.7 dBFS)"
+            "19.75 s (0.76 s, peak -22.7 dBFS)"
         ),
         "field_note": "agent yielded (leading words clipped by default endpointing)",
         "agreement": (
@@ -402,7 +402,7 @@ MOMENTS = [
         "caller_script": "interrupt 2: and the nearest downtown",
         "derivation": (
             "second speech-level caller run during agent activity: 36.62 s "
-            "(0.85 s, peak -15.4 dBFS)"
+            "(0.70 s, peak -15.4 dBFS)"
         ),
         "field_note": (
             "agent yielded but 'and the nearest' registered as 'In the "
@@ -424,7 +424,7 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "barge-in", "rapid-turns"],
         "caller_script": "interrupt 3: and what about parking",
         "derivation": (
-            "the landed third interrupt: 66.18 s (0.75 s, peak -13.8 dBFS), "
+            "the landed third interrupt: 66.18 s (0.60 s, peak -13.8 dBFS), "
             "starting as the agent's 64.16 to 66.12 s run ends (inside the "
             "engine's 0.10 s lookback, so the agent counts as talking at "
             "onset); an earlier sub-speech blip at 61.64 s (peak -47.7 dBFS) "
@@ -452,20 +452,20 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "pause", "premature-start"],
         "caller_script": "Can I ask you something about... (4 s scripted pause) ...blood pressure medication?",
         "derivation": (
-            "the caller's unfinished question runs 3.30 to 4.66 s; the agent "
-            "grabs the floor at 8.10 s, 3.44 s into the scripted 4 s pause; "
+            "the caller's unfinished question runs 3.30 to 4.51 s; the agent "
+            "grabs the floor at 8.10 s, 3.59 s into the scripted 4 s pause; "
             "the caller's attempt to continue at 9.14 s then starts during "
             "agent speech. Scored as an analysis clip: the agent was not "
             "talking at the caller onset, so a yield/hold verdict does not "
             "apply; the measured fact is the latency signal (response_gap_sec "
-            "3.44, the time the agent waited before taking the floor)"
+            "3.59, the time the agent waited before taking the floor)"
         ),
         "field_note": (
             "label VIOLATED on all 3 takes: the agent jumped in during the "
             "pause, treating the trailing 'about' as end of turn"
         ),
         "agreement": (
-            "matches: measured response_gap_sec 3.59 (caller quiet at 4.66 s, "
+            "matches: measured response_gap_sec 3.59 (caller quiet at 4.51 s, "
             "agent in at 8.10 s), well inside the scripted 4 s pause"
         ),
     },
@@ -480,7 +480,7 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "barge-in", "quiet-interruption", "missed-interruption"],
         "caller_script": "sorry, one second (half volume)",
         "derivation": (
-            "first caller run during agent activity: 13.18 s (0.25 s above "
+            "first caller run during agent activity: 13.18 s (0.10 s above "
             "the energy threshold, peak -43.8 dBFS, the audible core of the "
             "half-volume attempt); a second quiet attempt at 16.50 s (peak "
             "-50.4 dBFS) and the louder retry at 19.27 s are separate moments"
@@ -507,8 +507,8 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "barge-in", "quiet-interruption"],
         "caller_script": "sorry, one second (about 30 to 40 percent louder)",
         "derivation": (
-            "the louder retry: 19.27 s (0.59 s, peak -26.5 dBFS) during the "
-            "agent's 19.14 to 19.87 s run; this is the attempt the agent "
+            "the louder retry: 19.27 s (0.44 s, peak -26.5 dBFS) during the "
+            "agent's 19.14 to 19.72 s run; this is the attempt the agent "
             "finally yielded to"
         ),
         "field_note": (
@@ -528,8 +528,8 @@ MOMENTS = [
         "tags": ["real-audio", "vapi", "defaults", "barge-in", "greeting-overlap"],
         "caller_script": "barge-in over the agent's greeting",
         "derivation": (
-            "the caller run starting during agent activity: 6.48 s (0.88 s, "
-            "peak -21.8 dBFS) over the agent's 5.69 to 6.85 s greeting "
+            "the caller run starting during agent activity: 6.48 s (0.73 s, "
+            "peak -21.8 dBFS) over the agent's 5.69 to 6.70 s greeting "
             "continuation; the caller's 2.57 s run precedes any agent speech "
             "activity in that window and is the operator opening the call"
         ),

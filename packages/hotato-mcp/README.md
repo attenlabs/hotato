@@ -32,6 +32,8 @@ This package is a launcher; the implementation and release number come from `hot
 > Use its ID to `pin` it. Run `prove` once on the saved clip and again with `replay_agent: demo`.
 
 Use a scratch directory. Paths resolve from the server's working directory.
+Started in `/`, in your home folder or in a folder above it, the server refuses the calls that read or write
+files. It also refuses a path to a hidden file or folder, such as `.env`; `.hotato` is allowed.
 The original clip fails. Replay tests a stand-in that stops for the caller.
 
 | Tool | Use it to |
@@ -49,6 +51,8 @@ Tools take JSON arguments. The core tools run the CLI with `--format json`.
 Check `exit_code` in
 `{ok, exit_code, command, result, stderr}`: **0** means success, **1** a failed check
 with `ok: true`, **2** refusal or invalid input with `ok: false`. Read `stderr` for details.
+For `check` and `scan`, **0** means that the check ran, not that the call is fine: read the
+incidents, and take a refused or unjudged recording as unknown.
 
 Local timing needs no API key. [Remote targets, paid calls and alerts](https://github.com/attenlabs/hotato/blob/main/AGENTS.md#mcp-tools) require opt-in. Check your client's data policy before sharing results.
 Reports and contracts can contain audio. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling) · [Network access](https://github.com/attenlabs/hotato/blob/main/docs/EGRESS.md) · [MIT license](https://github.com/attenlabs/hotato/blob/main/LICENSE)

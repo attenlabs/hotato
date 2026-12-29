@@ -112,6 +112,7 @@ def normalize(report: Mapping[str, Any]) -> Dict[str, Any]:
         metrics = dict(report.get("metrics") or {})
         call_id = report.get("label") or os.path.basename(str(report.get("source", "")))
         passed = bool(report.get("passed"))
+        not_judged = report.get("not_judged")
         turns = list(report.get("response_latencies") or [])
         name = "hotato.turn_taking"
     else:
@@ -127,7 +128,9 @@ def normalize(report: Mapping[str, Any]) -> Dict[str, Any]:
                    "critical_count": critical,
                    "warning_count": int(summary.get("warning") or 0)}
         call_id = report.get("id") or os.path.basename(str(report.get("source", "")))
-        passed = critical == 0
+        signal = report.get("signal_check") or {}
+        not_judged = None if signal.get("judged", True) else signal.get("message")
+        passed = critical == 0 and not not_judged
         turns = []
         name = "hotato.autopsy"
     return {
@@ -137,6 +140,7 @@ def normalize(report: Mapping[str, Any]) -> Dict[str, Any]:
         "call_id": str(call_id),
         "duration_sec": float(report.get("duration_sec") or 0.0),
         "passed": passed,
+        "not_judged": not_judged,
         "checks": checks,
         "metrics": metrics,
         "incidents": incidents,
@@ -213,6 +217,7 @@ def _provider(service_name: Optional[str], endpoint: Optional[str],
 def _summary_json(n: Dict[str, Any]) -> str:
     return json.dumps({
         "passed": n["passed"],
+        **({"not_judged": n["not_judged"]} if n["not_judged"] else {}),
         "checks": [{k: c.get(k) for k in ("name", "measured_sec", "limit_sec", "passed")}
                    for c in n["checks"]],
         "metrics": n["metrics"],
@@ -231,7 +236,7 @@ def _failure_text(n: Dict[str, Any]) -> str:
                 parts.append(f"{c['name']} {m:.3f}s over {lim:.3f}s")
             else:
                 parts.append(f"{c['name']}: {c.get('detail') or 'failed'}")
-    return "; ".join(parts) or "turn-taking check failed"
+    return "; ".join(parts) or n["not_judged"] or "turn-taking check failed"
 
 
 def export_report(
@@ -295,6 +300,8 @@ def export_report(
         "input.value": n["source"],
         "output.value": _summary_json(n),
     }
+    if n["not_judged"]:
+        root_attrs["hotato.not_judged"] = n["not_judged"]
     for key, value in n["metrics"].items():
         if isinstance(value, (int, float, bool, str)):
             root_attrs[f"hotato.metric.{key}"] = value

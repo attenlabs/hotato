@@ -20,6 +20,8 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from . import audio_scan as _audio_scan
+from . import words as _words
+from ._advice import onset_text, quote_path
 from .signal_check import is_judged as _is_judged
 
 __all__ = [
@@ -56,6 +58,14 @@ def _sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def _channel_flags(mapping: dict) -> str:
+    """What a command needs when the caller is not on channel 0."""
+    caller, agent = mapping.get("caller_channel"), mapping.get("agent_channel")
+    if caller is None or (caller, agent) == (0, 1):
+        return ""
+    return f" --caller-channel {caller} --agent-channel {agent}"
+
+
 def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Optional[str]]:
     """The retest field of one incident: ``(retest, reason)``. Eligibility is
     the pin rule (the only place that decides it); a command is given only for
@@ -76,13 +86,17 @@ def _retest_for(inc: dict, mode: str, mapping: dict) -> Tuple[Optional[dict], Op
     from . import pincmd as _pincmd
 
     expect = pin["default_expect"]
-    cmd = (f"hotato check <recording> --onset {float(inc['t_sec']):.2f} "
-           f"--expect {expect} "
-           f"--max-talk-over {_pincmd.DEFAULT_MAX_TALK_OVER_SEC:g}")
-    caller, agent = mapping.get("caller_channel"), mapping.get("agent_channel")
-    if caller is not None and (caller, agent) != (0, 1):
-        cmd += f" --caller-channel {caller} --agent-channel {agent}"
-    return {"command": cmd, "pin_command": f"hotato pin {ref}",
+    cmd = (f"hotato check <recording> --onset {onset_text(float(inc['t_sec']))} "
+           f"--expect {expect}")
+    if expect == "yield":
+        cmd += f" --max-talk-over {_pincmd.DEFAULT_MAX_TALK_OVER_SEC:g}"
+        # A late stop can stay under the talk-over limit when the caller went
+        # quiet first. The pinned test has this limit too.
+        if (inc.get("agent_reaction") or {}).get("went_silent_within_search") is not False:
+            cmd += f" --max-time-to-yield {_pincmd.DEFAULT_MAX_TIME_TO_YIELD_SEC:g}"
+    cmd += _channel_flags(mapping)
+    return {"command": cmd, "pin_command": f"hotato pin {ref}"
+            + ("" if expect == "yield" else f" --expect {expect}"),
             "expect": expect}, None
 
 
@@ -113,14 +127,27 @@ def _identifier_statement(call_id: Optional[str], dropped: bool) -> str:
             "--no-call-id.")
 
 
+def _repeat(retest: bool, mapping: dict, words_used) -> str:
+    """How the receiver repeats the check. A retest goes by the sound alone, so
+    a result that a transcript changed also gets the command for the whole."""
+    if retest and not words_used:
+        return "Run the retest command on it; "
+    same = (f"o see the same result, run hotato check <recording>{_channel_flags(mapping)}"
+            + (" --words <transcript>, with the transcript used here; " if words_used else "; "))
+    return ("Run the retest command on it, which goes by the sound alone. T" if retest else
+            "This file holds no retest command. T") + same
+
+
 def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = None,
                   no_call_id: bool = False, now: Optional[datetime.datetime] = None) -> dict:
     """The ``hotato.handoff.v1`` document for one autopsy ``result``."""
     from . import __version__
+    from . import scan as _scan
     from .autopsy import MONO_SCOPE_NOTE
 
     mapping = result.get("channel_mapping") or {}
     swap = (mapping.get("swap_check") or {}).get("suspected")
+    notice = mapping.get("advice_withheld")
     problems = result.get("problems") or []
     incidents = []
     for inc in result["incidents"]:
@@ -134,7 +161,9 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
             "plain_english": inc.get("plain_english"),
             "retest": retest, "retest_unavailable_reason": reason,
         }
-        if inc.get("fix"):
+        if _words.would_clear(inc):
+            entry["words_note"] = _words.would_clear(inc)
+        if inc.get("fix") and not notice:
             # Rebuild from the static platform map. Live settings can include
             # customer strings in current, current_source and even text.
             from . import fixline
@@ -153,8 +182,6 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
         "banner": NO_AUDIO_BANNER,
         "id": result["id"],
         "source_call_id": use_id,
-        "source_file_name_hash": hashlib.sha256(
-            os.path.basename(source_path).encode("utf-8")).hexdigest(),
         "source_sha256": _sha256_file(source_path),
         "identifiers_note": _identifier_statement(use_id, no_call_id),
         "duration_sec": result["duration_sec"],
@@ -166,19 +193,31 @@ def build_handoff(result: dict, source_path: str, *, call_id: Optional[str] = No
             "decided_by": mapping.get("source"),
             "why": mapping.get("why"),
             "swap_suspected": swap,
+            **({"advice_withheld": notice} if notice else {}),
         },
         "summary": result["summary"],
+        **({"input_warnings": result["input_warnings"]} if result.get("input_warnings") else {}),
         # judged False: a voice was too unclear, so no incident is not clean.
         "signal_check": {
             "judged": _is_judged(result),
             "faults": (result.get("signal_check") or {}).get("faults") or []},
+        # check --words: whether the caller's words were read and what they
+        # changed, never the words.
+        **({"words": {**{k: result["words"][k] for k in ("used", "confirmed", "reason", "removed")},
+                      "notes": _words.lines(_words.without_text(result))}}
+           if "words" in result else {}),
         # One mixed channel: only silences were measured.
         "scope_note": None if result["mode"] == "stereo" else MONO_SCOPE_NOTE,
         "incidents": incidents,
+        # Moments the check saw and did not count: times and lengths only.
+        "not_counted": {
+            "notes": _scan.short_notes(result),
+            **{k: result.get(k) or [] for k in ("short_overlaps", "short_stops", "pause_starts")}},
         "how_to_reproduce": (
-            "The recording stays with whoever owns the call. Run the retest "
-            "command on it; the fingerprint (source_sha256) confirms it is "
-            "the same file."),
+            "The recording stays with whoever owns the call. "
+            + _repeat(any(i["retest"] for i in incidents), mapping,
+                      (result.get("words") or {}).get("used"))
+            + "the fingerprint (source_sha256) confirms it is the same file."),
         "left_out": OMITTED,
     }
 
@@ -211,6 +250,8 @@ def render_handoff_html(doc: dict) -> str:
         ("channels", f'{doc["channels"]} ({doc["mode"]})'),
     ]
     roles = doc["channel_roles"]
+    if roles.get("advice_withheld"):
+        rows.append(("Advice", roles["advice_withheld"]))
     if roles.get("caller_channel") is not None:
         rows.append(("caller / agent channel",
                      f'{roles["caller_channel"]} / {roles["agent_channel"]}; '
@@ -226,6 +267,8 @@ def render_handoff_html(doc: dict) -> str:
                  f'{_e(inc["severity"])}</span> {_e(inc["kind"])}</h3>'
                  f'<p>At {_e(inc["start_sec"])} s{_e(end)}. '
                  f'{_e(inc["plain_english"])}</p>')
+        if inc.get("words_note"):
+            block += f'<p>{_e(inc["words_note"])}.</p>'
         if meas:
             block += f'<p>Measured: {_e(meas)}</p>'
         if inc.get("platform_fix"):
@@ -241,11 +284,28 @@ def render_handoff_html(doc: dict) -> str:
     signal = doc.get("signal_check") or {"judged": True, "faults": []}
     body = "".join(f'<p><b>Recording fault:</b> {_e(f["message"])}.</p>'
                    for f in signal["faults"])
+    body += "".join(f"<p><b>Warning:</b> {_e(w)}.</p>" for w in doc.get("input_warnings") or [])
     body += "".join(parts) or (
         "<p>Nothing was found, but this call was not judged: do not read it as "
         "clean.</p>" if not signal["judged"] else
         "<p>No long silences were found in this call.</p>" if doc.get("scope_note")
         else "<p>No incidents were found in this call.</p>")
+    body += "".join(f"<p><b>Needs listening:</b> {_e(n)}.</p>"
+                    for n in (doc.get("not_counted") or {}).get("notes") or [])
+    words = doc.get("words")
+    if words and not words["used"]:
+        body = (f'<p><b>The transcript was not used:</b> {_e(words["reason"])}. This result '
+                "is from sound alone.</p>") + body
+    elif words and not words["confirmed"]:
+        body = ("<p><b>The transcript could not be confirmed as this call's:</b> "
+                f'{_e(words["reason"])}.</p>') + body
+    if words and words["used"]:
+        took = "; ".join(f'{r["severity"]} {r["kind"]} at {r["t_sec"]:.2f} s'
+                         for r in words["removed"])
+        body = ("<p><b>Read with a transcript of the call.</b> It is not in this file."
+                + (f' It took out what the sound alone lists: {_e(took)}.' if took else "")
+                + "</p>" + "".join(f"<p>{_e(n)}.</p>" for n in words["notes"]
+                                   if n.startswith("note: "))) + body
     if doc.get("scope_note"):
         body = f'<p>{_e(doc["scope_note"])}</p>' + body
     return (
@@ -308,6 +368,7 @@ def write_handoff(result: dict, source_path: str, *, dest: Optional[str] = None,
             raise AudioInHandoff(
                 "refusing to write an audio-bearing handoff (" + "; ".join(hits)
                 + "); no new files published. Check the call id or use --no-call-id.")
+        _errors.refuse_over_input(html_path, json_path)
         for tmp, path in files:
             os.replace(tmp, path)
     return html_path, json_path, doc
@@ -403,12 +464,12 @@ def label_local_view(page: str, recording_hint: str = "call.wav") -> str:
     has_audio = has_audio_player(page)
     if has_audio:
         text = ("Local view: contains audio. Not for sharing. To send this "
-                f"call to engineering: hotato check {html.escape(recording_hint)} --handoff")
+                f"call to engineering: hotato check {html.escape(quote_path(recording_hint))} --handoff")
         color = "#8a4b00"
     else:
         text = ("Local view: no audio clips in this copy. Not for sharing. Not a handoff "
                 "file. To send this call to engineering: hotato check "
-                f"{html.escape(recording_hint)} --handoff")
+                f"{html.escape(quote_path(recording_hint))} --handoff")
         color = "#444"
     return _inject(page, f'<div style="{_BANNER_STYLE % color}">{text}</div>',
                    _audio_scan.AUDIO_META.decode() if has_audio else "")

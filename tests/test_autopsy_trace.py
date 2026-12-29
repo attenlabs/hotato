@@ -17,6 +17,8 @@ import os
 from hotato import autopsy as autopsy_mod
 from hotato import autopsy_trace, cli
 
+from ._one import only
+
 EXAMPLES = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "examples", "autopsy", "audio",
@@ -93,7 +95,7 @@ def test_trace_run_is_byte_identical(tmp_path, monkeypatch, capsys):
     args = ["check", _example("autopsy-01-barge-in-say-do"), "--trace", tr]
     assert cli._dispatch(args) == 0
     out1 = capsys.readouterr().out
-    rep = [f for f in os.listdir("hotato-output/local") if f.endswith(".html")][0]
+    rep = only(f for f in os.listdir("hotato-output/local") if f.endswith(".html"))
     html1 = open(os.path.join("hotato-output", "local", rep), "rb").read()
     env1 = open(os.path.join("hotato-output", "autopsy-" + rep[len("listen-"):-5] + ".json"), "rb").read()
     assert cli._dispatch(args) == 0

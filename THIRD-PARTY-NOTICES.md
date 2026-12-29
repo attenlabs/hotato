@@ -3,11 +3,14 @@
 hotato is MIT licensed (see `LICENSE`). This file lists the third-party code,
 models, data and tools hotato uses, how each reaches your machine, its licence,
 and what that licence asks of you. Licences were read from each project's own
-licence file on 8 Dec 2026. The source for each is linked below.
+licence file on 8 Dec 2026. The source for each is linked below. Rows under
+"Pulled in by an extra", and the `torch` and `torchaudio` row, give the licence
+as the package's own metadata on PyPI states it, read on 24 Dec 2026.
 
 A plain `pip install hotato` installs no third-party package. Everything below
-except the bundled Silero VAD weights arrives only when you choose an extra, a
-download or an external tool.
+except the bundled Silero VAD weights and the files listed under "In the
+repository" arrives only when you choose an extra, a download or an external
+tool.
 
 How a component reaches you:
 
@@ -20,8 +23,17 @@ How a component reaches you:
 
 | Component | Licence | Used for | Notes |
 |---|---|---|---|
-| Silero VAD (the bundled voice-activity model file) | MIT ([silero-vad](https://github.com/snakers4/silero-vad/blob/master/LICENSE)) | `--backend neural` cross-check (`[neural]`) | Shipped unmodified. Attribution in `NOTICE` and the notice file next to the model. |
+| Silero VAD (the bundled voice-activity model file) | MIT ([silero-vad](https://github.com/snakers4/silero-vad/blob/master/LICENSE)) | `--backend neural` cross-check (`[neural]`) | Shipped unmodified. Attribution in `NOTICE` and the notice file next to the model; licence text in `LICENSES/silero-vad-MIT.txt`. |
 | Red-team probe wording (`hotato redteam`) | MIT for the PyRIT families, Apache-2.0 for the garak families | The caller turns in `src/hotato/redteam/probes.py` | Adapted and rewritten from garak and PyRIT probe families. Attribution in `NOTICE`; licence texts in `LICENSES/garak-Apache-2.0.txt` and `LICENSES/PyRIT-MIT.txt`. |
+
+## In the repository
+
+| Component | Where | Licence | Licence text |
+|---|---|---|---|
+| Bricolage Grotesque font | Embedded in the card pictures, `docs/assets/cards/` | SIL Open Font License 1.1 | `LICENSES/BricolageGrotesque-OFL.txt` |
+| Hanken Grotesk font | Embedded in the card pictures, `docs/assets/cards/` | SIL Open Font License 1.1 | `LICENSES/HankenGrotesk-OFL.txt` |
+| Spline Sans Mono font | Embedded in the card pictures, `docs/assets/cards/` | SIL Open Font License 1.1 | `LICENSES/SplineSansMono-OFL.txt` |
+| AMI Meeting Corpus clips, created by the AMI Consortium, cut to 9 second two-channel windows | `corpus/real/` | CC BY 4.0 ([corpus licence page](https://groups.inf.ed.ac.uk/ami/corpus/license.shtml)) | [legal code](https://creativecommons.org/licenses/by/4.0/legalcode); attribution in `corpus/real/LICENSES.md` |
 
 ## Simulated callers: voices, ears and noise
 
@@ -78,9 +90,35 @@ How a component reaches you:
 | `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` | Extra: `otel`, `all` | Apache-2.0 | |
 | `onnxruntime` | Extra: `neural`, `all` | MIT | |
 | `pyannote.audio` | Extra: `diarize`, `all` | MIT | Its pretrained pipelines are gated on Hugging Face. Several are CC BY 4.0 (see `docs/DIARIZE.md`). |
-| `torch`, `torchaudio` | Extra: `diarize`, `diarize-sortformer`, `all` | BSD-style (PyTorch), BSD-2-Clause (torchaudio) | |
+| `torch`, `torchaudio` | Extra: `diarize`, `diarize-sortformer`, `all` | `torch`: Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib. `torchaudio`: BSD License | On Linux `torch` pulls in NVIDIA libraries (see below). |
 | `nemo-toolkit` | Extra: `diarize-sortformer` | Apache-2.0 | Sortformer streaming v2 weights are CC BY 4.0. The v1 offline weights are CC BY-NC, and hotato never uses them. |
 | `pyannoteai-sdk` | Extra: `diarize-hosted` | MIT (the licence file in its wheel) | Sends audio to pyannoteAI's hosted service, and only with `--egress-opt-in`. |
+
+## Pulled in by an extra
+
+Packages that arrive underneath the ones above and ask for more than a credit,
+or carry their own terms.
+
+| Package | Arrives with | Licence (PyPI metadata) | Licence text |
+|---|---|---|---|
+| `num2words` | `pipecat`, `kokoro`, `sim`, `all` | LGPL | [COPYING](https://github.com/savoirfairelinux/num2words/blob/master/COPYING) |
+| `soxr` | `augment`, `sim`, `diarize-sortformer`, `all` | LGPL-2.1-or-later | [LICENSE.txt](https://github.com/dofuuz/python-soxr/blob/main/LICENSE.txt) |
+| `certifi` | several, among them `ui`, `cloud`, `livekit`, `otel`, `all` | MPL-2.0 | [LICENSE](https://github.com/certifi/python-certifi/blob/master/LICENSE) |
+| `tqdm` | `transcribe`, `redact`, `kokoro`, `sim`, `diarize`, `diarize-sortformer`, `all` | MPL-2.0 AND MIT | [LICENCE](https://github.com/tqdm/tqdm/blob/master/LICENCE) |
+| `text-unidecode` | `diarize-sortformer` | Artistic License; its classifiers also name GPL v2 or later | [LICENSE](https://github.com/kmike/text-unidecode/blob/master/LICENSE) |
+| `livekit-local-inference` | `livekit`, `all` | Apache-2.0 AND LicenseRef-LiveKit-Model | `LICENSE` and `MODEL_LICENSE` inside the package |
+
+NVIDIA libraries and their companions, on Linux, with `diarize`,
+`diarize-sortformer`, `kokoro`, `sim` and `all`. `torch` can pull in further
+`nvidia-*` packages, each under its own terms.
+
+| Package | Licence (PyPI metadata) | Licence text |
+|---|---|---|
+| `nvidia-cublas`, `nvidia-cusolver`, `nvidia-nvjitlink`, `nvidia-cudnn-cu13`, `nvidia-nccl-cu13` | LicenseRef-NVIDIA-Proprietary | the licence file inside each package |
+| `nvidia-nvshmem-cu13` | LicenseRef-NVIDIA-Proprietary at 3.8.0, the version `torch` 2.16.0 asks for; Apache-2.0 at 3.9.1 | the licence file inside the package |
+| `nvidia-cusparselt-cu13` | NVIDIA Proprietary Software | check the files inside the package |
+| `cuda-bindings` | Apache-2.0 | the licence file inside the package |
+| `cuda-toolkit` | the metadata names none | check the files inside the package |
 
 ## GPL components
 
@@ -94,7 +132,13 @@ your CI.
 If you redistribute an environment that includes them, such as a container
 image or a frozen app built with one of those extras, that distribution has to
 meet GPL-3.0 for those components, including offering their source. The
-default caller voice (`tone`) and Piper need neither.
+default caller voice (`tone`) needs neither.
+
+Piper is an external program that you install yourself; hotato starts it as a
+separate process. The current release, `piper-tts`
+([piper1-gpl](https://github.com/OHF-Voice/piper1-gpl)), is GPL-3.0-or-later and
+embeds espeak-ng. The older [rhasspy/piper](https://github.com/rhasspy/piper),
+which `hotato doctor` links to, is MIT, archived, and builds against espeak-ng.
 
 SIPp (GPL-2.0-or-later) is an external program. hotato starts it as a separate
 process and never links or ships it.

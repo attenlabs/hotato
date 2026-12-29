@@ -19,10 +19,10 @@ request with the project API key in the ``x-api-key`` header (never
     ``agent``, ``mixed`` or ``null``; needs ``recordings.read``. The file
     ``url`` carries its own media token and is fetched without the key.
 
-hotato downloads the ``mixed`` file (else the first file) and scores it as one
-mixed channel (``--allow-mono``); the media format and channel count of the
-files are not documented, so the bytes are named by content (WAV, MP3, or
-kept as fetched). Sessions are listed from the conversation history (one row
+hotato downloads the ``mixed`` file (else a file whose ``channel`` is not
+``caller`` or ``agent``) and scores it as one mixed channel
+(``--allow-mono``); the media format and channel count of the files are not
+documented, so the bytes are named by content (WAV, MP3, or kept as fetched). Sessions are listed from the conversation history (one row
 per message), deduplicated by ``sessionId``.
 """
 
@@ -98,11 +98,14 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
         cursor = nxt if isinstance(nxt, str) and nxt else None
         if len(seen) >= limit or not rows or not data.get("hasMore") or not cursor:
             break
+    else:
+        _cap._page_limit_note(STACK, 100, len(seen))
     return list(seen.values())
 
 
 def pick_file(doc: Any) -> dict:
-    """The session's ``mixed`` recording file (else the first one with a url)."""
+    """The session's ``mixed`` recording file (else the first one not named as
+    the ``caller`` or ``agent`` track)."""
     data = doc.get("data") if isinstance(doc, dict) else None
     recs = data.get("recordings") if isinstance(data, dict) else None
     files = [f for r in (recs if isinstance(recs, list) else []) if isinstance(r, dict)
@@ -112,9 +115,17 @@ def pick_file(doc: Any) -> dict:
         raise ValueError("the session has no downloadable recording file "
                          "(data.recordings[].files[].url is empty)")
     for f in files:
-        if f.get("channel") == "mixed":
+        if str(f.get("channel")).strip().lower() == "mixed":
             return f
-    return files[0]
+    # A file the platform did not name is not known to be one party's track:
+    # it is still taken, as in 2.11.1. Only named tracks stop.
+    for f in files:
+        if str(f.get("channel")).strip().lower() not in ("caller", "agent"):
+            return f
+    raise ValueError(
+        "No mixed Kore.ai recording is available. A single participant track "
+        "is not a conversation. Export a mixed file or combine the aligned "
+        "caller and agent tracks into a two-channel WAV.")
 
 
 def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,

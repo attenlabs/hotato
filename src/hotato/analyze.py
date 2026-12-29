@@ -47,9 +47,9 @@ from typing import List, Optional, Tuple
 
 from ._engine.score import ScoreConfig
 from .attribution import footer_html as _attribution_footer
-from .errors import ChannelRangeError, open_regular
+from .errors import ChannelRangeError, open_regular, walk_recordings
 from .errors import wav_read as _wav_read
-from .scan import SCAN_NOTE, activity_tracks, scan_recording, visible_note
+from .scan import SCAN_NOTE, activity_tracks, scan_recording, stopped_at_own_pause, visible_note
 from .signal_check import is_judged
 
 __all__ = [
@@ -248,7 +248,7 @@ def _iter_wavs(folder: str) -> List[Tuple[str, str]]:
     relpath so the scan order (and therefore every byte of output) is
     deterministic across runs and machines."""
     found = []
-    for root, dirs, files in os.walk(folder):
+    for root, dirs, files in walk_recordings(folder):
         dirs.sort()
         for name in files:
             if name.lower().endswith(".wav"):
@@ -372,7 +372,8 @@ def analyze_folder(
                 "durations": c["durations"],
                 "agent_reaction": c["agent_reaction"],
                 **{k: c[k] for k in ("echo_covered", "verdict_eligible",
-                                    "crosstalk_verdict_refused") if k in c},
+                                    "crosstalk_verdict_refused",
+                                    "noise_verdict_refused") if k in c},
                 "eligible_actions": c.get("eligible_actions", {}),
                 "window": {"start_sec": w0, "end_sec": w1},
             })
@@ -695,12 +696,24 @@ def _detail_text(cand: dict) -> str:
     if k == "overlap_while_agent_talking":
         if r.get("went_silent_within_search"):
             tail = f"the agent went silent {r['after_sec']:.2f}s later"
+        elif r.get("paused_and_went_on_sec") is not None:
+            tail = (f"the agent went silent for {r['paused_and_went_on_sec']:.2f}s, "
+                    "then talked on")
+        elif r.get("recording_ended_after_sec") is not None:
+            tail = (f"the recording ended {r['recording_ended_after_sec']:.2f}s "
+                    "later, with no lasting stop by the agent")
         else:
             tail = (f"the agent did not go silent within "
                     f"{r.get('search_window_sec', 0.0):.1f}s")
         return (f"the caller channel became active while the agent channel was "
                 f"active for {d.get('overlap_sec', 0.0):.2f}s; {tail}")
     if k == "agent_start_during_caller":
+        own = stopped_at_own_pause(cand)
+        if own:
+            return (f"the caller channel became active in a {own[0]:.2f}s pause of "
+                    f"the agent channel; the agent talked on, overlapping "
+                    f"{d.get('overlap_sec', 0.0):.2f}s, and stopped {own[1]:.2f}s "
+                    "after the pause")
         base = (f"the agent channel started a fresh run while the caller channel "
                 f"was active, overlapping {d.get('overlap_sec', 0.0):.2f}s")
         kept = d.get("caller_kept_talking_sec")

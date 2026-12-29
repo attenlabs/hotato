@@ -113,12 +113,12 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--handoff`, `--no-call-id`, `--include-audio`, `--embed-audio`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--score-yield`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--words`, `--caller-channel`, `--agent-channel`, `--handoff`, `--no-call-id`, `--include-audio`, `--embed-audio`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--score-yield`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
-- `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV failed the score of one moment (--onset, --score-yield --out or --format csv; default expectation: yield); or --explain produced an attribution or refusal
 - `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level) or which passed its --onset or --out score, or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
 
 Example:
@@ -146,7 +146,7 @@ Exit codes:
 Example:
 
 ```bash
-hotato pin apx-cc33f46fad58
+hotato pin apx-6b6440627a76
 ```
 
 <a id="hotato-scan"></a>
@@ -490,7 +490,6 @@ Exit codes:
 Example:
 
 ```bash
-hotato mock init toolmock.json
 hotato mock init toolmock.json --format json
 hotato mock serve toolmock.json --format json
 ```

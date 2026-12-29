@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotato"
-version = "2.11.3"
-description = "Your voice agent talks over people. hotato has the timestamps. Voice agent testing for Vapi, Retell, LiveKit, Pipecat and Twilio."
+version = "2.12.0"
+description = "Your voice agent talks over people. Voice agent testing: find talk-over, dead air and replies slower than about 2 seconds in stereo call recordings; fail CI on missed interruptions."
 readme = "README.pypi.md"
 # Support policy: requires-python is lower-bounded only. There is no upper cap
 # on purpose -- an upper pin (e.g. <3.14) locks installs out of new interpreters
@@ -25,6 +25,7 @@ keywords = [
     "red-teaming", "simulation", "regression-testing", "ci", "github-actions", "pytest",
     "offline", "barge-in", "interruption", "talk-over", "turn-taking", "dead-air", "latency",
     "turn-detection", "endpointing", "call-recording", "reliability",
+    "interruption-detection", "response-latency", "stereo-recording",
     "vapi", "retell", "twilio", "telnyx", "livekit", "pipecat", "elevenlabs",
     "mcp", "mcp-server", "claude-code", "agent-skills",
 ]

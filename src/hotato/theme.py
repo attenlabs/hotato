@@ -1,7 +1,6 @@
 """The one place hotato's colours are defined.
 
-These values mirror the site's design tokens (hotato-site
-``DESIGN-STANDARD.md`` section 3: neutral surfaces, one brand accent, semantic
+These values mirror the site's design tokens (neutral surfaces, one brand accent, semantic
 colour that carries meaning). A report is the artifact a user sends to a
 colleague, so the HTML the product writes has to read as the same surface as
 hotato.dev. Every renderer -- ``report``, ``serve.render``, ``card``,

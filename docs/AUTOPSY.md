@@ -5,19 +5,22 @@ each moment -- barge-in, talk-over, dead air, a latency spike -- with its
 timestamp and magnitude, one HTML report, and an `apx-` id from its bytes.
 
 ```bash
-hotato check call.wav
+hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
 ```
 
 ```
-hotato check: call.wav  (12.0s, 2 channels, stereo)
-  [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
-      the agent went quiet for 1.94 s with no caller energy nearby
-  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
+hotato check: autopsy-01-barge-in-say-do.example.wav  (12.0s, 2 channels, stereo)
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
-  2 incidents: 1 critical, 1 warning
-  report: hotato-output/local/listen-apx-cc33f46fad58.html
-  pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
+  1 incident: 1 critical, 0 warning
+  report: hotato-output/local/listen-apx-8f8488837a95.html
+  pin: apx-8f8488837a95  (incident apx-8f8488837a95#1)
+  local view: contains audio, not for sharing
+  to send this call to engineering: hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav --handoff
 ```
+
+That recording ships in the repository. Give your own file the same way:
+`hotato check call.wav`. Its id and numbers will be its own.
 
 WAV and RF64 read natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
@@ -37,10 +40,12 @@ export VAPI_API_KEY=YOUR_KEY          # or: hotato connect vapi
 hotato scan --from vapi
 ```
 
+The first line says how many calls were pulled and where they are saved. The
+report follows (the numbers depend on your calls):
+
 ```
-Vapi: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
-  Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
+  Voice Stability Score: 74/100  (38 dual-channel calls; policy 4eae27842bb7)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
   ...
 ```
@@ -118,18 +123,32 @@ The scanner's candidate kinds map to the incident vocabulary:
 
 | Incident | From | CRITICAL when |
 | :-- | :-- | :-- |
-| `BARGE-IN` | the caller became active while the agent was talking (`overlap_while_agent_talking`) | the agent kept talking over the caller past the 0.815 s prompt-yield ceiling, or never went quiet in the search window |
+| `BARGE-IN` | the caller became active while the agent was talking (`overlap_while_agent_talking`) | the agent kept talking over the caller for more than the 0.815 s prompt-yield ceiling and never went quiet in the search window (3 s); both are needed, so one that stopped late is a warning |
 | `TALK-OVER` | the agent started a fresh utterance over the caller (`agent_start_during_caller`) | the overlap exceeds the same 0.815 s ceiling |
-| `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more |
+| `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more; when the agent stops and silence runs to the end of the recording, it is a warning, listed only from 15 s |
 | `LATENCY SPIKE` | a response gap between 2 s and 5 s (`long_response_gap`) | never (a warning) |
-| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
+| `ECHO SUSPECTED` | the caller channel rises and falls with the agent's audio, as an echo would (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
 
-An overlap inside an echo-flagged caller run is the agent hearing itself, not
-a caller it talked over, so it is never scored as a BARGE-IN or TALK-OVER. It
-is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
+When the caller speaks last and nobody answers, the silence up to the end of the
+recording is listed, and it is `CRITICAL` from 5 s. By sound alone a goodbye and an
+agent that died are the same. So the finding stays, its text says that the call may
+have been over, and it suggests no agent setting to change. If your recorder keeps
+running after calls, cut the end off before you use `--fail-on critical`.
+
+An overlap inside an echo-flagged caller run may be the agent hearing itself.
+Timing alone cannot tell that from a caller who speaks in the same rhythm, so
+listen to the moment. It is not scored as a BARGE-IN or TALK-OVER. It is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
 overlap, and carries `downgraded_from` (what the timing walk alone would have
 called it). It cannot be pinned as a yield/hold contract, and the
 turn-taking checks do not gate on it.
+
+A barge-in or talk-over cannot be pinned either when the noise on a channel is
+so loud that it is counted as talking, or when hotato notices other voices or a hum
+behind the speaker (`background_sound`): the moment may not be the caller. The same goes
+for a call in which noise as loud as talking was left out, because a saved test
+counts it. That holds for every moment of the call, however little was left out.
+A moment you name yourself with `--onset` can be, if the two start to talk over each
+other within 0.02 s of it, whether `hotato check` lists that moment or not.
 
 Each incident block carries the severity, the timestamp, the measured
 magnitudes (`candidate_detail`), and the scanner's plain-English sentence
@@ -150,7 +169,7 @@ a two-channel recording, where the caller and the agent are physically
 separated; that scope is stated once, on one line, in the output. A mono
 gap says everything stopped, not who stopped.
 
-The stricter commands keep their bar: `run`, `scan`, `trust`, and the
+The stricter commands keep their bar: `run`, `scan --stereo`, `trust`, and the
 contract path still refuse mono as NOT SCORABLE. Autopsy is discovery;
 the CI gate stays deterministic and dual-channel. The full four-tier
 policy behind this split -- dual-channel deterministic, mono with
@@ -172,9 +191,10 @@ note.
 One private listening file under `./hotato-output/local/`, in the
 [report](REPORTS.md) house style: the per-channel energy
 waveform with one labeled marker per incident, then a card per incident
-with the same measured numbers the CLI printed. Zero external requests
-and zero scripts; the page renders the same bytes for the same recording
-on every run.
+with the same measured numbers the CLI printed. It makes no
+external request. The audio and one small inline script that plays it are inside
+the page, which is the same bytes for the same recording on every run. The
+report written by `--handoff` holds no audio.
 
 ## With a voice trace: `--trace voice_trace.jsonl`
 
@@ -213,18 +233,118 @@ recording's id, so a run with `--trace` replaces the stored files of an
 earlier run on the same recording, and the later run without it replaces
 them back.
 
+## With the caller's words: `--words FILE`
+
+```bash
+hotato check call.wav --words call.json
+```
+
+Sound alone cannot tell a "yes" that agrees from a "stop" that interrupts. Voice
+platforms export what was said, with times. Give that file to `check` and it reads
+the caller's words beside the sound.
+
+FILE is one of these, recognised by its content:
+
+* a Vapi call (`artifact.messages`), a Retell call (`transcript_object`) or an
+  ElevenLabs conversation, as the platform's API returns it or its end-of-call
+  webhook sends it;
+* the `<recording>.call.json` that hotato writes beside a pulled recording;
+* a JSON list. Times are seconds from the start of the recording, and `end` is
+  optional:
+
+```json
+[{"role": "agent", "text": "Your order has shipped and", "start": 1.0},
+ {"role": "caller", "text": "Yes.", "start": 5.0, "end": 5.4}]
+```
+
+What the words change:
+
+| The caller said | The agent | Result |
+|---|---|---|
+| only a short agreement, and did not go on | stopped within 1.5 s | counted as a warning, "Stopped for an agreement", with the words |
+| only a short agreement | talked on | not counted |
+| a short agreement, and the agent has asked something since the caller last spoke | stopped | not flagged: it may be the answer |
+| anything else | stopped within 0.75 s, or before the sound of a single word was over | not flagged, and the words are shown |
+| a clear "stop", "wait", "hold on", "hang on" or "excuse me", and nothing else | talked on | counted, "Did not stop when interrupted" |
+| words that end on "a", "the", "my", "and" or another word no sentence ends on, then a pause, then more | began to answer in the pause and broke off | counted, "Started before the caller finished" |
+
+* **The agreements** are at most four words, all from this list: yes, yeah, yep,
+  yup, yea, right, correct, exactly, okay, ok, k, sure, alright, all right, mm,
+  mmm, mhm, hm, hmm, mm-hm, mm-hmm, uh-huh, aha, got it, i see, great, good,
+  perfect, cool, understood, gotcha, i understand, that's right, sounds good. One
+  word repeated faster than 8 times a second is read as said once: a recogniser
+  writes "Yes. Yes. Yes. Yes. Yes. Yes." for one short sound. With a question
+  mark ("right?") it is not an agreement. "Mm-mm" and "uh-uh" mean no. The lists
+  are English: other words are shown and never counted, but "ok" and "mhm" count in
+  any language.
+* **A clear stop** can have "okay", "please" or "a second" with it. After "yes" or
+  "no" it needs a comma or full stop: "No, stop" asks the agent to stop, "No stop"
+  may answer how many stops a flight has.
+* **The agent has asked something** when any of its lines since the caller last
+  spoke holds a question mark, "please confirm", "please say", "please tell",
+  "let me know" or "say yes". A question without any of these is missed, and a
+  "yes" that answers it is counted. So is every such "yes" when the file has no
+  agent line with a time, and the output then says so.
+* **Stopped** means that the agent went quiet for at least 0.7 s, 0.2 to 1.5 s after
+  the caller's word began. An agent in a shorter pause between two sentences is
+  still talking: when the caller says "yes" in that pause and the agent stops soon
+  after it goes on, that is counted too. Such a finding cannot be pinned, because the
+  agent is silent when the caller begins.
+* **Did not go on** means that the caller makes no new sound for 2 s, or until
+  the agent speaks. When the words in a sound last longer than 0.5 s plus 0.5 s a
+  word it is not judged as an agreement, because the caller said more than the file
+  holds. They last from the first loud sound with a voice's pitch to the last, so
+  breath and room noise around a word do not count.
+* **Matching.** A caller line belongs to the caller's nearest sound, at most 1.5 s
+  away. That covers times in whole seconds and times that are about a second off.
+  When two sounds are about as near, neither gets the words.
+* **No clear words** for a moment: the output names it and sound alone decides.
+* **A file that is not this call's** is not used, and the output starts with a
+  warning that says why. That takes positive evidence: the platform states a call
+  length more than 10 s and more than 5% away from the recording's, more than a
+  tenth of the lines start after the recording ends, more than half of the
+  caller lines are not near a caller sound, or it holds more than 100 timed lines
+  and more than five for each second. A file without any caller line that has
+  a time is not used either.
+* **A file that could not be confirmed** is used, and the output says so. It is
+  confirmed when at least five lines, on a recording longer than 20 s, clearly line
+  up with the voices. When the platform states the recording's length to within
+  1 s, less is enough. An unconfirmed file can add findings and never takes one
+  out: every finding of the sound stays as it is, and a line beside it says when the
+  words would take it out. Its notes ("listen") stay too, unless an added finding takes their place. So `--fail-on` counts every finding of the sound, and an
+  unconfirmed file cannot turn a failing check into a passing one. A file of another
+  call with similar timing can still be confirmed.
+* **What the platform reported** about a turn (`interrupted`,
+  `ignored_as_backchannel`, `original_message`) is shown under a finding as
+  "reported by the platform". It decides nothing.
+
+An agent that finishes its sentence just as the caller says "okay" sounds the same
+as one that stopped for it, and is counted. A caller who pauses in mid-sentence is
+seldom recognised from the words: transcripts often put a full stop at the pause.
+
+In the JSON, `words` says whether the file was used and confirmed, lists each moment
+that was judged, and in `removed` each finding the words took out of the count; a finding has `reason` and `words`. A handoff says that a
+transcript was read and which findings it took out. The `--handoff` files, an `--out` copy
+and the stored finding hold no words of the call, except a page written with
+`--include-audio`, which holds the call itself. The local report and the terminal
+show them. `pin` on "Stopped for an agreement" defaults to `--expect hold`. The
+option takes one two-channel recording and changes nothing in `--onset`, `pin`
+and `prove`, which measure sound only. Without it the output is the same as before.
+
 ## The autopsy id
 
 `apx-` + the first 12 hex chars of the sha256 of the input file's bytes:
 content-derived, so the same recording gets the same id on any machine,
 whatever the file is named (an mp3 hashes its own bytes, so the id is
-independent of the local ffmpeg build). Incidents are addressed as
+independent of the local ffmpeg build). Read with the caller on another channel
+(`--caller-channel right`), it is a different measurement and gets its own id. Incidents are addressed as
 `<autopsy-id>#<rank>` -- the `pin:` line prints both -- and the report is
 `hotato-output/local/listen-<id>.html` (private; may contain audio).
 
 ## The persisted envelope
 
-Every check writes `hotato-output/autopsy-<id>.json`. Only the local sidecar
+Every check of a whole call writes `hotato-output/autopsy-<id>.json`;
+`--trust-only`, `--onset`, `--rank` and a refused run write none. Only the local sidecar
 `hotato-output/local/autopsy-<id>.json` holds `source_path`. Keep the pair
 on the machine where you pin; `--from DIR` looks under `DIR/local/` too.
 Older envelopes with an inline locator still work. The recording must
@@ -240,33 +360,43 @@ resolves an `apx-...#N` ref from without re-running the analysis.
 ## `hotato scan <directory>`: the folder health report
 
 Point `hotato scan` at a folder and it runs the autopsy engine over every
-recording in it -- stereo through the deterministic scanner, mono
+recording in it (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`) -- stereo through the deterministic scanner, mono
 best-effort, exactly the rules above; an unreadable file is listed as
-refused with the reason, never skipped silently:
+refused with the reason, never skipped silently. A subfolder that cannot be read
+stops the run and is named (exit 2), because nobody knows how many calls are in it.
+Only folders that a system keeps for itself on a drive, such as `lost+found` or its
+trash, are passed over when they cannot be read. A linked subfolder (symlink) is not
+followed; a note says so:
 
 ```bash
 hotato scan ./calls
 ```
 
+For the repository's `examples/autopsy/audio` folder plus one broken file, it
+prints (shortened):
+
 ```
-hotato scan: calls  (5 recordings: 4 analyzed, 1 refused)
-  Voice Stability Score: 25/100  (4 dual-channel calls; policy 9412d82c1328)
-  SMALL SAMPLE: 4 dual-channel calls, under the 20-call bar
-  health: 1 of 4 dual-channel calls had no critical incidents (25%)
+hotato scan: calls  (7 recordings: 6 analyzed, 1 refused)
+  Voice Stability Score: 0/100  (3 dual-channel calls; policy 4eae27842bb7)
+  SMALL SAMPLE: 3 dual-channel calls, under the 20-call bar
+  health: 0 of 3 dual-channel calls had no critical incidents (0%)
   ...
   evidence coverage (measured from this run):
-    dual-channel timing: 4 calls -- deterministic two-channel timing walk
-    refused: 1 file -- unreadable as call audio; every file listed with its reason, never scored
+    dual-channel timing: 3 calls -- deterministic two-channel timing walk
+    mono best-effort: 3 calls -- measured-confidence silence timing from one mixed channel
+    refused: 1 file -- unreadable as call audio, or refused by the input-health gate; every file listed with its reason, never scored
   ...
   worst calls (critical count, then worst measured magnitude):
-     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.15s gap
+     1. autopsy-02-latency-dead-air.caller.wav  apx-77fd1982f8e9  1 critical, 0 warning  worst 9.65s silence
   ...
-  report:   hotato-output/scan-scn-46a5af300d6b.html
-  envelope: hotato-output/scan-scn-46a5af300d6b.json
+  report:   hotato-output/scan-scn-370872c68c0a.html
+  envelope: hotato-output/scan-scn-370872c68c0a.json
 ```
 
 The HEALTH headline is a measured share -- **dual-channel calls** with
-zero critical incidents over dual-channel calls analyzed. The **Voice
+zero critical incidents over dual-channel calls that could be judged (a call
+too unclear to judge is listed with its reason and left out, unless it holds a
+critical). The **Voice
 Stability Score** is that same share, times 100: `round(share x 100)` and
 no second arithmetic (the machine field is `critical_free_call_rate`).
 The share line prints directly beneath the score as its formula, the
@@ -318,7 +448,8 @@ the kind across this run plus the stored prior runs), `RECURRING` (3+),
 under 20 calls), and `ELEVATED` (this run and the most recent comparable
 prior run -- same analysis policy, same evidence lanes, 20+ eligible
 dual-channel calls in both -- have Wilson 95% intervals on the kind's
-per-call rate that do not overlap, this run higher). Every count and
+per-call rate that do not overlap, this run higher; only calls in the
+score count for it). Every count and
 date is a measured aggregate or a stored envelope's `recorded_at`
 provenance -- never extrapolation -- so the same directory and the same
 prior-run store always print the same lines. The platform health
@@ -338,7 +469,7 @@ call got worse:
 
 ```bash
 hotato scan ./build-b-calls --against ./build-a-calls --fail-on-worse
-hotato scan ./build-b-calls --against hotato-output/scan-<id>.json --tolerance 0.25
+hotato scan ./build-b-calls --against hotato-output/scan-scn-370872c68c0a.json --tolerance 0.25   # the envelope: path a scan printed
 ```
 
 `PREVIOUS` is the earlier build's folder of recordings (scanned the same
@@ -357,6 +488,10 @@ incident kind, only CRITICAL incidents decide:
 | better | the critical count fell; or, with the count unchanged, the worst critical magnitude fell by more than the tolerance |
 | same | neither |
 
+A matched call that could not be judged in one of the runs is listed as
+`not_judged` and gets no verdict, even when a critical incident was heard in it.
+The result of the whole comparison is then `not_judged` too.
+
 The magnitude is the incident's primary measurement: `overlap_sec` for
 talk-over and barge-in, `gap_sec` for dead air. The tolerance is
 `--tolerance SEC` (default 0.15); a change of exactly the tolerance is
@@ -366,7 +501,7 @@ listed on their own and never change a verdict or the exit code. A call in
 only one of the two runs is listed as unmatched and never fails the gate.
 
 Text output is the usual folder report, then a tally line and a table of the
-calls that changed (every matched call is in the JSON):
+calls that changed (every matched call is in the JSON, under `calls` or `not_judged`):
 
 ```
   build gate vs build-a (folder): 1 worse, 0 better, 2 same of 3 matched calls; 0 with warning changes (reported, never gating); 1 unmatched; tolerance 0.15s
@@ -402,9 +537,11 @@ through the same contract machinery (`hotato contract create` on the
 recording at the incident's onset):
 
 ```bash
-hotato pin apx-cc33f46fad58        # the first eligible critical incident
-hotato pin apx-cc33f46fad58#2      # one specific incident
+hotato pin apx-8f8488837a95        # the first eligible critical incident
 ```
+
+Add `#N` for one specific incident: `apx-8f8488837a95#1` is incident 1. A moment
+that is pinned already is refused (exit 2, "contract already exists").
 
 Resolution is offline, from the persisted envelope under
 `./hotato-output/` (or `--from DIR`). Before delegating, pin re-hashes
@@ -465,7 +602,7 @@ hotato check examples/autopsy/audio/autopsy-03-talk-over.example.wav
 Turn one incident into a standing CI gate:
 
 ```bash
-hotato pin apx-cc33f46fad58#2                # incident -> portable contract
+hotato pin apx-8f8488837a95                  # incident -> portable contract
 hotato prove --contracts contracts           # the CI gate
 ```
 
@@ -491,15 +628,29 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 When a voice is too quiet against the noise, or is also heard on the other
 channel loudly enough to hide the other voice, the report says "not judged" with the reason
 and what to change in the recording, and `hotato check` exits 2 if nothing was
-found. Read it as "unknown", never as "clean". A caller sound of up to 1.0 s
+found. Read it as "unknown", never as "clean".
+
+Traffic behind the caller is left out when it is near the background level and has
+no voice's pitch. The report then says "11.4 s of noise on the caller's channel is
+as loud as talking and was left out, so a whisper or a quiet word can be missed".
+Such a call is no pass. A finding that counts still fails it. Without one,
+`hotato check CALL.wav --fail-on critical` exits 2 and the turn-taking checks do not pass.
+`hotato scan DIR --against PREVIOUS` counts it as not judged with or without a finding, so
+one such call makes the whole comparison `not_judged`.
+It is not done where the background is voices, as in a cafe.
+
+A caller sound of up to 1.0 s
 that the agent talked through is shown as a short overlap to listen to and is
-not counted. The limits are in
+not counted. Neither is a stop for one short word (up to 0.5 s): it is right for
+a "stop" and wrong for a "yes", and the timing is the same (`--words` reads the
+caller's words to tell them apart). Nor is an answer the
+agent began in a caller's pause and broke off when the caller went on. The limits are in
 [METHODOLOGY.md](../METHODOLOGY.md#when-a-recording-is-not-judged).
 
 ## Which channel is the caller
 
-Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: `channel_mapping` in the JSON and a "channel map" row in the HTML. The terminal prints a `channels:` line with `--verbose`, with `--caller-channel`, or when the channels look swapped. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
 
-Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall (at least 1.5 times as long once each side has 2 turns, since about equal talk time is an ordinary call the caller opened). It only warns; it never swaps for you.
+Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall (at least 1.5 times as long once each side has 2 turns, since about equal talk time is an ordinary call the caller opened). Once each side has 2 turns it also warns, whoever spoke first, when the caller side talks at least 1.5 times as long in total and its longest turn is at least 1.5 times as long. It only warns; it never swaps for you.
 
 Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The 1.5 margin came later: on 300 labelled calls where the caller often opens, false warnings fell from 82 to 21 and swaps caught from 141 to 119; on 186 recordings of this repository it stays at 0 false warnings and catches 135 swaps instead of 152. The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.

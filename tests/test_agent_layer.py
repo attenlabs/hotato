@@ -60,6 +60,20 @@ def test_mcp_server_over_stdio_lists_the_tools_and_runs_check_demo(tmp_path):
     assert not any(item["type"] == "resource_link" for item in call["content"])
 
 
+def test_exit_0_of_check_and_scan_is_not_called_a_pass(tmp_path, monkeypatch):
+    """A folder in which no recording could be read ends with exit 0 as well."""
+    (tmp_path / "calls").mkdir()
+    (tmp_path / "calls" / "a.wav").write_text("no sound")
+    monkeypatch.chdir(tmp_path)
+    for tool, argument, gate in (("check", "recording", "fail_on"),
+                                 ("scan", "directory", "fail_on_worse")):
+        out = mcp_server.run(tool, {argument: "calls"})
+        assert (out["exit_code"], out["result"]["counts"]["analyzed"]) == (0, 0)
+        told = mcp_server._SPECS[tool][0]
+        assert "0 pass" not in told and "NOT that the call is fine" in told
+        assert f"1 with {gate}" in told and "`calls[].judged` false" in told
+
+
 @pytest.mark.parametrize("command", mcp_server.CORE_TOOL_NAMES)
 def test_every_tool_property_is_a_flag_of_its_command(command):
     parser = mcp_server._command_parser(command)

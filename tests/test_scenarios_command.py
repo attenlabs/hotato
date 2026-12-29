@@ -12,6 +12,8 @@ import pytest
 from hotato import cli, llm
 from hotato import scenario_llm as SL
 
+from ._one import only
+
 CASE = {"name": "interrupt at refund", "kind": "scenario", "edge_case": "interruption",
         "persona": "A hurried caller who cuts in mid-sentence.",
         "goal": "I need a refund\nWait, how much was that?",
@@ -114,9 +116,7 @@ def test_describe_writes_one_scenario_from_the_local_model(server, tmp_path, cap
                    "the caller interrupts while the agent reads back the refund",
                    "--out", str(out)])
     assert rc == 0
-    files = list((out / "scenarios").glob("*.yaml"))
-    assert len(files) == 1
-    body = files[0].read_text()
+    body = only((out / "scenarios").glob("*.yaml")).read_text()
     assert "interrupt at refund" in body and "reads a card number" in body
     sent = _Fake.seen[0]
     assert "the caller interrupts while the agent reads back the refund" in sent["messages"][-1]["content"]

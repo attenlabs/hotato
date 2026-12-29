@@ -72,14 +72,27 @@ def _conv_id(name: str) -> str:
     return name.rsplit("/", 1)[-1]
 
 
+def _next_page(data: Any, seen: set) -> Optional[str]:
+    # Both Google APIs may return an empty page with a valid continuation.
+    token = data.get("nextPageToken") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token:
+        return None
+    if token in seen:
+        raise ValueError("Dialogflow CX: repeated page token; listing incomplete. "
+                         "Retry with a narrower window or audio prefix.")
+    seen.add(token)
+    return token
+
+
 def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str, Any]]:
     from . import capture as _cap
 
     base = api_base(creds)
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     token = None
+    seen = set()
     for _ in range(100):  # hard bound on pages
-        params = {"pageSize": str(max(1, min(int(limit) - len(out), 1000)))}
+        params = {"pageSize": str(max(1, min(int(limit) - len(by_id), 1000)))}
         if since is not None:
             params["filter"] = f'create_time >= "{_cap._iso(since)}"'
         if token:
@@ -93,12 +106,17 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
             raise _cap._bad_payload(STACK, "conversations[] array")
         for c in rows:
             if isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"]:
-                out.append({"id": _conv_id(c["name"]),
-                            "created": _cap._as_epoch(c.get("startTime"))})
-        token = data.get("nextPageToken")
-        if len(out) >= limit or not rows or not isinstance(token, str) or not token:
+                ident = _conv_id(c["name"])
+                created = _cap._as_epoch(c.get("startTime"))
+                by_id.setdefault(ident, {"id": ident, "created": created})
+        if len(by_id) >= limit:
             break
-    return out
+        token = _next_page(data, seen)
+        if not token:
+            break
+    else:
+        raise ValueError("Dialogflow CX listing exceeded 100 pages; narrow the time window.")
+    return list(by_id.values())
 
 
 def _ulaw_to_pcm16(raw: bytes) -> bytes:
@@ -124,19 +142,27 @@ def _audio_object(ident: str, creds: dict) -> str:
             "DIALOGFLOW_AUDIO_BUCKET (the gcsBucket of its audio export settings) or "
             "run `hotato connect dialogflow-cx`.")
     prefix = str(creds.get("audio_prefix") or "") + f"{ident}/"
-    data = _cap._http_get_json(
-        f"{_GCS}/b/{bucket}/o?{urlencode({'prefix': prefix, 'maxResults': '50'})}",
-        headers=_headers(creds))
-    items = data.get("items") if isinstance(data, dict) else None
-    names = sorted(i["name"] for i in (items if isinstance(items, list) else [])
-                   if isinstance(i, dict) and isinstance(i.get("name"), str))
-    audio = [n for n in names if n.lower().endswith((".mulaw", ".mp3", ".wav"))]
-    if not audio:
-        raise ValueError(
-            f"no exported audio under gs://{bucket}/{prefix} (looked for .mulaw, "
-            ".mp3 or .wav; OGG exports cannot be scored). Check the agent's audio "
-            "export settings, or set DIALOGFLOW_AUDIO_PREFIX.")
-    return audio[0]
+    params = {"prefix": prefix, "maxResults": "50"}
+    seen = set()
+    for _ in range(100):
+        data = _cap._http_get_json(
+            f"{_GCS}/b/{bucket}/o?{urlencode(params)}", headers=_headers(creds))
+        items = data.get("items") if isinstance(data, dict) else None
+        names = sorted(i["name"] for i in (items if isinstance(items, list) else [])
+                       if isinstance(i, dict) and isinstance(i.get("name"), str))
+        audio = [n for n in names if n.lower().endswith((".mulaw", ".mp3", ".wav"))]
+        if audio:
+            return audio[0]
+        token = _next_page(data, seen)
+        if not token:
+            break
+        params["pageToken"] = token
+    else:
+        raise ValueError("GCS listing exceeded 100 pages; narrow DIALOGFLOW_AUDIO_PREFIX.")
+    raise ValueError(
+        f"no exported audio under gs://{bucket}/{prefix} (looked for .mulaw, "
+        ".mp3 or .wav; OGG exports cannot be scored). Check the agent's audio "
+        "export settings, or set DIALOGFLOW_AUDIO_PREFIX.")
 
 
 def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,

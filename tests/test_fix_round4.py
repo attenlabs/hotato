@@ -257,11 +257,28 @@ def test_confirmed_mono_stack_two_channel_download_is_degraded(tmp_path):
 
 def test_dual_pull_stack_two_channel_download_is_not_degraded(tmp_path):
     """A spec-verified dual stack keeps the confident dual-channel verdict."""
+    import shutil
+
+    from hotato import capture
+
+    # Two voices, as a two-channel download holds them. One sound written to
+    # both channels is refused since 2.11.2: see the next test.
+    p = str(shutil.copy(_bundled("01-hard-interruption"), tmp_path / "vapi.wav"))
+    err = io.StringIO()
+    with redirect_stderr(err):
+        capture._score_capture("vapi", p, onset=None, expect="yield",
+                               caller_channel=0, agent_channel=1)
+    assert "degraded" not in err.getvalue()
+
+
+def test_dual_pull_stack_refuses_one_sound_on_both_channels(tmp_path):
+    """One sound on both channels is not two parties: no result, and no
+    "degraded" notice in its place (CHANGELOG 2.11.2, "Read this before you update")."""
     from hotato import capture
 
     p = _write_stereo(tmp_path / "vapi.wav")
     err = io.StringIO()
-    with redirect_stderr(err):
+    with redirect_stderr(err), pytest.raises(ValueError, match="NOT SCORABLE"):
         capture._score_capture("vapi", p, onset=None, expect="yield",
                                caller_channel=0, agent_channel=1)
     assert "degraded" not in err.getvalue()

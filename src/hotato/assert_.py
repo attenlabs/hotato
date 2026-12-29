@@ -278,6 +278,9 @@ class Context:
     spans: Optional[List[Dict[str, Any]]] = None
     timing: Any = None
     state_adapter: Any = None
+    # Why `hotato check` refuses the recording. ``timing`` is then None: nothing
+    # read from such a recording is a verdict.
+    timing_refused: Optional[str] = None
     # A capture log the state kinds append to as a side effect of evaluation:
     # each determinate (PASS/FAIL) ``state`` / ``state_change`` read records the
     # query descriptor + the observed projection here, so the conversation
@@ -2607,7 +2610,9 @@ def _eval_outcome(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     preds = a.get(mode)
     values = [_eval_outcome_predicate(p, ctx) for p in preds]
 
-    if any(v is None for v in values):
+    # On a refused recording the transcript or the trace may decide it alone.
+    decided = ctx.timing_refused and (mode == "any_of") in values
+    if not decided and any(v is None for v in values):
         idxs = [i for i, v in enumerate(values) if v is None]
         result["status"] = "INCONCLUSIVE"
         result["met"] = sum(1 for v in values if v is True)
@@ -2616,6 +2621,11 @@ def _eval_outcome(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             f"predicate(s) at index {idxs} could not be evaluated: required "
             "context (transcript/spans/timing) was not provided"
         )
+        if ctx.timing_refused:
+            other = [i for i in idxs if "field_present" not in preds[i]]
+            if len(other) < len(idxs):
+                result["reason"] = ctx.timing_refused + (
+                    f"; predicate(s) at index {other} also lack a transcript or a trace" if other else "")
         return result
 
     met = sum(1 for v in values if v)
@@ -3119,7 +3129,8 @@ def _eval_latency(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         # Timing source: a numeric field (in its own unit) <= 'max'.
         if ctx.timing is None:
             result["status"] = "INCONCLUSIVE"
-            result["reason"] = "no timing context was provided for a latency field"
+            result["reason"] = (ctx.timing_refused
+                                or "no timing context was provided for a latency field")
             return result
         measured = _first_numeric_from_timing(ctx.timing, a["field"])
         if measured is None:
@@ -3181,6 +3192,8 @@ def _eval_timing_contract(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     from . import contract as _contract
     try:
         verdict = _contract.verify_contracts(bundle)
+    except _contract._attest.UnknownRule:
+        raise  # an INCONCLUSIVE assertion does not fail a build; this has to
     except ValueError as exc:
         result["status"] = "INCONCLUSIVE"
         result["reason"] = f"could not verify timing contract {bundle!r}: {exc}"
@@ -3539,6 +3552,8 @@ def _eval_custom(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     for key in ("measured", "claimed_status", "missing"):
         if key in outcome:
             block[key] = outcome[key]
+    if ctx.timing_refused and "timing" in (outcome.get("missing") or ()):
+        result["reason"] = ctx.timing_refused
     return result
 
 
@@ -4206,8 +4221,8 @@ def build_init_stub(
             "spans with a renderable name were found in "
             f"{source_trace!r} and no timing was supplied. Pass --stereo "
             "to score the recording and seed a timing-based starter, or "
-            "write assertions.yaml by hand (see docs/ASSERTIONS.md for the "
-            "shape)."
+            "write assertions.yaml by hand (docs/SIMULATE.md has a worked "
+            "example)."
         )
 
     doc = {"version": SUPPORTED_DOC_VERSION, "assertions": assertions}

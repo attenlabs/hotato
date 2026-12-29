@@ -52,6 +52,11 @@ by hand from [`METHODOLOGY.md`](../METHODOLOGY.md). It is a claim about
 stability, not that 0.35s is the absolute "true" yield latency or that the
 reference thresholds fit your product.
 
+**A known limit.** Over steady background noise on the agent's channel, an agent
+that goes on in a voice too soft to rise above that noise can be read as having
+stopped, so `--expect yield` can pass. Seen on generated calls, not on real ones so
+far. If that channel is noisy, listen to it just after the stop.
+
 ---
 
 ## Job 2: candidate-discovery usefulness
@@ -67,11 +72,11 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
-hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior. A barge-in or talk-over candidate (overlap_while_agent_talking, agent_start_during_caller) can be pinned as a yield/hold test; label it with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking). A dead-air, slow-reply or echo candidate has no yield/hold test and is refused.
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 1 candidate moment)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: the agent stopped for one short word, not counted: right if it was a "stop", wrong if it was a "yes" or an "mm-hm"; listen at 2.00 s
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
         not pinnable: dead air (silence timing)
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 
 Scan's defaults list a moment only when a listener would call it a problem: a
@@ -126,7 +131,7 @@ The one added flag on the development half is a real 0.27 s overlap in a noisy
 call, just over the 0.25 s a talk-over needs to be listed.
 
 One talk-over stays one incident across a pause of up to 0.25 s in either voice,
-and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
+or of the agent up to a stop (about 0.35 s), and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
 (2.50 s planted). A caller sound of 1.0 s or less inside a wait does not split
 it. Gap, yield and stop times are read from the last frame of energy, about
 0.15 s earlier than the detector's padded edge: an agent that stops 0.36 s after
@@ -180,9 +185,9 @@ hotato [suite] stack=generic offline=True
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
   note: one sensitivity setting cannot fix both failing calls; docs/FIX.md lists what to try per platform.
   exit_code=1
+  (that is the score of the two calls, which fail on purpose; this demo command ends with exit code 0)
 ```
 
-`exit_code=1` is the score in the output; the demo process exits 0.
 Both labelled failures are caught, and the battery-level note reports the
 disagreement plainly: a missed interruption and a false stop failing in the
 same run means no single threshold satisfies both. Reporting that

@@ -24,8 +24,10 @@ from . import capture as _capture
 from . import commands as _commands
 from . import errors as _errors
 from . import retire as _retire
+from ._advice import quote_path, quote_word
 from ._engine.score import ScoreConfig
 from ._engine.vad import VADParams
+from ._safe_args import SafeParser, looks_like_a_key
 from .channels import parse_channel as _channel_arg
 from .channels import settle_agent_channel as _settle_channels
 from .core import (
@@ -35,6 +37,7 @@ from .core import (
     dump_frames_for_input,
     process_exit_code,
     run_single,
+    with_process_exit_code,
 )
 from .errors import open_regular as _open_regular
 from .pause import pause_text
@@ -47,7 +50,8 @@ def _atomic_write_text(path: str, text: str) -> None:
     opened, so a crash / full disk / kill mid-write leaves a previously-good
     ``--out`` file truncated in place; writing a temp file first and renaming it
     means the destination is only ever the old bytes or the complete new bytes,
-    never a half-written mix."""
+    never a half-written mix. Never over a file the running command reads."""
+    _errors.refuse_over_input(path)
     d = os.path.dirname(os.path.abspath(path)) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".hotato-tmp-", suffix=".part")
     try:
@@ -360,8 +364,8 @@ _EXIT_CODES: dict = {
             "the report written), scoring completed with --no-fail (recordings "
             "not judged are named on stderr), or the no-argument quick start was printed"),
         (1, "with --fail-on LEVEL, an incident at or above that level "
-            "(critical or warning) was found; check WAV with --out (HTML, "
-            "Markdown or CSV) or --onset failed its score (default expectation: "
+            "(critical or warning) was found; check WAV failed the score of one "
+            "moment (--onset, --score-yield --out or --format csv; default expectation: "
             "yield); or --explain produced an attribution or refusal"),
         (2, "usage error or unusable input (an unreadable file, a bad "
             "--cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a "
@@ -561,7 +565,7 @@ def _timing_text(v: dict) -> str:
 
 def _emit(env: dict, fmt: str, *, code=None) -> None:
     if fmt == "json":
-        print(_errors.safe_json_dumps(env, indent=2))
+        print(_errors.safe_json_dumps(with_process_exit_code(env), indent=2))
         return
     # human-readable summary
     s = env["summary"]
@@ -895,6 +899,7 @@ def _protect_report(path, args, recordings=()):
     """Do not turn an input (including an alias) into a report."""
     from .scanfolder import AUDIO_EXTS
 
+    _errors.refuse_over_input(path)     # names the file when this command reads it
     if path.lower().endswith(AUDIO_EXTS) or os.path.realpath(path).lower().endswith(AUDIO_EXTS):
         raise ValueError("--out cannot replace a recording")
     if os.path.isdir(path):
@@ -1292,6 +1297,39 @@ def _noise_scenes_arg(text):
     return parse_arg(text)
 
 
+_PROOF_KINDS = {
+    "replay": "a replay against the agent",
+    "frozen": "a run without an agent (stored clips re-scored)",
+}
+
+
+def _note_replaced_proof(json_path: str, document: str, out_dir: str) -> None:
+    """Say so, in one line on stderr, when this save replaces a proof of the other kind.
+
+    A replay and a run without an agent answer different questions and have a folder
+    each by default. `--name` or `--out` can send both to one folder; the later one
+    then replaces the earlier, as it always did, but no longer without a word."""
+    from . import evidence_mode as _em
+
+    try:
+        with _open_regular(json_path, "r", encoding="utf-8") as fh:
+            old = _em.of(json.load(fh))
+        new = _em.of(json.loads(document))
+        # hotato's demo agent and the reader's own share the replay folder.
+        old, new = (_em.REPLAY if _em.ran(m) else m for m in (old, new))
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        # A damaged earlier proof gets no note; the new one is saved all the same.
+        return
+    if old == new or old not in _PROOF_KINDS or new not in _PROOF_KINDS:
+        return
+    replay_dir = os.path.join(".hotato", "proofs", "proof-replay")
+    frozen_dir = os.path.join(".hotato", "proofs", "proof")
+    print(f"note: {out_dir} held the proof of {_PROOF_KINDS[old]}; this proof of "
+          f"{_PROOF_KINDS[new]} replaces it. To keep both, leave out --name and --out: "
+          f"a replay is saved in {replay_dir}, a run without an agent in {frozen_dir}.",
+          file=sys.stderr)
+
+
 def _cmd_prove(args) -> int:
     from . import prove as _prove
 
@@ -1309,11 +1347,16 @@ def _cmd_prove(args) -> int:
         variants=args.variants, variants_seed=args.variants_seed,
         noise=args.noise,
     )
-    out_dir = args.out or os.path.join(".hotato", "proofs", proof["name"])
+    # A replay and the frozen re-score of the same contracts answer different
+    # questions, so by default neither overwrites the other's proof.
+    folder = args.name or ("proof-replay" if args.replay_agent else "proof")
+    out_dir = args.out or os.path.join(".hotato", "proofs", folder)
     os.makedirs(out_dir, exist_ok=True)
     json_path = os.path.join(out_dir, "proof.json")
     md_path = os.path.join(out_dir, "proof.md")
-    _atomic_write_text(json_path, _prove.serialize(proof))
+    document = _prove.serialize(proof)
+    _note_replaced_proof(json_path, document, out_dir)
+    _atomic_write_text(json_path, document)
     _atomic_write_text(md_path, _prove.render_md(proof))
     if args.before and args.after:
         from . import prove_view as _prove_view
@@ -1499,6 +1542,9 @@ def _cmd_investigate(args) -> int:
             state_path=args.state,
             channel_map_confirmed=_channels_confirmed(args),
             demo=args.demo,
+            channel_explicit=getattr(args, "channel_explicit", False),
+            # The default file holds the last call only; a file the user named is theirs.
+            snapshot_refs=args.state is None,
         )
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
@@ -1519,7 +1565,7 @@ def _cmd_investigate(args) -> int:
         if args.source:
             source = _recording_ref(args.source, [])
         elif args.transcript:
-            source = shlex.join(["--transcript", _path_arg(args.transcript)])
+            source = "--transcript " + quote_path(args.transcript)
         elif args.demo:
             source = "--demo"
         print(_investigate.render_text(result, show_all=args.all, source_ref=source, flags=flags))
@@ -1639,6 +1685,13 @@ def _cmd_gauntlet_badge(args) -> int:
 
 def _cmd_contract_create(args) -> int:
     from . import contract as _contract
+
+    # `pin --promote` uses the contract parser, not the apx pin parser.
+    # It is still a pin, with the same advertised yield limits.
+    if args.from_candidate and getattr(args, "require_eligible", False):
+        from . import pincmd
+        args.max_time_to_yield, args.max_talk_over = pincmd.pin_limits(
+            args.expect, args.max_time_to_yield, args.max_talk_over)
 
     result = _contract.create_contract(
         from_candidate=args.from_candidate,
@@ -2155,12 +2208,31 @@ def _path_arg(path):
 
 def _recording_ref(path, channel_flags):
     """Shell arguments for checking the same file with the same channels."""
-    return shlex.join([_path_arg(path), *channel_flags])
+    return " ".join([quote_path(path), *map(quote_word, channel_flags)])
+
+
+def _files_read(args, check: bool) -> list:
+    """The files a command reads that no result of it may replace."""
+    names = ("recording", "stereo", "mono") + ((
+        "caller", "agent", "words", "trace", "cost_config", "result_json", "config") if check else ())
+    return [v for v in (getattr(args, n, None) for n in names) if isinstance(v, str) and os.path.exists(v)]
+
+
+def _refuse_to_overwrite_an_input(args) -> None:
+    """The names known before the call is measured, so that nothing is written
+    at all: ``--words call.json --handoff call.html`` would put the handoff's
+    JSON where the transcript is. Every writer asks again with the final name."""
+    from . import handoff as _handoff
+
+    dest, out = getattr(args, "handoff", None), getattr(args, "out", None)
+    if getattr(args, "recording", None):
+        _errors.refuse_over_input(*(_handoff._paths(dest, "", "") if dest else ()), *([out] if out else ()))
 
 
 def _cmd_autopsy(args) -> int:
     from . import autopsy as _autopsy
 
+    _refuse_to_overwrite_an_input(args)
     handoff_arg = getattr(args, "handoff", None)
     if handoff_arg and not args.recording and not getattr(args, "demo", False) \
             and os.path.isfile(handoff_arg):
@@ -2187,14 +2259,29 @@ def _cmd_autopsy(args) -> int:
         return 2
     if handoff_arg is not None and (not args.recording or os.path.isdir(args.recording)):
         raise ValueError("--handoff requires one recording, not a folder; use hotato check CALL.wav --handoff")
+    if args.words and not args.recording:
+        raise ValueError("--words needs a recording: hotato check CALL.wav --words FILE")
+    if args.words and args.format == "csv":
+        raise ValueError("--words does not reach the CSV export; use --format json, text or md")
     if not args.recording:
         # The zero-config greeting, not an error: the usage line plus the one
         # command to try on the bundled rendered example call.
         print(_autopsy.quick_start_text())
         return 0
+    # A moment that can be scored has gone to run/report before this point. What
+    # is left would be ignored, and the whole call reported as if it had passed.
+    given = ["--" + opt.replace("_", "-") for opt in
+             ("onset", "expect", "max_talk_over", "max_time_to_yield", "dump_frames") if hasattr(args, opt)]
+    if args.fail_on and (given or hasattr(args, "no_fail")):
+        raise ValueError("--fail-on checks the whole recording; do not combine it with moment limits or --no-fail")
+    if given:
+        raise ValueError(f"{given[0]} belongs to a check of one moment: give one recording and "
+                         "--onset SECONDS, without --demo, --platform, --handoff or another flag for the whole call")
     if getattr(args, "score_yield", False) and not args.fail_on:
         raise ValueError("--score-yield needs --out on one recording without whole-call flags")
     if os.path.isdir(args.recording):
+        if args.words:
+            raise ValueError("--words is the transcript of one call; give one recording, not a folder")
         if args.include_audio or args.embed_audio or args.no_call_id:
             raise ValueError("--include-audio, --embed-audio and --no-call-id require one recording")
         return _cmd_check_folder(args)
@@ -2208,6 +2295,11 @@ def _cmd_autopsy(args) -> int:
         # Validated up front, with trace attach's own loader: an invalid
         # trace is exit 2 before any audio is read.
         trace_vt = _autopsy_trace.load_trace(args.trace)
+    caller_words = None
+    if args.words:
+        from . import words as _words
+
+        caller_words = _words.load_words(args.words)
     from . import fixline as _fixline
 
     from_platform = getattr(args, "from_platform", None)
@@ -2232,9 +2324,6 @@ def _cmd_autopsy(args) -> int:
         and out_copy.lower().endswith((".md", ".markdown")))
     if markdown and args.format == "html":
         raise ValueError("--format html requires an HTML destination")
-    if getattr(args, "fail_on", None) and any(hasattr(args, opt) for opt in
-            ("onset", "expect", "max_talk_over", "max_time_to_yield", "no_fail")):
-        raise ValueError("--fail-on checks the whole recording; do not combine it with moment limits or --no-fail")
     # --no-audio outranks the deprecated --embed-audio alias (as it always
     # did); against the explicit --include-audio it is a contradiction.
     include_audio = bool(getattr(args, "include_audio", False)
@@ -2268,8 +2357,9 @@ def _cmd_autopsy(args) -> int:
         stack=getattr(args, "stack", None),
         caller_channel=args.caller_channel, agent_channel=args.agent_channel,
         channel_explicit=getattr(args, "channel_explicit", False),
+        channel_known=getattr(args, "channel_known", False),
         platforms=platforms, live=live, fix_notes=fix_notes,
-        require_verdict=bool(args.fail_on))
+        require_verdict=bool(args.fail_on), words=caller_words)
     from . import handoff as _handoff
 
     out_base = os.path.dirname(result["report_path"])
@@ -2278,6 +2368,7 @@ def _cmd_autopsy(args) -> int:
     # Only the local pin sidecar names the recording.
     _autopsy.persist_envelope(result, _atomic_write_json)
     handoff_doc = None
+    csv_refused = False
     if handoff_arg is not None:
         html_path, json_path, handoff_doc = _handoff.write_handoff(
             result, args.recording, dest=handoff_arg or None,
@@ -2290,10 +2381,11 @@ def _cmd_autopsy(args) -> int:
     elif out_copy and args.format == "csv":
         from . import export as _export
         exported = _export.run_export(hide_source=True, out_dir=out_copy, stereo=args.recording, stack=args.stack,
-                                      caller_channel=args.caller_channel, agent_channel=args.agent_channel)
-        if _score_exit(exported["env"], getattr(args, "no_fail", False),
-                       local_names=[args.recording]) == 2:
-            return 2
+                                      caller_channel=args.caller_channel, agent_channel=args.agent_channel,
+                                      whole_call=result, whole_exit=_whole_exit(args, result))
+        result["report_path"] = exported["paths"]["events"]
+        csv_refused = _score_exit(exported["env"], getattr(args, "no_fail", False),
+                                  list_unjudged=True, local_names=[args.recording]) == 2
     elif out_copy:
         # `check WAV --out PATH` and `check --demo --out PATH`: the same
         # whole-call report, written to PATH, without audio unless
@@ -2359,25 +2451,36 @@ def _cmd_autopsy(args) -> int:
                   if _handoff.has_audio_player(html_str) else
                   "  local view: not a handoff file")
             source = _recording_ref(args.recording, args.channel_flags)
+            if getattr(args, "platform", None) or from_platform:
+                source += "".join(f" --platform {quote_word(p)}" for p in platforms)
+            if args.words:
+                source += " --words " + quote_path(args.words)
             print(f"  to send this call to engineering: hotato check {source} --handoff")
         elif include_audio:
             print("  contains audio: do not forward" if _handoff.has_audio_player(html_str)
                   else "  no audio clips in this copy; not a handoff file")
+    if csv_refused:
+        return 2
     if otel_export:
         _otel_export_result(result, args)
-    code = _fail_on_exit(args, result["summary"])
-    if code == 0 and _not_judged(result, bool(getattr(args, "fail_on", None))):
+    code = _whole_exit(args, result)
+    if code == 2:
         print(f"hotato check: {result['signal_check']['message']}", file=sys.stderr)
-        return 2
     return code
+
+
+def _whole_exit(args, result: dict) -> int:
+    code = _fail_on_exit(args, result["summary"])
+    return 2 if code == 0 and _not_judged(result, bool(args.fail_on)) else code
 
 
 def _not_judged(call: dict, gating: bool) -> bool:
     """A call too unclear to judge, with nothing found (or, under --fail-on,
     nothing at that level): it did not pass."""
+    from . import words as _words
     from .signal_check import is_judged
 
-    return not is_judged(call) and (gating or not call["total_incidents"])
+    return not is_judged(call) and (gating or call["total_incidents"] <= _words.added(call))
 
 
 def _fail_on_exit(args, summary: dict) -> int:
@@ -2401,7 +2504,10 @@ def _cmd_check_folder(args) -> int:
     cost_config = (_autopsy.load_cost_config(args.cost_config)
                    if args.cost_config else None)
     result, calls_raw = _scanfolder.run_scan_folder(
-        args.recording, cost_config=cost_config, require_verdict=bool(args.fail_on))
+        args.recording, cost_config=cost_config, require_verdict=bool(args.fail_on),
+        caller_channel=args.caller_channel, agent_channel=args.agent_channel,
+        channel_explicit=getattr(args, "channel_explicit", False),
+        channel_known=getattr(args, "channel_known", False))
     dest = None
     if getattr(args, "out", None):
         if args.format in ("csv", "md") or (not os.path.isdir(args.out)
@@ -2424,6 +2530,8 @@ def _cmd_check_folder(args) -> int:
     if args.format == "json":
         print(_errors.safe_json_dumps(result, indent=2))
     else:
+        from . import channels as _channels
+
         for c in sorted(result["calls"], key=lambda c: c["source"]):
             if c["critical"]:
                 verdict = "CRITICAL"
@@ -2433,6 +2541,8 @@ def _cmd_check_folder(args) -> int:
                 verdict = "not judged"
             elif c["mode"] == "mono":
                 verdict = "silence only"
+            elif _channels.assumption(c.get("advice_withheld")):
+                verdict = "swapped?"
             else:
                 verdict = "clean"
             n = c["incidents"]
@@ -2442,7 +2552,15 @@ def _cmd_check_folder(args) -> int:
                   + (f", {c['short_overlaps']} short overlap"
                      f"{'s' if c['short_overlaps'] != 1 else ''} not counted"
                      if c["short_overlaps"] else "")
+                  + (f", {c['short_stops']} stop"
+                     f"{'s' if c['short_stops'] != 1 else ''} for one short word "
+                     "not counted" if c["short_stops"] else "")
+                  + (f", {c['pause_starts']} answer"
+                     f"{'s' if c['pause_starts'] != 1 else ''} begun in a caller's pause "
+                     "not counted" if c["pause_starts"] else "")
                   + (", crosstalk" if c["crosstalk"] else "") + ")")
+            if c["mode"] == "mono" and n:
+                print("             one mixed channel: only silences were measured")
             for line in c["input_warnings"] + c["signal_faults"]:
                 print(f"             {line}")
         for r in result["refused"]:
@@ -2452,17 +2570,23 @@ def _cmd_check_folder(args) -> int:
         warn = result["incidents"]["warning"]
         quiet = [c for c in result["calls"]
                  if not c["critical"] and not c["warning"]]
-        clean = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono")
+        swapped = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono"
+                      and _channels.assumption(c.get("advice_withheld")))
+        clean = sum(1 for c in quiet if c["judged"] and c["mode"] != "mono") - swapped
         mono = sum(1 for c in quiet if c["mode"] == "mono")
         unjudged = sum(1 for c in quiet if not c["judged"])
         leaking = sum(1 for c in result["calls"] if c["crosstalk"])
         print(f"hotato check: {counts['scanned']} calls, "
               f"{counts['analyzed']} analyzed, {counts['refused']} refused; "
               f"{clean} clean, "
+              + (f"{swapped} maybe with swapped channels, " if swapped else "")
               + (f"{unjudged} not judged, " if unjudged else "")
               + (f"{mono} checked for silence only, " if mono else "")
               + f"{crit} critical and {warn} warning incidents"
               + (f"; {leaking} with crosstalk" if leaking else ""))
+        advice = _scanfolder._folder_advice(result)
+        if advice:
+            print(f"  {advice}")
         print(f"  report: {result['report_path']}")
     if getattr(args, "fail_on", None) and result["refused"]:
         # A gate that could not analyse a file must not pass: exit 2 (unusable
@@ -2557,12 +2681,13 @@ def _cmd_scan_folder(args) -> int:
     scan_options = dict(min_gap_sec=args.min_gap, caller_channel=args.caller_channel,
                         agent_channel=args.agent_channel,
                         channel_explicit=getattr(args, "channel_explicit", False))
+    known = {"channel_known": getattr(args, "channel_known", False)}
     previous = None
     if args.against is not None:
         # Validate the baseline before writing anything for the current run.
         previous = _scangate.load_previous(args.against, **scan_options)
     result, calls_raw = _scanfolder.run_scan_folder(
-        args.directory, cost_config=cost_config, **scan_options)
+        args.directory, cost_config=cost_config, **known, **scan_options)
     gate = None
     if previous is not None:
         gate = _scangate.compare_runs(
@@ -2601,6 +2726,7 @@ def _cmd_platform_health(args) -> int:
 
     return _healthcmd.run_health(
         args.stack,
+        caller_channel=args.caller_channel, agent_channel=args.agent_channel,
         last=args.last,
         limit=args.limit,
         output=args.output,
@@ -2632,6 +2758,8 @@ def _cmd_scan(args) -> int:
             output=args.out, dir=getattr(args, "dir", None),
             ids=getattr(args, "call_id", None), fmt=args.format,
             api_key=getattr(args, "api_key", None),
+            caller_channel=args.caller_channel if args.channel_explicit else None,
+            agent_channel=(args.agent_channel if "--agent-channel" in args.channel_flags else None),
             allow_mono=getattr(args, "allow_mono", False))
     if stack is not None:
         raise ValueError(
@@ -2684,11 +2812,15 @@ def _cmd_scan(args) -> int:
         caller_channel=args.caller_channel,
         agent_channel=args.agent_channel,
         channel_explicit=args.channel_explicit,
+        channel_known=args.channel_known,
         min_gap_sec=args.min_gap,
     )
     # A saved scan must resolve its own recording even when the result is
     # written to another directory or a namesake exists in the working dir.
     result["folder_path"] = os.path.dirname(os.path.abspath(args.stereo))
+    if args.out or args.format == "json":
+        from .contract import _sha256_file
+        result["source_sha256"] = _sha256_file(args.stereo)
     if args.out:
         # The file gets EVERY candidate; --top caps only the stdout listing.
         _atomic_write_json(args.out, result)
@@ -2903,6 +3035,9 @@ def _cmd_demo(args) -> int:
     else:
         print(_DEMO_HEADER)
         _emit(env, "text")
+        if not args.fail:
+            print("  (that is the score of the two calls, which fail on purpose; "
+                  "this demo command ends with exit code 0)")
         print(_DEMO_NOTE)
         print(f"report: {out}" + ("  (contains the audio of the bundled demo calls)" if embed else ""))
 
@@ -3328,7 +3463,7 @@ def build_parser(include_registered: bool = True,
     packages register through hotato.commands (the built-ins only);
     ``entry_points=False`` keeps this package's own commands and leaves out
     third-party plugins (what the generated docs describe)."""
-    p = argparse.ArgumentParser(
+    p = SafeParser(
         prog="hotato",
         description=(
             "Your voice agent talks over people. hotato has the timestamps.\n"
@@ -3618,8 +3753,8 @@ def build_parser(include_registered: bool = True,
     sw.add_argument("--dir", default=None, metavar="DIR",
                     help="download directory for the pulled recordings "
                          "(default hotato-sweep-<stack>)")
-    sw.add_argument("--caller-channel", type=_channel_arg, default=0)
-    sw.add_argument("--agent-channel", type=_channel_arg, default=1)
+    sw.add_argument("--caller-channel", type=_channel_arg)
+    sw.add_argument("--agent-channel", type=_channel_arg)
     sw.add_argument("--top", type=int, default=25,
                     help="cap the ranked moments shown (0 shows all; default 25)")
     sw.add_argument("--audio-top", type=int, default=8,
@@ -4645,6 +4780,7 @@ def build_parser(include_registered: bool = True,
             "  hotato check call.wav --otel\n"
             "  hotato check call.wav --otel trace.json --out report.html\n"
             "  hotato check call.wav --trace voice_trace.jsonl\n"
+            "  hotato check call.wav --words call.json\n"
             "  hotato check call.wav --platform vapi\n"
             "  hotato check call.wav --from vapi --call-id CALL_ID\n"
             "  hotato check --demo"
@@ -4689,6 +4825,16 @@ def build_parser(include_registered: bool = True,
                          "block to the JSON, and a trace_evidence sentence "
                          "to each incident the spans fall near. An invalid "
                          "file is refused (exit 2).")
+    au.add_argument("--words", default=None, metavar="FILE",
+                    help="what the caller said, with times in seconds: a Vapi call, a "
+                         "Retell call, an ElevenLabs conversation (the JSON each "
+                         "platform exports), a hotato call record, or a JSON list of "
+                         '{"role", "text", "start", "end"} (end is optional). '
+                         "An agent that stopped for a mere \"yes\" or \"mm-hm\" is then "
+                         "counted, and one that stopped for other words is not flagged. "
+                         "Where the file has no clear words, or does not fit the "
+                         "recording, the output says so and sound alone decides. "
+                         "See docs/AUTOPSY.md.")
     au.add_argument("--caller-channel", type=_channel_arg, default=0,
                     metavar="left|right",
                     help="which channel of the two-channel recording is the "
@@ -4783,9 +4929,9 @@ def build_parser(include_registered: bool = True,
             _exit_codes_epilog("pin") + "\n\n"
             "Examples (the bare ref pins the top critical barge-in or talk-over; #N pins "
             "one specific incident; prove is the CI gate on the result):\n"
-            "  hotato pin apx-cc33f46fad58\n"
-            "  hotato pin apx-cc33f46fad58#1\n"
-            "  hotato pin apx-cc33f46fad58#1 --expect hold --id mhm-was-fine-001\n"
+            "  hotato pin apx-6b6440627a76\n"
+            "  hotato pin apx-6b6440627a76#1\n"
+            "  hotato pin apx-6b6440627a76#1 --expect hold --id mhm-was-fine-001\n"
             "  hotato prove --contracts contracts --replay-agent 'cmd:python replay_agent.py'"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -5151,6 +5297,9 @@ def build_parser(include_registered: bool = True,
                                  "connection store or "
                                  + _health_env["agent_id"] + ")")
         _add_format_arg(hh, choices=("text", "json"))
+        hh.add_argument("--caller-channel", type=_channel_arg,
+                        help="caller side (left/right); default left, and the report says when it was assumed")
+        hh.add_argument("--agent-channel", type=_channel_arg)
         hh.set_defaults(func=_cmd_platform_health, stack=_health_stack)
 
     # --- gauntlet: the bundled turn-taking stress suite + its N/M badge -------
@@ -5294,9 +5443,9 @@ def build_parser(include_registered: bool = True,
         epilog=(
             _exit_codes_epilog("analyze") + "\n\n"
             "Examples:\n"
-            "  hotato check ./recordings\n"
-            "  hotato check ./recordings --out calls.html --audio-top 12\n"
-            "  hotato check ./recordings --format json --out calls.json\n"
+            "  hotato analyze ./recordings\n"
+            "  hotato analyze ./recordings --out calls.html --audio-top 12\n"
+            "  hotato analyze ./recordings --format json --out calls.json\n"
             "  hotato ./recordings\n"
             "  plain analyze writes the hotato-analyze.html dashboard; --format "
             "json gives ranked candidates for an agent; a bare folder routes "
@@ -5472,7 +5621,8 @@ def build_parser(include_registered: bool = True,
     pv.add_argument("--name", default=None, metavar="NAME",
                     help="name the proof (letters, digits, dot, underscore, "
                          "hyphen); also the default output directory name "
-                         "(default 'proof')")
+                         "(default 'proof'; the directory of a --replay-agent "
+                         "run is then 'proof-replay')")
     pv.add_argument("--out", default=None, metavar="DIR",
                     help="directory for proof.json + proof.md (default "
                          ".hotato/proofs/<name>/)")
@@ -5992,7 +6142,7 @@ def build_parser(include_registered: bool = True,
             "base/contract-verify.json --base-label main --out comment.md\n"
             "  hotato pr comment .hotato/results/test-run.json --cards "
             ".hotato/results/cards --artifact-root .hotato/results\n\n"
-            "See docs/PR-COMMENT.md."
+            "See docs/retired/PR-COMMENT.md."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -6102,11 +6252,13 @@ def _unknown_command(argv, parser) -> "str | None":
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction) and first in action.choices:
             return None
-    lines = [f"unknown command {first!r}."]
+    secret = looks_like_a_key(first) and not os.path.exists(first)
+    lines = ["unknown command (not shown: it looks like a key)." if secret
+             else f"unknown command {first!r}."]
     close = difflib.get_close_matches(
         first.lower(), [*_FIRST_RUN_COMMANDS, "connect"], n=1, cutoff=0.6)
     if os.path.isfile(first):
-        lines.append(f"To check this recording: hotato check {shlex.quote(first)}")
+        lines.append(f"To check this recording: hotato check {quote_path(first)}")
     elif close:
         lines.append(f"Did you mean: hotato {close[0]}")
     lines.append("Commands:")
@@ -6149,6 +6301,9 @@ def _parse_args_json_aware(parser, argv):
     """argparse's own usage errors in the one error shape (schema/error.v1.json) when --format json is asked
     for, so an agent parses every failure the same way. Exit code stays 2."""
     if not _wants_json(argv):
+        # argparse reports unknown options on the root parser, not the subparser.
+        if argv[:1] == ["check"]:
+            parser.usage = "hotato check [RECORDING | FOLDER | --demo] [options]\nSee hotato check --help for options."
         return parser.parse_args(argv)
     orig = argparse.ArgumentParser.error
 
@@ -6170,6 +6325,7 @@ def _dispatch(raw) -> int:
         build_parser(full_help=True).parse_args(["--help"])
     parser = build_parser()
     pin_request = raw[:1] == ["pin"]
+    check_request = raw[:1] == ["check"]
     explicit_audio = "--include-audio" in raw
     folded = _retire.fold(parser, raw)
     if folded is not None:
@@ -6202,7 +6358,19 @@ def _dispatch(raw) -> int:
         _intro.print_intro()
         return 0
     try:
-        code = args.func(args)
+        # argparse normally lets the last flag win. For platform input that
+        # could reverse every call in the batch. Compare normalized indices
+        # so e.g. --caller-channel right --caller-channel=1 stays harmless.
+        if (args.func in (_cmd_platform_health, _cmd_sweep) or args.command == "ingest"
+                or (args.func == _cmd_scan and getattr(args, "from", None))):
+            choices = {}
+            flags = iter(args.channel_flags)
+            for flag, text in zip(flags, flags):
+                index = _channel_arg(text)
+                if choices.setdefault(flag, index) != index:
+                    raise ValueError(f"Conflicting {flag} values. Specify one side, left or right.")
+        with _errors.reading(_files_read(args, check_request)):
+            code = args.func(args)
         if (code == 1 and folded and folded[0] in ("report", "export")
                 and not any(_retire._has(folded, flag) for flag in ("--onset", "--expect"))):
             print("hotato check: exit 1: --out scored the recording against the default "

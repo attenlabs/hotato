@@ -32,6 +32,10 @@ def test_init_then_render_with_audio(tmp_path, capsys, monkeypatch):
 
 def test_pack_list_and_matrix(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    rc, text, _ = run(["simulate", "--list"], capsys)
+    assert rc == 0
+    assert "hotato judge assert --pack pii-leak --transcript transcript.json" in text
+    assert "hotato assert run" not in text
     rc, out, _ = run(["simulate", "--list", "--format", "json"], capsys)
     assert rc == 0 and json.loads(out)["count"] >= 9
     run(["simulate", "--init", "d.json"], capsys)

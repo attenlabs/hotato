@@ -234,7 +234,7 @@ def test_echo_still_beats_non_speech_label():
     )
     assert fix["fix_class"] == "config"
     # the echo (phantom self-interruption) fix, NOT the ambient-noise fix
-    assert "phantom self-interruption" in fix["title"].lower()
+    assert "possible self-interruption" in fix["title"].lower()
     assert "ambient" not in fix["title"].lower()
 
 

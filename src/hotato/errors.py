@@ -18,8 +18,12 @@ surfaced message instructs the model in its own vocabulary. The shape and the
 
 from __future__ import annotations
 
+import contextlib as _contextlib
+import contextvars as _contextvars
 import json as _json
+import os as _os
 import re as _re
+import sys as _sys
 
 from ._engine.vad import BackendUnavailable
 
@@ -256,6 +260,40 @@ def read_bounded_http_body(response, *, max_bytes: int,
             f"{subject} exceeds the {max_bytes}-byte response limit"
         )
     return body
+
+
+# What the running command reads: (path as given, option to name). Set by the
+# command line for one run; empty for library callers.
+_READS: _contextvars.ContextVar = _contextvars.ContextVar("hotato_reads", default=())
+
+
+@_contextlib.contextmanager
+def reading(paths):
+    """While this is open, :func:`refuse_over_input` protects ``paths``: files,
+    and in a folder every recording."""
+    token = _READS.set(tuple(str(p) for p in paths))
+    try:
+        yield
+    finally:
+        _READS.reset(token)
+
+
+def refuse_over_input(*written) -> None:
+    """Raise before a result lands on a file that the running command reads,
+    under whatever name, link or folder it was reached."""
+    for path in written:
+        if not _os.path.isfile(path):
+            continue
+        for read in _READS.get():
+            if _os.path.isdir(read):
+                inside = _os.path.realpath(path).startswith(_os.path.join(_os.path.realpath(read), ""))
+                from .scanfolder import AUDIO_EXTS
+                hit = inside and str(path).lower().endswith(AUDIO_EXTS)
+            else:
+                hit = _os.path.isfile(read) and _os.path.samefile(read, path)
+            if hit:
+                raise ValueError(f"this would write the result over {path}, which it reads; "
+                                 "give the result another name")
 
 
 def require_regular_file(path) -> None:
@@ -728,3 +766,45 @@ def validate_input_mode(
         "provide a single recording (stereo, or BOTH caller and agent), or "
         "suite to run the bundled battery. Pass exactly one input mode."
     )
+
+
+#: Folders a system keeps for itself on a drive: found files, trash, snapshots,
+#: indexes. Often only the administrator may open them. ``.Trash-1000`` and the
+#: like are named by :func:`walk_recordings` itself.
+_SYSTEM_FOLDERS = {"lost+found", "system volume information", "$recycle.bin",
+                   "recycler", ".trashes", ".spotlight-v100", ".fseventsd",
+                   ".documentrevisions-v100", ".temporaryitems",
+                   ".snapshots", ".snapshot", "#recycle", "@recycle", "@eadir"}
+
+
+def walk_recordings(folder: str):
+    """``os.walk`` for a folder of recordings, but a subfolder that cannot be
+    read stops it. ``os.walk`` leaves such a subfolder out without a word, and
+    every number would then be given without its calls. Passed over are the
+    folders a system keeps for itself, and one that is gone by now. A linked
+    subfolder is not followed either (its calls could count twice, or it could
+    lead back here), and a note on stderr says so."""
+    def stop(exc: OSError) -> None:
+        path = str(exc.filename or folder)
+        name = _os.path.basename(path).lower()
+        if path != folder and (
+                isinstance(exc, (FileNotFoundError, NotADirectoryError))
+                or name in _SYSTEM_FOLDERS or name.startswith(".trash-")):
+            return
+        raise ValueError(
+            f"The folder {path!r} cannot be read ({exc.strerror or exc}), so its "
+            "recordings would be missing from the result. Give yourself read "
+            "access to it, or move it out of the folder you check."
+        ) from exc
+
+    links = []
+    for root, dirs, files in _os.walk(folder, onerror=stop):
+        links += [path for path in (_os.path.join(root, d) for d in dirs)
+                  if _os.path.islink(path)]
+        yield root, dirs, files
+    if links:
+        names = ", ".join(repr(path) for path in sorted(links)[:3])
+        more = f" and {len(links) - 3} more" if len(links) > 3 else ""
+        print(f"note: linked folders are not followed: {names}{more}. Recordings in "
+              "them are not in this result; check such a folder by its own path.",
+              file=_sys.stderr)

@@ -135,7 +135,7 @@ def test_scorecard_values():
     assert "1 missed" in html_tiles
     # the talk-over tile names what it counts, so a missed barge-in (the agent
     # talking on through an interruption) never reads as "0 talk-overs"
-    assert "Talk-over: agent cut in" in html_tiles
+    assert "Agent cut in on the caller" in html_tiles
     assert "agent started first" not in html_tiles
     assert "the agent started while the caller was still talking" in html_tiles
     assert "Agent talked over the caller" not in html_tiles
@@ -354,3 +354,12 @@ def test_stopped_barge_in_never_says_did_not_stop():
     incident = barge(5, 0.4, crit=False, stopped=True)
     assert 'did not stop' not in A.display_kind(incident).lower()
     assert 'did not stop' not in V._smallprint(V.merge_problems([incident])[0], set())
+
+
+def test_barge_title_times_the_stop_not_the_short_caller_word():
+    # The caller finished first: only the first 240 ms were overlap.
+    item = inc(1.39, "overlap_while_agent_talking", "barge-in", overlap_sec=0.24,
+               reaction={"went_silent_within_search": True, "after_sec": 0.83})
+    problem = V.merge_problems([item])[0]
+    assert "0.83\u00a0s before stopping" in V._title(problem)
+    assert "overlap 0.24 s, agent stopped after 0.83 s" in V._smallprint(problem)

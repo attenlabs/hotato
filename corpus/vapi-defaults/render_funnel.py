@@ -85,7 +85,7 @@ def build_svg(models_by_id: dict) -> str:
     caption_lines = [
         "Turning sensitivity UP catches the miss above but worsens the",
         "backchannel below; turning it DOWN reverses that. No single",
-        "threshold wins both rows: hotato diagnose returns",
+        "threshold wins both rows: hotato check --diagnose returns",
         "do_not_tune_single_threshold. Provider default settings, one",
         "assistant, one recording date -- corpus/vapi-defaults/.",
     ]

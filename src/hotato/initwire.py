@@ -284,6 +284,8 @@ def _workflow_text(generated_by: str) -> str:
         "# Once you pin a failing call (`hotato pin apx-<id>` writes contracts/),",
         "# the hotato Action re-scores that stored clip. To test the agent itself,",
         "# add `replay-agent` under `with` (docs/REPLAY.md).",
+        "# A pinned test contains the call's audio: commit contracts/ only if",
+        "# everyone who can read this repository may hear that call.",
         "",
         "name: hotato",
         "",

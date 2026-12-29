@@ -14,7 +14,8 @@ The browser opens already signed in, on the demo workspace: calls with their
 timelines, failing calls to pin, test runs and alerts. Open a failing call,
 press **Add to test set**, then **Run test set**: the pinned failure becomes a
 CI contract. Stop it with Ctrl-C; the next `hotato ui` picks up where you left
-off.
+off, and so does `hotato ui --demo`. For a new set of demo calls, start with an
+empty folder: `hotato ui --demo --dir demo2`.
 
 Plain `hotato ui` starts with your own empty project. Its first call is one
 command away: in the folder where `hotato ui` runs, `hotato check --demo`
@@ -107,8 +108,8 @@ fills a second organisation, "Demo workspace", with the hosted demo's content:
 two projects on two stacks, production calls from the bundled recordings with
 their alerts, and three finished test runs. The browser lands on its first
 project. Your own workspace and its calls are left as they are; switch between
-them with "Switch project". Running `--demo` again refreshes the demo data in
-place.
+them with "Switch project". Running `--demo` again opens the demo workspace as
+you left it.
 
 ## Console network
 

@@ -449,8 +449,7 @@ def test_bland_recording_url_is_a_dict_is_clean_error(tmp_path, monkeypatch):
 
 
 def test_synthflow_recording_url_is_a_number_is_clean_error(tmp_path, monkeypatch):
-    call = {"response": {"calls": [{"recording_url": 123}]}}
-    _install_urlopen(monkeypatch, {"/v2/calls/": json.dumps(call).encode()})
+    _install_urlopen(monkeypatch, {"/v2/calls/": json.dumps({"url": 123}).encode()})
     with pytest.raises(ValueError, match="URL string"):
         cap.capture_synthflow(call_id="c1", api_key="k")
 

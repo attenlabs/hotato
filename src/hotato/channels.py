@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import argparse
 import math
-from typing import List, Optional
+import os
+import shlex
+from typing import List, Optional, Tuple
 
 SIDES = ("left", "right")
 FIRST_BY_SEC = 1.0
@@ -104,6 +106,8 @@ def settle_agent_channel(args, argv: Optional[List[str]]) -> None:
             value = token.split("=", 1)[1:] or argv[i + 1:i + 2]
             args.channel_flags.extend([flag, *value])
     args.channel_explicit = "--caller-channel" in given
+    # Naming the agent's side names the caller's too.
+    args.channel_known = bool({"--caller-channel", "--agent-channel"} & set(given))
     if ("--agent-channel" not in given and isinstance(args.caller_channel, int)
             and args.caller_channel == 1 and args.agent_channel == 1):
         args.agent_channel = 0
@@ -284,10 +288,41 @@ def turn_stats(active, hop: float, min_run_sec: float) -> dict:
     return {"turns": n, "longest_sec": best * hop}
 
 
+def platform_why(source: str, caller: int, stack: str = "",
+                 monitor: bool = False) -> str:
+    """The plain line of a platform command: which side was taken as the caller
+    and, when nothing said which, how to choose the other one. ``monitor run``
+    has no option for the side (``monitor=True``), so its line names the
+    command that has one."""
+    side = side_name(caller)
+    if source == "platform":
+        return (f"the caller was taken as the {side} channel from how the "
+                "recording was made")
+    other = "left" if caller == 1 else "right"
+    why = (f"the caller was taken as the {side} channel by default, because "
+           "nothing here says which side is the caller; ")
+    if monitor:
+        why += ("monitor run has no option to change the side, so if it is the "
+                "other side, check that call with: hotato check FILE "
+                f"--caller-channel {other}")
+    else:
+        why += f"if it is the other side, add --caller-channel {other}"
+    if stack == "livekit":
+        # https://docs.livekit.io/reference/other/egress/api.md
+        why += " (a LiveKit Egress DUAL_CHANNEL_AGENT file has the agent on the left)"
+    return why
+
+
 def mapping_block(caller_channel: Optional[int], agent_channel: Optional[int],
                   explicit: bool, swap: Optional[dict] = None,
-                  source_note: Optional[str] = None) -> dict:
-    """The ``channel_mapping`` block every report carries."""
+                  source_note: Optional[str] = None,
+                  source: Optional[str] = None, *, known: bool = False,
+                  talks_most: Optional[Tuple[float, float]] = None) -> dict:
+    """The ``channel_mapping`` block every report carries. ``source`` is
+    ``"platform"`` (the layout is known) or ``"assumed"`` (it is not) on the
+    platform commands; elsewhere it follows ``explicit``. ``talks_most``: seconds
+    of talk of the caller and the agent when the trust check doubts the sides, the
+    doubt for which ``hotato pin`` refuses the call."""
     if caller_channel is None:
         why = "one channel only: the caller and the agent are not separated"
     elif explicit:
@@ -296,25 +331,85 @@ def mapping_block(caller_channel: Optional[int], agent_channel: Optional[int],
                f"agent on channel {agent_channel}")
     else:
         why = source_note or DEFAULT_WHY
-    return {
+    mapping = {
         "caller_channel": caller_channel,
         "agent_channel": agent_channel,
         "caller_side": side_name(caller_channel),
         "agent_side": side_name(agent_channel),
-        "source": "flag" if explicit else "default",
+        "source": "flag" if explicit else (source or "default"),
         "why": why,
         "swap_check": swap,
     }
+    # A folder can know an individual file's layout without changing the
+    # batch's displayed source. Neither that nor a flag changes swap_check.
+    # Only the default side (left) can be a guess: right was chosen by somebody.
+    if (not known and caller_channel == 0 and mapping["source"] in ("default", "assumed")
+            and ((swap or {}).get("suspected") or talks_most)):
+        flag = swap_flag(caller_channel, agent_channel)
+        mapping["advice_withheld"] = withheld_notice(
+            flag, None if (swap or {}).get("suspected") else talks_most)
+    return mapping
+
+
+TALKS_MOST = "the side taken as the caller talks much more than the other"
+
+
+def withheld_notice(flag: str, talks_most: Optional[Tuple[float, float]] = None,
+                    several: bool = False) -> str:
+    """Why no setting is named. ``several``: one notice for calls of which at
+    least one has the talk-time doubt, so without any call's figures."""
+    why = "the channels may be swapped."
+    if talks_most or several:
+        shown = (" in at least one of these calls" if several else
+                 f" ({talks_most[0]:.1f} s against {talks_most[1]:.1f} s)")
+        why = (f"{TALKS_MOST}{shown}, so the channels may be swapped. "
+               "If they are not, add --caller-channel left.")
+    return (f"Advice withheld until you confirm the caller's channel: {why} "
+            f"If reversed, run: hotato check FILE {flag}")
+
+
+ASSUMPTION = "If the left channel is the caller: "
+NOISE_NOTICE = ("No setting suggested because background sound was counted as speech; "
+                "listen to the moment before you change anything.")
+
+
+def assumption(notice: Optional[str]) -> str:
+    """Only a channel doubt makes the finding conditional on the caller's side."""
+    return ASSUMPTION if notice and notice != NOISE_NOTICE else ""
+
+
+def local_advice(result: dict) -> str:
+    """Only the local terminal may put a path in the shared notice."""
+    notice = (result.get("channel_mapping") or {}).get("advice_withheld")
+    if not assumption(notice):
+        return notice or ""
+    path = result.get("source_path") or result.get("source") or "FILE"
+    if result.get("id") and result.get("source") == result["id"]:
+        path = "FILE"
+    elif os.path.isabs(path):
+        try:
+            path = os.path.relpath(path)
+        except ValueError:
+            pass  # Another Windows drive or share: keep the absolute path.
+    if path.startswith("-"):
+        path = os.path.join(".", path)
+    platforms = (result.get("fix_context") or {}).get("platforms") or []
+    quoted = shlex.quote(path)
+    if os.name == "nt" and quoted != path:
+        quoted = f'"{path}"'  # cmd.exe does not group words in single quotes.
+    return notice.replace(" FILE ", f" {quoted} ") + "".join(
+        f" --platform {shlex.quote(p)}" for p in platforms)
 
 
 def mapping_needs_line(m: dict, verbose: bool = False) -> bool:
     """Whether the terminal shows the channel line. The default mapping
     (caller left, agent right) is the common case and the caveat is noise on
     every run, so it prints only when the swap check suspects the channels, or
-    with ``--verbose``; a mapping set by ``--caller-channel`` and a
-    one-channel file always say so. The JSON ``channel_mapping`` is
-    unchanged."""
-    if verbose or m.get("source") == "flag" or m.get("caller_channel") is None:
+    with ``--verbose``; a mapping set by ``--caller-channel``, a one-channel
+    file and a platform command (``source`` ``"platform"`` or ``"assumed"``)
+    always say so. The JSON ``channel_mapping`` is unchanged."""
+    if (verbose or m.get("source") not in (None, "default")
+            or m.get("caller_channel") is None):
         return True
     return bool((m.get("swap_check") or {}).get("suspected")
                 or m.get("swap_suspected_calls"))

@@ -7,8 +7,11 @@ if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 
+import ipaddress
 import pathlib
+import socket
 import subprocess
+import threading
 
 import pytest
 
@@ -100,6 +103,42 @@ def _drive_opt_in(monkeypatch):
     Tests that use its fake providers run with the opt-in set; the test that
     checks the refusal removes it."""
     monkeypatch.setenv("HOTATO_DRIVE_OPT_IN", "1")
+
+
+_REAL_LOOKUP = socket.getaddrinfo
+
+
+def _local_lookup(host, *args, **kwargs):
+    """Look up this machine and plain IP addresses; any other name is unknown."""
+    name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+    if name and name.lower() not in ("localhost", socket.gethostname().lower()):
+        try:
+            ipaddress.ip_address(name.partition("%")[0])
+        except ValueError:
+            raise socket.gaierror(socket.EAI_NONAME,
+                                  f"the test suite looks up no outside name: {name}") from None
+    return _REAL_LOOKUP(host, *args, **kwargs)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_outside_names():
+    """No test reaches a platform by its name, on a machine with a network too.
+    A test that needs an answer for a name puts its own lookup in place."""
+    socket.getaddrinfo = _local_lookup
+    yield
+    socket.getaddrinfo = _REAL_LOOKUP
+
+
+@pytest.fixture(autouse=True)
+def _no_job_outlives_its_test():
+    """The team server hands a retry to its thread pool minutes later. A test's
+    retries end with the test, or they would run inside another one."""
+    yield
+    for t in threading.enumerate():
+        pool = getattr(getattr(t, "function", None), "__self__", None)
+        if (isinstance(t, threading.Timer)
+                and str(getattr(pool, "_thread_name_prefix", "")).startswith("hotato-job")):
+            t.cancel()
 
 
 @pytest.fixture

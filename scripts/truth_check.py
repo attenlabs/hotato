@@ -157,6 +157,7 @@ PLACEHOLDER_RE = re.compile(r"<[^<>]+>|^[A-Z][A-Z_]{2,}$|\.\.\.|^your[/_-]|/your
 # A run that stopped on an input the reader brings (a folder, a file, a stored id from an
 # earlier step): the CLI accepted the command, the example just needs its own inputs.
 MISSING_INPUT_RE = re.compile(r"not a directory|no such file|does not exist|no stored envelope", re.I)
+NO_FINDING_RE = re.compile(r"^(?:error: )?No finding yet\?", re.I)
 # A command that stopped because the vendor key it reads is not set, which the check
 # never sets: `error: --api needs your Vapi key in $VAPI_API_KEY; ...`. Only exit 2 with the
 # CLI's own sentence naming the variable counts; any other failure stays a FAIL.
@@ -314,16 +315,37 @@ def check_commands(commands, venv_bin, index, workroot):
     """commands: [(page, printed)] in crawl order -> (failures, lines)."""
     hotato = os.path.join(venv_bin, "hotato")
     env = clean_env(venv_bin, workroot)
-    fails, ran, parsed, skipped, keyed, seen = [], [], [], [], [], set()
+    fails, seen = [], set()
+    checked, unread = set(), set()  # pages whose check/scan ran; that check the reader's own file
+    # Each command is listed once, under the most that any page did with it.
+    kinds = ("skipped", "parsed only", "needs a key", "ran")
+    listed = {}
+
+    def note(kind, cmd, text):
+        if cmd not in listed or kinds.index(kind) > kinds.index(listed[cmd][0]):
+            listed[cmd] = (kind, text)
+
+    def pins_after_the_demo(tokens):
+        """The printed id is the demo call's, so only the reader's recording is missing."""
+        with tempfile.TemporaryDirectory(dir=workroot) as d:
+            try:
+                return all(subprocess.run([hotato, *argv], cwd=d, env=env, capture_output=True,
+                                          stdin=subprocess.DEVNULL, timeout=CMD_TIMEOUT_S).returncode == 0
+                           for argv in (["check", "--demo"], tokens))
+            except subprocess.TimeoutExpired:
+                return False
+
     for page, printed in commands:
         cmd = normalize(printed)
-        if cmd is None or cmd in seen:
-            continue
-        seen.add(cmd)
         where = urllib.parse.urlparse(page).path or "/"
+        # Every page has a folder of its own, so a command that another page printed
+        # too runs again here: a later command of this page may need what it writes.
+        if cmd is None or (where, cmd) in seen:
+            continue
+        seen.add((where, cmd))
         line, out_file = split_redirect(cmd)
         if line is None:
-            skipped.append(f"{where}: `{cmd}` ({out_file})")
+            note("skipped", cmd, f"{where}: `{cmd}` ({out_file})")
             continue
         try:
             tokens = shlex.split(line)[1:]
@@ -342,11 +364,10 @@ def check_commands(commands, venv_bin, index, workroot):
         workdir = os.path.join(workroot, re.sub(r"[^\w]+", "_", where).strip("_") or "home")
         os.makedirs(workdir, exist_ok=True)
         kind, why = classify(name, rest, workdir)
-        if kind == "skip":
-            skipped.append(f"{where}: `{cmd}` ({why})")
-            continue
-        if kind == "parse":
-            parsed.append(f"{where}: `{cmd}` ({why})")
+        if kind != "run":
+            if name == "check" and kind == "parse":
+                unread.add(where)
+            note("skipped" if kind == "skip" else "parsed only", cmd, f"{where}: `{cmd}` ({why})")
             continue
         t0 = time.monotonic()
         try:
@@ -361,22 +382,30 @@ def check_commands(commands, venv_bin, index, workroot):
         want = expected_exits(name)
         tail = (cp.stderr or cp.stdout).decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
         crashed = b"Traceback (most recent call last)" in cp.stderr
+        if name in ("check", "scan") and cp.returncode in want and not crashed:
+            checked.add(where)
         if crashed:
             fails.append(f"{where}: `{cmd}`: crashed (exit {cp.returncode}): {tail[0][:200]}")
         elif needs_key(cp.returncode, tail[0], env):
-            keyed.append(f"{where}: `{cmd}` (ran; needs {needs_key(cp.returncode, tail[0], env)}, not set here)")
+            note("needs a key", cmd,
+                 f"{where}: `{cmd}` (ran; needs {needs_key(cp.returncode, tail[0], env)}, not set here)")
         elif cp.returncode == 2 and MISSING_INPUT_RE.search(tail[0]) and \
                 any(tok.split("#")[0] in tail[0] for tok in rest if not tok.startswith("-")):
-            parsed.append(f"{where}: `{cmd}` (ran; stopped on a missing input: {tail[0][:120]})")
+            note("parsed only", cmd,
+                 f"{where}: `{cmd}` (ran; stopped on a missing input: {tail[0][:120]})")
+        elif cp.returncode == 2 and name == "pin" and NO_FINDING_RE.search(tail[0]) and \
+                where in unread and where not in checked and pins_after_the_demo(tokens):
+            # The page checks the reader's own recording first; the id it prints is a sample.
+            note("parsed only", cmd,
+                 f"{where}: `{cmd}` (needs the reader's own recording; works after check --demo)")
         elif cp.returncode not in want:
             fails.append(f"{where}: `{cmd}`: exit {cp.returncode}, documented "
                          f"{'/'.join(map(str, sorted(want)))}: {tail[0][:200]}")
         else:
-            ran.append(f"{where}: `{cmd}` exit {cp.returncode} ({time.monotonic() - t0:.1f} s)")
-    lines = ([f"ran: {r}" for r in ran] + [f"needs a key: {k}" for k in keyed]
-             + [f"parsed only: {p}" for p in parsed]
-             + [f"skipped: {s}" for s in skipped])
-    return fails, lines, (len(ran), len(parsed), len(skipped), len(keyed))
+            note("ran", cmd, f"{where}: `{cmd}` exit {cp.returncode} ({time.monotonic() - t0:.1f} s)")
+    by = {k: [text for kind, text in listed.values() if kind == k] for k in kinds}
+    lines = [f"{k}: {text}" for k in reversed(kinds) for text in by[k]]
+    return fails, lines, tuple(len(by[k]) for k in ("ran", "parsed only", "skipped", "needs a key"))
 
 
 # ---- checks ------------------------------------------------------------------------

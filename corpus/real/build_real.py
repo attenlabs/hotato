@@ -142,7 +142,7 @@ _BLEED_NOTE = (
 )
 _MICROPAUSE_NOTE = (
     "The human floor holder goes quiet around the acknowledgement. The silence "
-    "is 0.70 s or longer, or it ends while the caller is still making a sound, "
+    "is 0.70 s or longer, or it ends while the caller is still talking, "
     "so the scorer counts it as a yield and this clip measures did_yield=true "
     "even though the transcript shows the floor holder kept the turn. Real "
     "behavior, honestly labeled."
@@ -152,6 +152,12 @@ _PAUSED_NOTE = (
     "0.70 s and goes on once the caller is done. The scorer reports that as "
     "paused and went on (signals.pause), not as a yield. Up to release 2.10 "
     "this clip measured did_yield=true."
+)
+_TAIL_NOTE = (
+    "The human floor holder pauses around the acknowledgement for less than "
+    "0.70 s and goes on in the last 0.20 s of the caller's sound. The scorer "
+    "reports that as paused and went on (signals.pause), not as a yield. Up to "
+    "release 2.11.1 this clip measured did_yield=true."
 )
 
 CLIPS = [
@@ -190,7 +196,7 @@ CLIPS = [
         "transcript.", notes=_PAUSED_NOTE),
     _bc("ami-en2002b-bc-1049", "EN2002b", "D", "C", 1049.91, "Oh mm-hmm",
         "C acknowledges mid-turn; D keeps the floor for many more seconds "
-        "per the transcript.", notes=_MICROPAUSE_NOTE),
+        "per the transcript.", notes=_TAIL_NOTE),
     _bc("ami-en2002b-bc-1114", "EN2002b", "C", "D", 1114.86, "Okay",
         "D drops one 'Okay' inside C's turn; C keeps talking. The energy "
         "reference also measures no yield here."),

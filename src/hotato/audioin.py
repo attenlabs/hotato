@@ -26,6 +26,7 @@ from __future__ import annotations
 import array
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -46,6 +47,9 @@ _FMT_EXTENSIBLE = 0xFFFE
 _MAX_WAV_CHUNKS = 1024
 _MAX_METADATA_BYTES = 16 << 20
 _STREAM_SIZES = (0, 0xffffffff)
+# Bytes behind the stated end of a recording: a tag or a few padding bytes are
+# harmless, anything that could hold this much sound is a part of the call.
+_MAX_UNSTATED_SEC = 0.5
 
 FFMPEG_EXTS = (
     ".mp3", ".m4a", ".mp4", ".aac", ".flac", ".ogg", ".oga", ".opus",
@@ -97,6 +101,16 @@ class InvalidWav(ValueError):
     """A malformed recording, distinct from e.g. a missing external decoder."""
 
 
+class _UnstatedSound(ValueError):
+    """The header ends before the sound does. ffmpeg believes such a header
+    too, so the usual advice would export the first part as the whole call."""
+
+
+class _MixedSound(ValueError):
+    """As _UnstatedSound, but tags or a second header stand among the bytes:
+    ffmpeg would play them as sound and could shift the channels."""
+
+
 class _RiffInfo:
     __slots__ = ("tag", "subtag", "channels", "rate", "bits", "align",
                  "data_start", "data_len", "standard_sizes")
@@ -134,6 +148,84 @@ def _read_ds64(fh, size: int) -> _Ds64:
     return _Ds64(riff_size, data_size, samples, sizes)
 
 
+def _is_chunk_name(cid: bytes) -> bool:
+    return re.fullmatch(rb"[!-~]+ *", cid) is not None
+
+
+def _after_tags(fh, pos: int, end: int, limit: int = _MAX_WAV_CHUNKS) -> tuple[int, int]:
+    """The position behind the ID3 tags and the whole, named chunks at ``pos``,
+    and how many there were. A second recording or ``data`` chunk is no tag."""
+    count = 0
+    while end - pos >= 8 and count < limit:
+        fh.seek(pos)
+        head = fh.read(10)
+        if head[:3] == b"ID3" and head[3] in (2, 3, 4) and len(head) == 10 and max(head[6:]) < 128:
+            size = 10 + sum(b << shift for b, shift in zip(head[6:], (21, 14, 7, 0)))
+        elif _is_chunk_name(head[:4]) and head[:4] not in (b"data", b"RIFF", b"RF64"):
+            size = 8 + struct.unpack_from("<I", head, 4)[0]
+            size += size & 1 and pos + size < end
+        else:
+            break
+        if size > end - pos:
+            break
+        pos += size
+        count += 1
+    return pos, count
+
+
+def _loose_bytes(fh, pos: int, end: int) -> int:
+    """How many bytes from ``pos`` belong to no tag and so may be sound."""
+    pos, count = _after_tags(fh, pos, end)
+    if count == _MAX_WAV_CHUNKS and pos < end:
+        raise ValueError(f"WAV chunk count exceeds {_MAX_WAV_CHUNKS}")
+    return end - pos
+
+
+def _refuse_unstated_sound(fh, info: _RiffInfo, loose: int, file_size: int) -> None:
+    """A recorder that dies, or writes its lengths only now and then, leaves a
+    header that ends before the sound does. Judging the first part alone would
+    pass a call whose fault comes later."""
+    if loose < _MAX_UNSTATED_SEC * info.rate * info.align:
+        return
+    why = (f"the header ends the recording at {info.data_len / info.align / info.rate:.1f} s, "
+           f"and {loose} more bytes follow, enough for "
+           f"{loose / info.align / info.rate:.1f} s of sound")
+    stop = info.data_start + info.data_len
+    fh.seek(stop)
+    if (loose == file_size - stop and not _is_chunk_name(fh.read(4))
+            and _stream_end(fh, stop, file_size, info.align) == file_size):
+        raise _UnstatedSound(why)
+    raise _MixedSound(why)
+
+
+def _stream_end(fh, start: int, end: int, align: int) -> int:
+    """Where the samples end when the header does not say: at the end of the
+    file, or at a LIST or bext chunk from which whole chunks lead exactly there.
+    Searches no further back than the metadata limit, and follows no more
+    chunks in all than one file may have."""
+    pos = max(start, end - _MAX_METADATA_BYTES - 8)
+    budget = _MAX_WAV_CHUNKS
+    while pos + 12 <= end:
+        fh.seek(pos)
+        block = fh.read(min(65536, end - pos))
+        if len(block) < 12:
+            break
+        for m in re.finditer(rb"LIST(?=....(?:INFO|adtl))|bext", block, re.DOTALL):
+            at = pos + m.start()
+            # An odd number of sample bytes has a zero byte behind it.
+            pad = 1 if (at - start) % align == 1 and align > 1 else 0
+            if at == start or (at - start - pad) % align:
+                continue
+            behind, count = _after_tags(fh, at, end, budget)
+            if behind == end:
+                return at - pad
+            budget -= count + 1
+            if budget <= 0:
+                return end
+        pos += len(block) - 11
+    return end
+
+
 def _parse_riff(fh, file_size: int) -> _RiffInfo:
     """Validate before either decoder sees any frame counts. Never use a
     chunk length to allocate, and advance at least eight bytes per chunk."""
@@ -157,7 +249,7 @@ def _parse_riff(fh, file_size: int) -> _RiffInfo:
         raise ValueError("truncated or corrupt RIFF length")
     info.tag = info.subtag = info.data_start = None
     pos = 12
-    chunks = metadata = 0
+    chunks = metadata = loose = 0
     while pos < end:
         chunks += 1
         if chunks > _MAX_WAV_CHUNKS:
@@ -167,6 +259,13 @@ def _parse_riff(fh, file_size: int) -> _RiffInfo:
         if len(hdr) != 8 or end - pos < 8:
             raise ValueError("truncated chunk header")
         cid, size = struct.unpack("<4sI", hdr)
+        if info.data_start is not None and not _is_chunk_name(cid) and (
+                hdr == bytes(8) or size > end - pos - 8):
+            # Samples behind a data length that is too small, not a chunk.
+            loose = _loose_bytes(fh, pos, end)
+            _refuse_unstated_sound(fh, info, loose, file_size)
+            if hdr == bytes(8):
+                break
         body = pos + 8
         if rf64 and ds64 is None:
             if cid != b"ds64":
@@ -187,7 +286,10 @@ def _parse_riff(fh, file_size: int) -> _RiffInfo:
             # header length before any samples arrive. Data is then last.
             if end == body:
                 end = file_size
-            size = end - body
+            if info.tag is not None and info.data_start is None:
+                size = _stream_end(fh, body, end, info.align) - body
+            else:
+                size = end - body
             info.standard_sizes = False
         if size > end - body:
             raise ValueError(f"truncated {cid!r} chunk")
@@ -231,11 +333,17 @@ def _parse_riff(fh, file_size: int) -> _RiffInfo:
             info.data_start, info.data_len = body, size
         # Skip other chunks by offset, without reading their payloads.
         # stdlib wave omits the final pad byte for odd-sized data.
+        if size & 1 and body + size < end:
+            fh.seek(body + size)
+            if fh.read(4) in (b"data", b"LIST", b"fact", b"bext"):
+                raise ValueError(f"missing padding byte after the odd-sized {cid!r} chunk")
         pos = body + size + (size & 1)
     if unpadded and pos != file_size + 1:
         raise ValueError("truncated or corrupt RIFF length")
     if info.data_start is None:
         raise ValueError("missing WAV data chunk")
+    loose += _loose_bytes(fh, end, file_size)
+    _refuse_unstated_sound(fh, info, loose, file_size)
     return info
 
 
@@ -434,7 +542,8 @@ def ffmpeg_to_wav(path: str, kind: str, workdir: str, out_name: str = "decoded.w
     require_regular_file(path)
     out = os.path.join(workdir, out_name)
     if (not out_name or out_name in (".", "..") or os.path.basename(out_name) != out_name
-            or os.path.islink(out) or os.path.abspath(out) == os.path.abspath(path)):
+            or os.path.islink(out)
+            or os.path.normcase(os.path.abspath(out)) == os.path.normcase(os.path.abspath(path))):
         raise ValueError("unsafe WAV output name")
     if shutil.which("ffmpeg") is None:
         raise ValueError(FFMPEG_MISSING.format(
@@ -502,8 +611,14 @@ def _open_wav(path: str):
     except BaseException as exc:
         fh.close()
         if isinstance(exc, (ValueError, wave.Error, EOFError, struct.error, RuntimeError)):
-            raise InvalidWav(f"{path!r} is not a readable PCM WAV ({exc}). "
-                             "Export a PCM WAV with ffmpeg -acodec pcm_s16le.") from exc
+            advice = "Export a PCM WAV with ffmpeg -acodec pcm_s16le."
+            if isinstance(exc, _UnstatedSound):
+                advice = ("Export the whole file: ffmpeg -ignore_length 1 -i input.wav "
+                          "-acodec pcm_s16le output.wav")
+            elif isinstance(exc, _MixedSound):
+                advice = ("Export the recording again where it was made: tags or a second "
+                          "header stand among those bytes, and a converter would play them.")
+            raise InvalidWav(f"{path!r} is not a readable PCM WAV ({exc}). {advice}") from exc
         raise
 
 

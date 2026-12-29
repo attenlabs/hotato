@@ -121,6 +121,41 @@ def test_a_missing_vendor_key_is_not_a_failure_and_everything_else_still_is(tmp_
     assert tc.needs_key(2, says["vapi"][0], {"VAPI_API_KEY": "x"}) is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in hotato command is a shell script")
+def test_a_page_is_followed_on_its_own_in_the_order_it_prints(tmp_path):
+    """check --demo leaves a file that pin needs, as the real command does."""
+    fake = tmp_path / "bin" / "hotato"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\ncase $1 in\n  check) touch found;;\n"
+                    "  pin) test -e found && case $2 in apx-1*|./found) ;; *) false;; esac || { echo 'No finding yet? Run: hotato check RECORDING' >&2; exit 2; };;\nesac\n")
+    fake.chmod(0o755)
+    index = tc.command_index({"subcommands": [
+        {"name": "check", "args": [{"name": "--demo"}]}, {"name": "pin", "args": []},
+        {"name": "scan", "args": [{"name": "--from"}]}]})
+
+    def run(name, *commands):
+        work = tmp_path / name
+        work.mkdir()
+        return tc.check_commands([("https://s/" + page, "hotato " + c) for page, c in commands],
+                                 str(fake.parent), index, str(work))
+
+    # A command that an earlier page printed runs again on the page that needs its result.
+    fails, lines, counts = run("again", ("a", "check --demo"), ("b", "check --demo"), ("b", "pin apx-1"))
+    assert not fails and counts == (2, 0, 0, 0)  # listed once
+    # An id out of the reader's own recording cannot be there.
+    fails, lines, counts = run("own", ("a", "check ./call.wav"), ("a", "pin apx-1#1"))
+    assert not fails and counts == (0, 2, 0, 0), (fails, lines)
+    # Another id, or a page that only pulls calls from a platform, is no such sample.
+    assert run("stale", ("a", "check ./call.wav"), ("a", "pin apx-2"))[0]
+    assert run("scan", ("a", "scan --from vapi"), ("a", "pin apx-1"))[0]
+    # Listed as run when any page ran it.
+    assert run("later", ("a", "pin ./found"), ("b", "check --demo"), ("b", "pin ./found"))[2][:2] == (2, 0)
+    # Still failures: nothing was checked on the page, or the page's own check found it nothing.
+    assert run("none", ("a", "check --demo"), ("b", "pin apx-1"))[0]
+    fake.write_text(fake.read_text().replace("touch found", "true"))
+    assert run("empty", ("a", "check ./call.wav"), ("a", "check --demo"), ("a", "pin apx-1"))[0]
+
+
 def test_links_and_sitemaps():
     text = ('<a href="/docs/">d</a><a href="https://hotato.dev/x?y=1#z">x</a>'
             '<a href="https://github.com/a">gh</a><a href="#top">t</a>'

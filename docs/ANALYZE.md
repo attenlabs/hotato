@@ -80,7 +80,9 @@ Substitute your recording and onset. Use `--expect hold` for a backchannel.
 
 Non-dual-channel or unreadable files land in a "Skipped files" section
 with their reason (a mono mix can't attribute talk-over), and the run
-continues.
+continues. A subfolder that cannot be read stops the run and is named (exit 2);
+only folders that a system keeps for itself on a drive, such as `lost+found` or its
+trash, are passed over. A linked subfolder (symlink) is not followed; a note says so.
 
 ## Flags
 

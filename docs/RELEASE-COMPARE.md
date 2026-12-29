@@ -56,7 +56,7 @@ hotato release compare reference-agent-v1 reference-agent-rc2
 The text output has this shape (the counts are placeholders):
 
 ```
-hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace reference)
+hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace default)
 baseline runs=375 conv=375 eval=...  candidate runs=375 conv=375 eval=...
 per-dimension counts (baseline -> candidate, delta; never blended):
   outcome       ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)

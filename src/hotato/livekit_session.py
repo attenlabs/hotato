@@ -610,7 +610,17 @@ class LiveKitCallerSession:
         return self
 
     def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
-        self.close()
+        try:
+            self.close()
+        except Exception as close_error:
+            if _exc is None:
+                raise
+            # Keep the test's own exception primary, as on failed connect.
+            if hasattr(_exc, "add_note"):
+                _exc.add_note(f"LiveKit close also failed: {close_error}")
+            else:  # Python 3.9 and 3.10
+                import logging
+                logging.getLogger("hotato").warning("LiveKit close also failed: %s", close_error)
 
     def _ensure_open(self, *, allow_fatal: bool = True) -> None:
         if self._closed:

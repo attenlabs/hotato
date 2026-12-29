@@ -15,6 +15,8 @@ import pytest
 
 from hotato import cli, scanfolder, scangate
 
+from ._one import only
+
 AUDIO = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "examples", "autopsy", "audio",
@@ -131,8 +133,8 @@ def test_envelope_from_an_earlier_scan_round_trips(tmp_path, monkeypatch, capsys
     a = _folder(tmp_path, "a", {"call.wav": BARGE})
     assert cli.main(["scan", a]) == 0
     capsys.readouterr()
-    env = [f for f in os.listdir("hotato-output")
-           if f.startswith("scan-") and f.endswith(".json")][0]
+    env = only(f for f in os.listdir("hotato-output")
+               if f.startswith("scan-") and f.endswith(".json"))
     b = _folder(tmp_path, "b", {"call.wav": DEAD})
     rc, out = _run(["scan", b, "--against", os.path.join("hotato-output", env),
                     "--fail-on-worse"], capsys)

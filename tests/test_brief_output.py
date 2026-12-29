@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from hotato import cli
+from hotato import cli, evidence_mode, prove
 from hotato.demo_agent import demo_replay_target
 from hotato.replay import parse_target
 
@@ -44,11 +44,13 @@ def test_brief_loop_red_then_green(tmp_path, monkeypatch, capsys):
     rc, out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief",
                                "--replay-agent", "demo"])
     assert rc == 0
-    assert out.startswith("PASS  1 of 1 contracts pass  (pinned caller replayed against the agent)")
+    assert out == f"PASS  1 of 1: {evidence_mode.LINE[evidence_mode.DEMO]}\n"
 
     rc, out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief",
                                "--replay-agent", "demo:buggy"])
-    assert rc == 1 and out.startswith("FAIL  0 of 1")
+    assert rc == 1 and out == (f"FAIL  0 of 1: {evidence_mode.LINE[evidence_mode.DEMO]}\n"
+                               "  Pinned call: agent did not yield; talk-over 2.50s\n")
+
 
 
 def test_brief_lines_fit_80_columns(tmp_path, monkeypatch, capsys):
@@ -58,6 +60,48 @@ def test_brief_lines_fit_80_columns(tmp_path, monkeypatch, capsys):
     _, prove_out, _ = _run(capsys, ["prove", "--contracts", "contracts", "--brief"])
     for line in (out + pin_out + prove_out).splitlines():
         assert len(line) <= 80, line
+
+
+@pytest.mark.parametrize("verdict, extra, said", [
+    ("fail", {"failed_because": "agent stopped, then talked again"}, "agent stopped, then talked again"),
+    ("fail", {"replay_issue": "not scorable", "failed_because": "other"}, "other. not scorable"),
+    ("fail", {"measurement": {"did_yield": False, "talk_over_sec": 2.5}},
+     "Pinned call: agent did not yield; talk-over 2.50s"),
+    ("fail", {}, None),
+    ("pass", {"measurement": {"did_yield": True, "seconds_to_yield": 0.06,
+                              "talk_over_sec": 0.06}}, None),
+])
+@pytest.mark.parametrize("mode", [evidence_mode.REPLAY, evidence_mode.FROZEN])
+def test_brief_gives_the_reason_of_a_failed_lane_only(verdict, extra, said, mode):
+    entry = {"lane": "contracts", "verdict": verdict, "mode": mode,
+             "counts": {"contracts": 1, "passed": int(verdict == "pass")}, **extra}
+    out = prove.render_brief({"overall": verdict, "lanes": [entry]})
+    assert out.splitlines()[1:] == ([f"  {said}"] if said else [])
+
+
+def test_brief_names_the_first_failed_variant_in_80_columns(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
+    monkeypatch.chdir(tmp_path)
+    _run(capsys, ["check", "--demo"])
+    _run(capsys, ["pin", "apx-6b6440627a76"])
+    args = ["prove", "--contracts", "contracts", "--replay-agent", "demo:buggy",
+            "--variants", "2", "--variants-seed", "1"]
+    rc, full, _ = _run(capsys, args)
+    first = next(ln.strip() for ln in full.splitlines() if ln.startswith("  failed "))
+    assert rc == 1
+    rc, brief, _ = _run(capsys, [*args, "--brief"])
+    assert rc == 1 and f"{first} (and 1 more)" in " ".join(brief.split())
+    assert "Pinned call: agent did not yield" in brief
+    assert all(len(ln) <= 80 for ln in brief.splitlines()), brief
+
+
+def test_a_long_reason_is_wrapped():
+    why = ("agent stopped, then talked over the caller again for 2.50s (limit 0.815s) "
+           "(2 of 3 contracts; the longest is given)")
+    out = prove.render_brief({"overall": "fail", "lanes": [{
+        "lane": "contracts", "verdict": "fail", "mode": evidence_mode.REPLAY,
+        "counts": {"contracts": 3, "passed": 1}, "failed_because": why}]})
+    assert all(len(ln) <= 80 for ln in out.splitlines()) and why in " ".join(out.split())
 
 
 def test_brief_leaves_json_unchanged(tmp_path, monkeypatch, capsys):

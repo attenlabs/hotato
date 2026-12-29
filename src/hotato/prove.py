@@ -42,6 +42,7 @@ import hashlib
 import json
 import os
 import re
+import textwrap
 from typing import Any, Dict, List, Optional
 
 from . import __version__
@@ -298,6 +299,59 @@ def _replay_issue(row: dict) -> str:
     return "not scorable: check the caller onset and channel mapping"
 
 
+def _contract_failure(counts: dict, rows: List[dict]) -> Optional[str]:
+    """Why the contracts failed, in one share-safe sentence: fixed words and
+    numbers, never a bundle name or a verifier's free text. Several contracts can
+    fail for different reasons, so a reason is only given for "one of them"."""
+    n, failed, changed = counts["contracts"], counts["failed"], counts["tampered"]
+    others = [r for r in rows if r.get("passed") is False and not r.get("signal_issue")
+              and r.get("authenticity") != "tampered"]
+    detail, plain = None, True
+    if others:
+        # A second overlap first (its other timings look like a clean stop),
+        # then the longest talk-over, then the longest wait to yield.
+        worst = max(others, key=lambda r: (_timed(r),) + tuple(
+            r["measurement"].get(k) or 0 for k in
+            ("resumed_overlap_sec", "talk_over_sec", "seconds_to_yield")))
+        m = worst["measurement"]
+        if _timed(worst):
+            hold = worst.get("expect") == "hold" and m["did_yield"]
+            # A stop after 0 s is no stop: the agent was silent at the saved time.
+            silent = (hold and m.get("resumed_overlap_sec") is None
+                      and m.get("seconds_to_yield") == 0)
+            detail = ("expected hold (keep talking); " if hold else "") + (
+                "agent not talking at the saved caller time" if silent
+                else measurement_line(m))
+            plain = not hold and m.get("resumed_overlap_sec") is None
+        elif not worst.get("verdict_eligible", True):
+            detail = "channel mapping unconfirmed (refused)"
+        else:
+            detail = _replay_issue(worst)
+    if n == 1:
+        # A plain failed yield says enough in its own timing line.
+        return ("contract changed after pinning (tampered)" if changed
+                else None if plain else detail)
+    # `failed` leaves out calls that were not judged, a changed one among them too.
+    unsure = any(r.get("signal_issue") and r.get("authenticity") == "tampered" for r in rows)
+    text = f"{failed} of {n} failed" if failed and not unsure else ""
+    if changed:
+        text += f"{'; ' if text else ''}{changed} changed after pinning (tampered)"
+        if detail:
+            text += f"; one other: {detail}"
+    elif detail:
+        text += f"{': ' if len(others) == 1 else '; one of them: '}{detail}"
+    if counts["assertions_failed"]:
+        text += (f"{'. ' if text else ''}Embedded assertions failed in "
+                 f"{counts['assertions_failed']} of {n}")
+    return text or None
+
+
+def _timed(row: dict) -> bool:
+    """Was the row scored, so that its timings are the reason it failed?"""
+    return bool(row.get("scorable", True) and row.get("verdict_eligible", True)
+                and row["measurement"].get("did_yield") is not None)
+
+
 def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
                     sink: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from . import contract as _contract
@@ -305,7 +359,7 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     evidence = [_input_evidence(path)]
     try:
         res = _contract.verify_contracts(path, replay=replay)
-    except _contract.IncompleteBundle as exc:
+    except (_contract.IncompleteBundle, _contract._attest.UnknownRule) as exc:
         return _lane("contracts", VERDICT_REFUSED, {}, evidence, refusal=str(exc))
     except ValueError:
         # verify_contracts raises for a missing/corrupt contract or a
@@ -331,7 +385,8 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
     verdict = VERDICT_PASS if res["exit_code"] == 0 else VERDICT_FAIL
     entry = _lane("contracts", verdict, counts, evidence)
     # "frozen": the stored clip was re-scored, the agent was not tested.
-    entry["mode"] = _em.of(res)
+    mode = _em.of(res)
+    entry["mode"] = _em.REPLAY if _em.ran(mode) else mode
     if replay is not None:
         unclear = [r for r in res["results"] if r.get("signal_issue")]
         if unclear:
@@ -341,15 +396,18 @@ def _lane_contracts(path: str, replay: Optional[Dict[str, Any]] = None,
                 entry["verdict"] = VERDICT_INCONCLUSIVE
             entry["replay_issue"] = "Replay not judged: " + "; ".join(sorted(
                 {r["signal_issue"] for r in unclear}))
-            return entry
-    if replay is not None and res["count"] == 1:
+    if entry["verdict"] == VERDICT_FAIL:
+        if reason := _contract_failure(counts, res["results"]):
+            entry["failed_because"] = reason
+    if replay is not None and res["count"] == 1 and not counts.get("not_judged"):
         row = res["results"][0]
         if not row["scorable"]:
             entry["replay_issue"] = _replay_issue(row)
         elif row["verdict_eligible"] and not res["tampered"]:
             # One pin only: no identifiers needed to match a timing to a call.
             entry["measurement"] = {k: row["measurement"][k] for k in
-                                    ("did_yield", "seconds_to_yield", "talk_over_sec")}
+                                    ("did_yield", "seconds_to_yield", "talk_over_sec",
+                                     "resumed_overlap_sec") if k in row["measurement"]}
     return entry
 
 
@@ -360,6 +418,8 @@ def _lane_variants(path: str, replay: Dict[str, Any], n: int,
     evidence = [_input_evidence(path)]
     try:
         res = _variants.run_variants(path, replay, n, seed=seed, noise=noise)
+    except _variants._attest.UnknownRule as exc:
+        return _lane("variants", VERDICT_REFUSED, {}, evidence, refusal=str(exc))
     except ValueError:
         return _lane("variants", VERDICT_REFUSED, {}, evidence,
                      refusal="the variants lane refused the input: no usable "
@@ -616,6 +676,12 @@ def run_prove(
     if binding:
         proof["evidence"] = binding
 
+    from .replay import is_demo_target
+
+    if replay and is_demo_target(replay["target"]) and _em.of(proof) == _em.REPLAY:
+        proof["replay_notice"] = _em.LINE[_em.DEMO]
+        if sink is not None and "contracts" in sink:
+            sink["contracts"]["replay_notice"] = proof["replay_notice"]
     proof["content_id"] = compute_content_id(proof)
     return proof
 
@@ -644,15 +710,20 @@ def _table_rows(proof: Dict[str, Any]) -> List[Dict[str, str]]:
 
 def _replay_line(entry: dict) -> Optional[str]:
     m = entry.get("measurement")
+    reason = entry.get("failed_because")
     if not m:
-        return entry.get("issue") or entry.get("replay_issue")
-    return "Pinned call: " + measurement_line(m)
+        return entry.get("issue") or ". ".join(
+            filter(None, (reason, entry.get("replay_issue")))) or None
+    return "Pinned call: " + (reason or measurement_line(m))
 
 
 def measurement_line(m: Dict[str, Any]) -> str:
     """One replayed call's timing in words."""
+    from .pause import resumed_text
     from .report import _s
 
+    if m.get("resumed_overlap_sec") is not None:
+        return f"agent {resumed_text(m['resumed_overlap_sec'])}"
     yielded = (f"yielded after {_s(m['seconds_to_yield'])}" if m["did_yield"]
                else "did not yield")
     return f"agent {yielded}; talk-over {_s(m['talk_over_sec'])}"
@@ -693,13 +764,18 @@ def _contracts_note(proof: Dict[str, Any]) -> Optional[str]:
 
 
 def _headline_verdict(proof):
-    return (_em.success(_em.of(proof)) if proof["overall"] == VERDICT_PASS
-            else proof["overall"].upper())
+    mode = _em.of(proof)
+    # Demo renderers place the notice alongside the verdict and counts.
+    if proof["overall"] == VERDICT_PASS and mode != _em.DEMO:
+        return _em.success(mode)
+    return proof["overall"].upper()
 
 
 def _contracts_headline(proof: Dict[str, Any]) -> Optional[str]:
     mode = _em.of(proof)
     verdict = _headline_verdict(proof)
+    if mode == _em.DEMO:
+        return f"{verdict}: {_em.LINE[mode]}"
     if mode == _em.REPLAY:
         return f"{verdict}: {_em.LINE[mode]}."
     if mode == _em.FROZEN:
@@ -742,14 +818,15 @@ def render_text(proof: Dict[str, Any],
             from . import variants as _variants
             lines.extend(_variants.render_lines(entry))
     if _em.of(proof) == _em.FROZEN:
-        lines.append("To test your agent, add --replay-agent (docs/REPLAY.md)")
+        lines.append("To test your agent, add --replay-agent 'cmd:<your agent>': "
+                     "https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md")
     return "\n".join(lines) + "\n"
 
 
 def render_brief(proof: Dict[str, Any]) -> str:
     """``prove --brief``: one line per lane, verdict first. A contracts lane
     says how many contracts pass and whether the agent was run; a refused
-    lane says why. The full table, the content address and the proof path
+    or failed lane says why, where the full output does. The full table, the content address and the proof path
     stay in the default output and in proof.json."""
     overall = _headline_verdict(proof)
     mode = _em.of(proof)
@@ -761,6 +838,8 @@ def render_brief(proof: Dict[str, Any]) -> str:
         elif entry["lane"] == "contracts" and mode == _em.FROZEN:
             lines.append(f"{overall}  {counts.get('passed', 0)} of {counts['contracts']} within limits"
                          f"  ({_em.LINE[mode]})")
+        elif entry["lane"] == "contracts" and mode == _em.DEMO:
+            lines.append(f"{overall}  {counts.get('passed', 0)} of {counts['contracts']}: {_em.LINE[mode]}")
         elif entry["lane"] == "contracts" and mode == _em.REPLAY:
             lines.append(f"{overall}  {counts.get('passed', 0)} of "
                          f"{counts['contracts']} contracts pass  ({_em.LINE[mode]})")
@@ -768,7 +847,21 @@ def render_brief(proof: Dict[str, Any]) -> str:
             lines.append(f"{overall}  {entry['lane']}: {entry['verdict']}")
         if entry.get("refusal"):
             lines.append(f"  {entry['lane']} refused: {entry['refusal']}")
-        if issue := entry.get("issue") or entry.get("replay_issue"):
+        issue = entry.get("issue") or entry.get("replay_issue")
+        if entry["verdict"] == VERDICT_FAIL and (not issue or entry.get("failed_because")):
+            if "variants" in entry:
+                from . import variants as _variants
+                failed = [ln.strip() for ln in _variants.render_lines(entry)[1:]
+                          if ln.startswith("  failed ")]
+                issue = failed[0] if failed else None
+                if len(failed) > 1:
+                    issue += f" (and {len(failed) - 1} more)"
+            else:
+                issue = _replay_line(entry)
+            # The reason the full output gives, in rows of 80 columns.
+            lines += [f"  {row}" for row in textwrap.wrap(
+                issue or "", 78, break_on_hyphens=not entry.get("failed_because"))]
+        elif issue:
             lines.append(f"  {issue}")
     if not lines:
         lines.append(overall)
@@ -781,8 +874,9 @@ def render_md(proof: Dict[str, Any]) -> str:
     title = SCOPE_TITLE[proof["claim_scope"]]
     if _em.of(proof) == _em.FROZEN:
         title += " (FROZEN CLIP)"
+    demo = f": {_em.LINE[_em.DEMO]}" if _em.of(proof) == _em.DEMO else ""
     lines = [
-        f"# hotato proof: {proof['name']}",
+        f"# hotato proof: {proof['name']}{demo}",
         "",
         f"## {title}: {_headline_verdict(proof)}",
         "",
@@ -842,11 +936,16 @@ def render_junit(proof: Dict[str, Any]) -> str:
         verdict = entry["verdict"]
         counts_body = _jesc(json.dumps(entry["counts"], sort_keys=True))
         failures = errors = 0
-        case = f'    <testcase classname="hotato.prove" name="{_jesc(lane)}">'
+        name = lane
+        if lane in ("contracts", "variants") and _em.of(proof) == _em.DEMO:
+            name += ": " + _em.LINE[_em.DEMO]
+        case = f'    <testcase classname="hotato.prove" name="{_jesc(name)}">'
         if verdict == VERDICT_FAIL:
             failures = 1
             reason = (f"the {lane} lane failed: "
                       f"{_counts_cell(entry['counts'])}")
+            if entry.get("failed_because"):
+                reason += f"; {entry['failed_because']}"
             case += (f'\n      <failure message="{_jesc(reason)}">'
                      f"{counts_body}</failure>\n    ")
         elif verdict != VERDICT_PASS:
@@ -859,7 +958,7 @@ def render_junit(proof: Dict[str, Any]) -> str:
             case += (f'\n      <error message="{_jesc(reason)}">'
                      f"{counts_body}</error>\n    ")
         case += "</testcase>"
-        suites.append((lane, case, failures, errors, entry))
+        suites.append((name, case, failures, errors, entry))
     total_failures = sum(s[2] for s in suites)
     total_errors = sum(s[3] for s in suites)
     out = [
@@ -868,15 +967,15 @@ def render_junit(proof: Dict[str, Any]) -> str:
         f'tests="{len(suites)}" failures="{total_failures}" '
         f'errors="{total_errors}">',
     ]
-    for lane, case, failures, errors, entry in suites:
-        suite_name = lane
+    for name, case, failures, errors, entry in suites:
+        suite_name = name
         props = None
-        mode = _em.of(proof) if lane == "contracts" else None
+        mode = _em.of(proof) if entry["lane"] == "contracts" else None
         if mode is not None:
             suite_name = {_em.FROZEN: "contracts (stored clips, agent not run)",
-                          _em.REPLAY: "contracts (replayed against the agent)"}.get(mode, lane)
+                          _em.REPLAY: "contracts (replayed against the agent)"}.get(mode, name)
             props = ('    <properties><property name="hotato.evidence" '
-                     f'value="{mode}"/></properties>')
+                     f'value="{_em.REPLAY if mode == _em.DEMO else mode}"/></properties>')
         out.append(f'  <testsuite name="{_jesc(suite_name)}" tests="1" '
                    f'failures="{failures}" errors="{errors}">')
         if props:

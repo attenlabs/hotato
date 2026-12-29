@@ -480,11 +480,11 @@ def test_agent_stopped_is_counted_when_the_agent_yields(tmp_path, monkeypatch):
     assert ">1 of 1<" in html and "before stopping" in html
 
 
-def test_a_prompt_yield_is_not_described_as_an_agent_that_will_not_stop(
+def test_a_stop_for_one_short_word_is_a_note_on_the_page_and_no_incident(
         tmp_path, monkeypatch):
-    """fd-02: the agent stopped for a short caller sound within the scanner's
-    yield_ok_sec. The card says so, not "will not stop", and suggests no
-    slow-yield setting."""
+    """fd-02: the agent stopped for a short caller word within the scanner's
+    yield_ok_sec: right for a "stop", wrong for a "yes", so the page asks the
+    reader to listen and counts nothing."""
     from importlib import resources
 
     monkeypatch.chdir(tmp_path)
@@ -494,7 +494,9 @@ def test_a_prompt_yield_is_not_described_as_an_agent_that_will_not_stop(
     result, html = autopsy_mod.run_autopsy(path, embed_audio=False)
     barge = [i for i in result["incidents"]
              if i["scan_kind"] == "overlap_while_agent_talking"]
-    assert barge and barge[0]["agent_reaction"]["went_silent_within_search"]
+    assert not barge
+    assert [s["t_sec"] for s in result["short_stops"]] == [2.0]
     assert "will not stop" not in html
-    assert "The agent stopped for a short caller sound" in html
+    assert "the agent stopped for one short word, not counted" in html
+    assert "listen at 2.00 s" in html
     assert "too slowly" not in html.lower()

@@ -49,6 +49,7 @@ import math
 import os
 from typing import List, Optional, Tuple
 
+from ._advice import quote_path
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import VADParams, energy_vad, first_active_sec
@@ -215,6 +216,13 @@ LOW_SIGNAL_WARNING_PREFIX = "signal level very low"
 
 CAUTION_RECOMMENDATION = "scan with caution"
 
+
+def input_warnings(report: Optional[dict]) -> List[str]:
+    """The warnings about the recording that every output of a call repeats."""
+    return [w for w in (report or {}).get("warnings") or []
+            if w.startswith((NEAR_DUPLICATE_WARNING_PREFIX, LOW_SIGNAL_WARNING_PREFIX))]
+
+
 # --- K6: verdict eligibility, distinct from candidate/scan eligibility ------
 # ``scorable`` (aliased below as ``candidate_eligible``) says the audio is
 # usable at all: separated tracks, enough activity on each side -- the bar
@@ -272,15 +280,10 @@ VERDICT_LEAKAGE_DB = {
 # every measured distinct-speaker overlap (pure tones or broadband voices) stays
 # below ~0.05, so the exact bar is not sensitive.
 WAVEFORM_LEAKAGE_MIN_CORR = 0.5
-# Pure-Python fallback (used only when numpy is absent) bounds: the numpy path
-# scans the full lag range via FFT; the fallback correlates a bounded span,
-# anchored at the first both-active region, over a tight lag window around the
-# envelope's best lag (which localizes the true delay to within +/- half a hop).
-# Both paths separate a copy (~1.0) from independent speech (~0) by a wide
-# margin; only the exact value differs, never the copy-vs-independent verdict.
+# Always measure the same span and lags. A whole-call FFT normalizes by
+# unrelated speech outside this window and can reverse the verdict at 0.5.
 _WF_LAG_PAD_HOPS = 1
 _WF_MAX_SPAN_SEC = 0.75
-_WF_NUMPY_MAX_SEC = 600.0
 
 # The reason a verdict-ineligible consumer emits in place of a real
 # did_yield/seconds_to_yield/talk_over_sec/verdict. Stable wording: consumers
@@ -290,18 +293,24 @@ VERDICT_INELIGIBLE_REASON = (
     "or supply provider metadata"
 )
 LEAKAGE_REASON = "cross-channel leakage; export the two voices separately"
+NO_SPEECH_REASONS = {
+    "caller": "caller channel has no detected speech",
+    "agent": "agent channel has no detected speech",
+}
 
-# The reason the `run` / MCP run gate emits when it refuses a verdict for
-# genuine CROSS-CHANNEL LEAKAGE (the principled, correlation-based signal: one
-# channel carries a delayed COPY of the other, so the raw waveforms correlate).
-# Distinct from VERDICT_INELIGIBLE_REASON: a leak is a physical audio defect, so
-# the fix is the audio path, NOT confirming the channel mapping. Genuine leakage
-# refuses the verdict (fail-closed, exit 2) on `run` and the MCP run tool.
+# The reason the `run` / MCP run gate emits when one channel looks like it
+# carries the other. Two measures lead here: correlated raw waveforms, and the
+# level ratio alone, which a constant offset on one channel also trips. So the
+# text names what was seen and what to check, never a proven copy.
+# Distinct from VERDICT_INELIGIBLE_REASON: the fix is the audio path, NOT
+# confirming the channel mapping. The verdict is refused (exit 2) on `run`, the
+# MCP run tool and a severity gate.
 CROSSTALK_VERDICT_REASON = (
-    "cross-channel leakage detected: one channel carries a delayed copy of the "
-    "other (the raw waveforms correlate), so the yield/hold verdict cannot be "
-    "trusted; fix the audio path (echo cancellation / channel separation) "
-    "before scoring"
+    "possible cross-channel leakage: the levels or waveforms of the two "
+    "channels look like one voice bleeding into the other, so the yield/hold "
+    "verdict cannot be trusted; check echo cancellation, channel separation "
+    "and a constant offset on one channel, then export the two voices "
+    "separately"
 )
 
 # The non-fatal channel-mapping CAVEAT the possible-swap heuristic attaches.
@@ -391,6 +400,24 @@ def _wav_header(path: str) -> Tuple[int, int]:
         ) from exc
 
 
+def _validated_shape(path: str) -> Tuple[int, int, int]:
+    """Validate the entire recording without keeping its samples.
+
+    Even outside a requested clip a float WAV can contain non-finite
+    samples. Keep the reader's checks, not just the header dimensions.
+    """
+    from .errors import wav_read
+
+    with wav_read(path) as wf:
+        count = wf.getnframes()
+        stride = wf.getnchannels() * wf.getsampwidth()
+        for start in range(0, count, 65536):
+            size = min(65536, count - start)
+            if len(wf.readframes(size)) != size * stride:
+                raise ValueError(f"{path!r} is truncated or corrupt")
+        return wf.getnchannels(), wf.getframerate(), count
+
+
 class _LazyChannels:
     """Two channels of a recording read on demand, a slice at a time, so the
     sample-level leakage check (the only step that needs raw samples, and only
@@ -455,13 +482,10 @@ def _waveform_copy_corr(caller, agent, sample_rate: int, env_lag_sec: float,
     corroboration the whole-clip RMS-ENVELOPE coherence lacks -- the envelope
     cosine reads high for any overlapping activity, copy or not.
 
-    Deterministic and network-free. numpy-accelerated (full-range FFT
-    cross-correlation) when numpy is importable; otherwise a bounded pure-Python
-    fallback that correlates a capped span, anchored at the first both-active
-    region, over a tight lag window around ``env_lag_sec`` (the envelope's best
-    lag localizes the true delay to within ~half a hop). Both paths separate a
-    copy (~1.0) from independent speech (~0) by a wide margin."""
-    from ._engine.audio import _np
+    Correlate at most ``_WF_MAX_SPAN_SEC`` from the first both-active frame,
+    within ``_WF_LAG_PAD_HOPS`` hops of the envelope's best lag. This bounds
+    the cost independently of recording length, with or without numpy."""
+    from operator import mul
 
     n = min(len(caller), len(agent))
     if n == 0:
@@ -469,41 +493,6 @@ def _waveform_copy_corr(caller, agent, sample_rate: int, env_lag_sec: float,
     max_lag = min(int(round(max_lag_sec * sample_rate)), n - 1)
     if max_lag < 0:
         return 0.0
-    # numpy correlates the whole signal; beyond ten minutes that is a memory
-    # spike, so a long call takes the bounded windowed path below instead.
-    if _np is not None and n <= int(_WF_NUMPY_MAX_SEC * sample_rate):
-        c = _np.asarray(caller[:n], dtype=float)
-        a = _np.asarray(agent[:n], dtype=float)
-        nc = float(_np.sqrt(_np.dot(c, c)))
-        na = float(_np.sqrt(_np.dot(a, a)))
-        if nc <= 0.0 or na <= 0.0:
-            return 0.0
-        size = 1
-        while size < 2 * n:
-            size *= 2
-        # corr[k] = sum_i c[i] * a[i - k] (caller lagging agent by k); zero-pad to
-        # >= 2n so the negative-index wrap lands in the zero pad (no contamination).
-        corr = _np.fft.irfft(_np.fft.rfft(c, size) * _np.conj(_np.fft.rfft(a, size)),
-                             size)
-        return float(_np.abs(corr[:max_lag + 1]).max() / (nc * na))
-    return _waveform_copy_corr_py(
-        caller, agent, n, sample_rate, max_lag, env_lag_sec, hop_sec,
-        caller_active, agent_active,
-    )
-
-
-def _waveform_copy_corr_py(caller, agent, n: int, sample_rate: int, max_lag: int,
-                           env_lag_sec: float, hop_sec: float,
-                           caller_active: List[bool],
-                           agent_active: List[bool]) -> float:
-    """stdlib fallback for ``_waveform_copy_corr`` (no numpy): a bounded, windowed
-    sample-level cross-correlation. Correlates at most ``_WF_MAX_SPAN_SEC`` of
-    audio from the first both-active frame (a copy relationship holds throughout
-    its source's activity, so a bounded slice is representative and the cost is
-    independent of recording length) over lags within +/- ``_WF_LAG_PAD_HOPS``
-    hops of the envelope's best lag."""
-    from operator import mul
-
     hop_samp = max(1, int(round(hop_sec * sample_rate)))
     nf = min(len(caller_active), len(agent_active))
     f0 = next((f for f in range(nf)
@@ -936,7 +925,8 @@ def trust_report(
     streaming frame pass this report makes is stored under ``"frames"``
     (the ``scan.windowed_frame_rms`` tuple), so a caller that scans the same
     file next (``scan.scan_recording(..., frames=...)``) does not decode it
-    again. Left untouched for a mono recording.
+    again. For exactly two channels, ``stereo_clipping`` holds the unrounded
+    caller/agent fractions for acoustic reporting. Untouched for mono.
     """
     from .core import _read_wav  # hardened WAV reader; reused, never reimplemented
 
@@ -948,10 +938,14 @@ def trust_report(
     source = os.path.basename(path)
     # A two-channel recording is read in ONE bounded streaming pass further
     # down (frame energy, peak, clipping and identity together), so a long call
-    # never sits in memory; only the header is read here. A single channel
-    # keeps the whole-signal read (the opt-in diarizer needs the samples).
+    # never sits in memory; only the header is read here. Only an opt-in
+    # mono diarizer needs the entire signal.
     n_channels, header_rate = _wav_header(path)
-    if n_channels < 2:
+    if n_channels < 2 and not diarize:
+        _, sample_rate, count = _validated_shape(path)
+        duration = round(count / sample_rate, 3)
+        signal = None
+    elif n_channels < 2:
         signal = _read_wav(path)
         sample_rate = signal.sample_rate
         duration = round(signal.num_samples / signal.sample_rate, 3)
@@ -1055,6 +1049,8 @@ def trust_report(
     a_peak = stats.get("peak_agent", 0.0)
     c_clip = stats.get("clipped_caller", 0) / n_samples if n_samples else 0.0
     a_clip = stats.get("clipped_agent", 0) / n_samples if n_samples else 0.0
+    if frames_out is not None and n_channels == 2:
+        frames_out["stereo_clipping"] = (c_clip, a_clip)
     base["recording"]["clipping"] = {
         "caller": _clip_block(c_peak, c_clip),
         "agent": _clip_block(a_peak, a_clip),
@@ -1201,7 +1197,7 @@ def trust_report(
         low_msg = (
             f"{LOW_SIGNAL_WARNING_PREFIX} (loudest channel peaks at "
             f"{loudest_peak_dbfs:.1f} dBFS); timing may be underestimated -- "
-            "re-capture at a higher input level for an exact measurement"
+            "record the call again at a higher input level"
         )
         warnings.append(low_msg)
         caution_reasons.append(low_msg)
@@ -1226,10 +1222,10 @@ def trust_report(
         )
         next_step = NEXT_STEP_DUAL_CHANNEL
     elif not caller["has_speech"]:
-        reason = "caller channel has no detected speech"
+        reason = NO_SPEECH_REASONS["caller"]
         next_step = NEXT_STEP_CHANNEL_MAP
     elif not agent["has_speech"]:
-        reason = "agent channel has no detected speech"
+        reason = NO_SPEECH_REASONS["agent"]
         next_step = NEXT_STEP_CHANNEL_MAP
     elif not caller["enough_activity"]:
         reason = (
@@ -1320,6 +1316,7 @@ def _clip_block(peak: float, clipped_fraction: float) -> dict:
 def mark_verdict_refused(row: dict, report: dict) -> None:
     """Keep the cause on saved rows so pin can explain the same refusal."""
     row["verdict_eligible"] = False
+    row.pop("noise_verdict_refused", None)     # this refusal outranks the noise
     if report.get("channel_map_confirmed") and report.get("crosstalk_verdict_refused"):
         row["crosstalk_verdict_refused"] = True
 
@@ -1471,7 +1468,14 @@ def not_scorable_message(path: str, report: dict) -> str:
     next_step = report.get("next_step")
     if next_step:
         parts.append(f"Next step: {next_step}.")
-    parts.append(f"Full input-health report: hotato check {path} --trust-only")
+    command = f"hotato check {quote_path(path)} --trust-only"
+    channels = report.get("channels") or {}
+    caller = (channels.get("caller") or {}).get("channel")
+    agent = (channels.get("agent") or {}).get("channel")
+    if (caller is not None and agent is not None and
+            ((caller, agent) != (0, 1) or report.get("channel_map_confirmed"))):
+        command += f" --caller-channel {caller} --agent-channel {agent}"
+    parts.append(f"Full input-health report: {command}")
     return " ".join(parts)
 
 

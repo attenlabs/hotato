@@ -227,6 +227,13 @@ def test_unknown_id_is_refused(tmp_path, monkeypatch, capsys):
     assert _no_bundles()
 
 
+@pytest.mark.parametrize("ref", ["apx-000000000000#2", "apx-000000000000"])
+def test_unknown_id_names_the_same_incident_in_its_command(ref, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli._dispatch(["pin", ref]) == 2
+    assert f"hotato pin {ref} --from PATH-TO-THAT-FOLDER" in capsys.readouterr().err
+
+
 def test_rank_out_of_range_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "call.wav"

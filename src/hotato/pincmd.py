@@ -45,12 +45,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 from typing import Optional
 
 from . import autopsy as _autopsy
 from . import incident_actions as _rule
 from . import trust as _trust
+from ._advice import quote_path
 from ._engine.score import ScoreConfig as _ScoreConfig
 from .errors import open_regular as _open_regular
 
@@ -99,14 +99,16 @@ def parse_pin_ref(ref: str):
     return m.group(1), rank
 
 
-def _load_envelope(apx: str, from_dir: str) -> dict:
+def _load_envelope(apx: str, rank: Optional[int], from_dir: str) -> dict:
     env_path = os.path.join(from_dir, f"autopsy-{apx}.json")
     if not os.path.isfile(env_path):
+        # Without its rank the id means the top critical one, maybe another.
+        ref = apx if rank is None else f"{apx}#{rank}"
         raise ValueError(
             f"unknown autopsy id {apx}: it is not in {from_dir!r}. hotato check "
             "saves each finding in hotato-output/ inside the folder where you "
             "ran it. Run pin from that folder, or type: "
-            f"hotato pin {apx} --from PATH-TO-THAT-FOLDER/hotato-output\n"
+            f"hotato pin {ref} --from PATH-TO-THAT-FOLDER/hotato-output\n"
             "No finding yet? Run: hotato check RECORDING"
         )
     try:
@@ -176,6 +178,24 @@ def _resolve_incident(doc: dict, apx: str, rank: Optional[int]) -> dict:
     return matches[0]
 
 
+def pin_limits(chosen, max_time_to_yield_sec, max_talk_over_sec):
+    """Apply the public pin defaults to either form of incident ref."""
+    if chosen == "yield":
+        if max_time_to_yield_sec is None:
+            max_time_to_yield_sec = DEFAULT_MAX_TIME_TO_YIELD_SEC
+        if max_talk_over_sec is None:
+            max_talk_over_sec = DEFAULT_MAX_TALK_OVER_SEC
+        for flag, val in (("--max-time-to-yield", max_time_to_yield_sec),
+                          ("--max-talk-over", max_talk_over_sec)):
+            if not (val > 0):
+                raise ValueError(f"{flag} must be a positive number of seconds")
+    elif max_time_to_yield_sec is not None or max_talk_over_sec is not None:
+        raise ValueError("--max-time-to-yield and --max-talk-over bound a "
+                         "yield; they do not apply to --expect hold")
+
+    return max_time_to_yield_sec, max_talk_over_sec
+
+
 def run_pin(
     ref: str,
     *,
@@ -197,7 +217,7 @@ def run_pin(
     from . import contract as _contract
 
     apx, rank = parse_pin_ref(ref)
-    doc = _load_envelope(apx, from_dir)
+    doc = _load_envelope(apx, rank, from_dir)
     inc = _resolve_incident(doc, apx, rank)
     rank = int(inc["rank"])
 
@@ -224,7 +244,7 @@ def run_pin(
     caller_ch = 0 if caller_ch is None else int(caller_ch)
     agent_ch = mapping.get("agent_channel")
     agent_ch = (0 if caller_ch == 1 else 1) if agent_ch is None else int(agent_ch)
-    if _autopsy.autopsy_id(source_path, caller_ch) != apx:
+    if _autopsy.autopsy_id(source_path, caller_ch, doc.get("min_gap_sec", 2.0)) != apx:
         raise ValueError(
             f"the recording {source_path!r} changed since the autopsy: its "
             f"bytes no longer hash to {apx}, so this pin would bind a "
@@ -247,18 +267,8 @@ def run_pin(
 
     scan_kind = inc["scan_kind"]
 
-    if chosen == "yield":
-        if max_time_to_yield_sec is None:
-            max_time_to_yield_sec = DEFAULT_MAX_TIME_TO_YIELD_SEC
-        if max_talk_over_sec is None:
-            max_talk_over_sec = DEFAULT_MAX_TALK_OVER_SEC
-        for flag, val in (("--max-time-to-yield", max_time_to_yield_sec),
-                          ("--max-talk-over", max_talk_over_sec)):
-            if not (val > 0):
-                raise ValueError(f"{flag} must be a positive number of seconds")
-    elif max_time_to_yield_sec is not None or max_talk_over_sec is not None:
-        raise ValueError("--max-time-to-yield and --max-talk-over bound a "
-                         "yield; they do not apply to --expect hold")
+    max_time_to_yield_sec, max_talk_over_sec = pin_limits(
+        chosen, max_time_to_yield_sec, max_talk_over_sec)
 
     cid = contract_id or f"pin-{apx[4:]}-{rank}-{inc['kind_key']}"
     result = _contract.create_contract(
@@ -293,11 +303,8 @@ def run_pin(
         # measurement so the two numbers are never read as a disagreement
         "check_overlap_sec": (inc.get("measurements") or {}).get("overlap_sec"),
     }
-    result["prove"] = f"hotato prove --contracts {shlex.quote(out_dir)}"
-    from .demo_agent import demo_replay_target
-    result["prove_replay"] = (
-        f"{result['prove']} --replay-agent "
-        f"{shlex.quote(demo_replay_target('--fixed'))}")
+    result["prove"] = f"hotato prove --contracts {quote_path(out_dir)}"
+    result["prove_replay"] = f"{result['prove']} --replay-agent demo"
     return result
 
 
@@ -373,14 +380,14 @@ def render_text(result: dict) -> str:
                            result),
         "",
         "To test your agent, replay: hotato prove --contracts "
-        f"{shlex.quote(os.path.dirname(result['dir'].rstrip('/')) or '.')} "
+        f"{quote_path(os.path.dirname(result['dir'].rstrip('/')) or '.')} "
         "--replay-agent 'cmd:<your agent>'",
         "(plain `hotato prove --contracts ...` only re-scores this stored "
         "clip; it does not run your agent)",
         "try it with the bundled stand-in agent (it yields):",
         f"  {result['prove_replay']}",
-        "for your own agent, replace the cmd: part with the command that "
-        "runs it (docs/REPLAY.md).",
+        "for your own agent, use the cmd: form above: "
+        "https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md",
     ]
     return "\n".join(lines)
 

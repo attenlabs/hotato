@@ -213,17 +213,37 @@ def _configure_metrics(args) -> None:
     _metrics.configure_autoload(getattr(args, "metrics", None) or ())
 
 
+def _check_refusal(path):
+    """Why plain `hotato check` refuses this recording (exit 2), else None."""
+    from ..autopsy import run_autopsy
+    from ..cli import _not_judged
+
+    try:
+        call, _html = run_autopsy(path, hide_source=True)
+    except ValueError as exc:
+        why = getattr(exc, "reason", None) or str(exc)
+    else:
+        if not _not_judged(call, False):
+            return None
+        why = call["signal_check"]["message"]
+    return f"hotato check refuses this recording: {why}"
+
+
 def _assert(args) -> int:
     from .. import assert_ as A
     from .. import errors as _errors
 
     _configure_metrics(args)
-    timing = None
+    timing = refused = None
     if args.stereo:
         from ..core import run_single
         timing = run_single(stereo=args.stereo)["events"]
+        refused = _check_refusal(args.stereo)
+        if refused:
+            timing = None
     ctx = A.build_context(transcript=None, transcript_path=args.transcript,
                           trace_path=args.trace, timing=timing)
+    ctx.timing_refused = refused
     packs = list(args.pack or [])
     if not args.assertions and not packs:
         raise ValueError("pass --assertions FILE and/or one or more --pack NAME")

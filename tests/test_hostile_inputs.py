@@ -297,7 +297,7 @@ def test_fifo_contract_pack_is_refused_not_hung(tmp_path):
     assert rc == 0
     bundle = out / "t1.hotato"
     import glob
-    wavs = glob.glob(str(bundle / "**" / "*.wav"), recursive=True)
+    wavs = sorted(glob.glob(str(bundle / "**" / "*.wav"), recursive=True))
     assert wavs, "expected a bundled wav to replace with a FIFO"
     os.remove(wavs[0])
     os.mkfifo(wavs[0])

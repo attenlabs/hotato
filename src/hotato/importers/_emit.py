@@ -37,6 +37,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from .._advice import quote_path
 from ..scenario import IMPORTED_GOAL_TYPE
 from ._common import (
     Described,
@@ -700,19 +701,19 @@ def _next_steps(report: Dict[str, Any]) -> List[str]:
                  "needed")
     if not cases:
         if rubrics_file:
-            lines.append(f"  hotato judge run --rubrics {rubrics_file} --transcript CALL.json")
+            lines.append(f"  hotato judge run --rubrics {quote_path(rubrics_file)} --transcript CALL.json")
             lines.append("    scores a call's transcript with the imported metrics (needs a local "
                          "model)")
         return lines
     pick = (ready or needy)[0]
-    lines.append(f"  hotato simulate {pick['files']['scenario']} "
+    lines.append(f"  hotato simulate {quote_path(pick['files']['scenario'])} "
                  "--chat http://127.0.0.1:8080/chat --out sim")
     lines.append("    the imported caller against your agent: put your agent's chat endpoint in "
                  "the URL (add --egress-opt-in when it is not on this machine)"
                  + ("" if ready else ", after you write the caller's words"))
     judge = pick["files"].get("rubrics") or rubrics_file
     if judge:
-        lines.append(f"  hotato judge run --rubrics {judge} --transcript sim/chat-transcript.json")
+        lines.append(f"  hotato judge run --rubrics {quote_path(judge)} --transcript sim/chat-transcript.json")
         lines.append("    then score that conversation (needs a local model)")
     lines.append("hotato suite run is offline and never contacts your agent: it is not a test of "
                  "your agent.")

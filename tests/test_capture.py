@@ -161,16 +161,16 @@ def test_setup_elevenlabs_names_record_voice_mono_and_ends_with_the_pull(capsys)
 def test_setup_synthflow_names_save_recordings_mono_and_ends_with_the_pull(capsys):
     """Synthflow setup names the documented Save Recordings setting and its API
     field, says the recording is mono and that listing calls needs
-    SYNTHFLOW_MODEL_ID, gives the recording endpoint that replaces the
-    deprecated recording_url, and ends with the pull command;
+    SYNTHFLOW_MODEL_ID, names the recording endpoint the pull uses (not the
+    recording_url that stopped downloading), and ends with the pull command;
     `connect --setup synthflow` folds to the same text."""
     assert "synthflow" in cap.SETUP_STACKS
     assert "synthflow" not in cap.STACKS  # setup only; capture stays the five
     text = cap.setup_text("synthflow")
     assert "Save Recordings" in text
     assert "/v2/assistants/" in text and '{"is_recording": true}' in text
-    assert "deprecated recording_url" in text
-    assert "/v2/calls/CALL_ID/recording" in text
+    assert "recording_url" not in text
+    assert "/v2/calls/<call-id>/recording" in text
     for env_name in cap.CONNECT_SPECS["synthflow"]["env"].values():
         assert env_name in text
     assert "Listing calls needs SYNTHFLOW_MODEL_ID" in text

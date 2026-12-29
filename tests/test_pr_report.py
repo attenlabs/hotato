@@ -185,15 +185,126 @@ def test_contract_embedded_assertions_are_a_separate_row():
     doc = _fix("contract-verify.head.json")
     doc["results"][2]["assertions"] = {
         "exit_code": 1,
-        "results": [{"id": "said-refund", "status": "FAIL",
-                     "reason": "phrase not found"}],
+        "results": [{"id": "said-refund", "status": "FAIL", "kind": "phrase",
+                     "reason": "regex 'PRIVATE' not found",
+                     "public_reason": "A required phrase was missing."}],
     }
     units = {u["key"]: u for u in R.units_of(doc)}
     # the timing axis is untouched; the assertion axis is its own row
     assert units["refund-yield"]["status"] == "PASS"
     row = units["refund-yield#assertions"]
     assert row["status"] == "FAIL"
-    assert "said-refund: phrase not found" == row["evidence"]
+    assert "said-refund: A required phrase was missing." == row["evidence"]
+
+
+PRIVATE = "PRIVATEEXAMPLE"
+
+
+def _failed_check(**extra):
+    return dict({"id": "a", "kind": "state", "status": "FAIL",
+                 "dimension": "outcome", "reason": f"filter {PRIVATE}"}, **extra)
+
+
+def _docs_with_a_failed_check(**extra):
+    row = _failed_check(**extra)
+    suite_test = {
+        "test_id": "case", "status": "fail", "dimensions": {"outcome": "FAIL"},
+        "dim_counts": {}, "dim_reason": {"outcome": f"state: {row['reason']}"},
+        "dim_failure_kind": {"outcome": "state"},
+        "dim_public_reason": ({"outcome": row["public_reason"]}
+                              if row.get("public_reason") else {})}
+    contract = _fix("contract-verify.head.json")
+    contract["results"][2]["assertions"] = {"exit_code": 1, "results": [row]}
+    return {
+        "suite": {"kind": "hotato.suite-run", "suite_id": "s", "exit_code": 1,
+                  "simulator_invalid": [], "tests": [suite_test]},
+        "test": {"kind": "hotato.test-run", "test_id": "t", "exit_code": 1,
+                 "assertions": {"results": [row]}},
+        "contract": contract,
+    }
+
+
+@pytest.mark.parametrize("name", ["suite", "test", "contract"])
+@pytest.mark.parametrize("extra,said", [
+    ({"public_reason": "The share-safe sentence."}, "The share-safe sentence."),
+    # a result file from before public_reason existed: a sentence for the kind
+    ({}, "The declared post-call state was not satisfied."),
+])
+def test_a_failed_check_is_quoted_by_its_share_safe_reason_only(name, extra, said):
+    body = R.render_pr_report(_docs_with_a_failed_check(**extra)[name])
+    assert "## hotato: FAIL" in body
+    assert said in body
+    assert PRIVATE not in body
+
+
+@pytest.mark.parametrize("extra,said", [
+    ({"public_reason": "The share-safe sentence."}, "The share-safe sentence."),
+    ({}, "see suite-run.json"),
+])
+def test_the_suite_junit_file_never_quotes_the_raw_reason(extra, said):
+    from hotato import suite_run
+    xml = suite_run.render_report_junit(_docs_with_a_failed_check(**extra)["suite"])
+    assert "<failure " in xml and said in xml
+    assert PRIVATE not in xml
+
+
+@pytest.mark.parametrize("folder,shown", [
+    (f"/home/{PRIVATE}/contracts", "contracts"),
+    (f"/home/{PRIVATE}/contracts/", "contracts"),
+    (f"C:\\Users\\{PRIVATE}\\contracts", "contracts"),
+    (f"C:/Users/{PRIVATE}/contracts", "contracts"),
+    (f"\\\\{PRIVATE}\\share\\contracts", "contracts"),
+    (f"../{PRIVATE}/contracts", "contracts"),
+    ("ci/contracts", "ci/contracts"), ("contracts", "contracts"),
+    (".", "."), ("/", "."), ("..", "."),
+])
+@pytest.mark.parametrize("root", [None, "/artifact"])
+def test_no_absolute_path_reaches_the_report(folder, shown, root):
+    doc = _fix("contract-verify.head.json")
+    doc["dir"] = folder
+    assert f"Contract verification of `{shown}`" in R.render_pr_report(doc)
+    record = folder.rstrip("/\\") + "/failure-record.md"
+    body = R.render_pr_report(doc, artifact_root=root,
+                              records={"greeting-hold": record},
+                              cards={"greeting-hold": record[:-3] + ".svg"})
+    assert "failure-record.md`" in body
+    assert PRIVATE not in body
+
+
+@pytest.mark.parametrize("folder,shown", [
+    (f"../../{PRIVATE} of x/", ""), (f"/home/{PRIVATE}/", ""), ("scenarios/", "scenarios/")])
+def test_an_unfilled_scenario_is_named_without_the_folders_above_it(folder, shown):
+    from hotato import suite_run
+    doc = _docs_with_a_failed_check()["suite"]
+    says = "not run: write what the caller says in caller.script[0].say of "
+    doc["tests"][0].update(status="refuse", dimensions={"outcome": None},
+                           reason=f"{says}{folder}e.scenario.json")
+    doc.update(exit_code=2, checks={"scored": 0})
+    body = R.render_pr_report(doc).replace("\\", "")
+    xml = suite_run.render_report_junit(doc)
+    for text in (body, xml):
+        assert f"{says}{shown}e.scenario.json" in text
+        assert PRIVATE not in text
+
+
+def test_a_fact_the_caller_never_states_is_named_without_its_value():
+    from hotato import scenario, simulate
+    doc = _load(os.path.join(ROOT, "tests", "fixtures", "action-consumer", "suite",
+                             "scenarios", "faq-store-hours.scenario.json"))
+    produced = simulate.render(doc, seed=1)
+    doc["facts"] = produced["facts"] = {"account": PRIVATE}
+    scenario.validate_scenario_doc(doc)
+    verdict = simulate.validate_simulation(doc, produced)
+    assert verdict["status"] == "SIMULATOR_INVALID"
+    assert "'account'" in verdict["reason"] and PRIVATE not in verdict["reason"]
+
+
+def test_a_file_under_the_artifact_root_keeps_its_relative_path(tmp_path):
+    root = str(tmp_path / PRIVATE)
+    record = os.path.join(root, "records", "x", "failure-record.md")
+    body = R.render_pr_report(_fix("contract-verify.head.json"), artifact_root=root,
+                              records={"greeting-hold": record})
+    assert "`records/x/failure-record.md`" in body and PRIVATE not in body
 
 
 def test_tampered_contract_is_red():
@@ -773,6 +884,7 @@ def test_renderer_imports_no_network_module():
 
 
 def _regen():
+    os.environ["HOTATO_NO_ATTRIBUTION"] = "1"  # as tests/conftest.py does
     os.makedirs(GOLDEN, exist_ok=True)
     for name, body in _golden_cases():
         with open(os.path.join(GOLDEN, name), "w", encoding="utf-8",

@@ -143,7 +143,8 @@ jobs:
 
   # The Pipecat observer runs against the real framework (the unit tests use
   # stand-in classes and cannot see Pipecat's own shutdown), and the replay targets
-  # against the real Pipecat and LiveKit message types. Skips elsewhere.
+  # against the real Pipecat and LiveKit message types. The one-line turn-taking checks
+  # run on both frameworks' own recorders. Skips elsewhere.
   pipecat:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -153,9 +154,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: 'pip'
-      - run: pip install -e ".[dev,pipecat]" livekit
-      - run: python -c "import pipecat, pipecat.frames.protobufs.frames_pb2, livekit.rtc"
-      - run: python -m pytest -q -rs tests/test_replay_stacks.py tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
+      - run: pip install -e ".[dev,pipecat]" livekit livekit-agents
+      - run: python -c "import pipecat, pipecat.evals.client, pipecat.frames.protobufs.frames_pb2, livekit.rtc, livekit.agents"
+      - run: python -m pytest -q -rs tests/test_replay_stacks.py tests/test_pipecat_observer_real_pipeline.py tests/test_integrations_real_recorders.py tests/test_integrations_pipecat_observer.py tests/test_integrations_pipecat.py
 
   # The tests of the optional speech detector, of the audio maths beside it and of the README
   # pictures: they skip without onnxruntime, numpy, av and Pillow, which no other job has.

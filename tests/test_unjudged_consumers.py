@@ -60,7 +60,9 @@ def test_export_missing_files(tmp_path):
     res = export.run_export(suite='barge-in', audio_dir=str(tmp_path), out_dir=str(out),
                             max_response_gap_sec=1)
     assert res['latency_sla']['passed'] is None
-    assert json.loads((out / 'envelope.json').read_text()) == res['env']
+    saved = json.loads((out / 'envelope.json').read_text())
+    assert saved.pop('process_exit_code') == 2  # nobody judged it
+    assert saved == res['env']
     with (out / 'events.csv').open() as f:
         rows = list(csv.DictReader(line for line in f if not line.startswith('#')))
     assert len(rows) == res['env']['summary']['not_scorable']

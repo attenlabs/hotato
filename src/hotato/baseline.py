@@ -36,6 +36,7 @@ import json
 import statistics
 from typing import Any, Dict, List, Tuple
 
+from . import _markdown as _md
 from .assert_ import parse_assertions_yaml
 from .errors import open_regular as _open_regular
 
@@ -307,12 +308,7 @@ def render_text(check: dict) -> str:
 
 # Same escape table as contract.render_verify_junit, kept local so this
 # module stays independent of the heavier contract import chain.
-_JUNIT_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;",
-                               '"': "&quot;"})
-
-
-def _jesc(s) -> str:
-    return str(s if s is not None else "").translate(_JUNIT_ESCAPE)
+_jesc = _md.xml
 
 
 def render_junit(check: dict, *,

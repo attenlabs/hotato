@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from hotato import __version__, cli, initcmd
+from hotato import __version__, cli, initcmd, initwire
 from tests._cli import cli_json
 
 
@@ -63,6 +63,17 @@ def test_generates_exactly_the_one_canonical_file(tmp_path, system):
 
 
 # --- content ----------------------------------------------------------------
+
+def test_every_generated_ci_file_says_a_pinned_test_holds_call_audio(tmp_path):
+    """Pinning writes the call into contracts/, the folder these files check, so
+    each one says who may be able to read it before anybody commits it."""
+    texts = {s: _generated_text(tmp_path / s, s) for s in initcmd.CI_SYSTEMS}
+    texts["github"] = initwire._workflow_text("hotato init --ci github")
+    texts["starter"] = initcmd._starter_workflow_yaml("vapi")
+    for name, text in texts.items():
+        assert "contains the call's audio" in text, name
+        assert "may hear that call" in text, name
+
 
 @pytest.mark.parametrize("system", initcmd.CI_SYSTEMS)
 def test_content_pins_the_current_version_and_the_gate(tmp_path, system):

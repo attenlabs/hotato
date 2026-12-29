@@ -70,13 +70,13 @@ def _role(value: Any) -> str:
 def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str, Any]]:
     from . import capture as _cap
 
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     cursor = None
     if since is not None:
         # The API refuses a window wider than 90 days; clamp to it.
         since = max(float(since), time.time() - _MAX_WINDOW_SEC)
     for _ in range(100):  # hard bound on pages
-        params = {"pageSize": str(max(1, min(int(limit) - len(out), 100)))}
+        params = {"pageSize": str(max(1, min(int(limit) - len(by_id), 100)))}
         if since is not None:
             params["fromDate"] = _cap._iso(since)
         if creds.get("agent_id"):
@@ -93,11 +93,13 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
                 item = {"id": str(c["callId"]), "created": _cap._as_epoch(c.get("created"))}
                 if c.get("agentId"):
                     item["agent_id"] = str(c["agentId"])
-                out.append(item)
+                by_id.setdefault(item["id"], item)
         cursor = _cursor_from(data.get("next"))
-        if len(out) >= limit or not rows or not cursor:
+        if len(by_id) >= limit or not rows or not cursor:
             break
-    return out
+    else:
+        _cap._page_limit_note(STACK, 100, len(by_id))
+    return list(by_id.values())
 
 
 def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,

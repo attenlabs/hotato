@@ -301,8 +301,8 @@ def purge(settings, sessions, *, now: Optional[dt.datetime] = None,
 
 
 def main(argv=None) -> int:
-    import argparse
-    p = argparse.ArgumentParser(prog="python -m hotato.cloud.retention",
+    from .._safe_args import SafeParser
+    p = SafeParser(prog="python -m hotato.cloud.retention",
                                 description="Apply every workspace's retention policy once.")
     p.add_argument("--dry-run", action="store_true", help="count what would go; change nothing")
     a = p.parse_args(argv)

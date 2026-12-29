@@ -9,13 +9,9 @@ prints `not pinnable: latency spike (silence timing)`
 instead: a yield/hold test measures what the agent does when the caller cuts
 in, so it cannot stand in for a silence.
 
-```bash
-hotato pin --promote .hotato/investigate-state.json#1 --expect yield
-```
-
-Use the number of a barge-in or talk-over row; the output prints the command
-only for those. Pinning any other row is refused with the rows that can be
-pinned (the rule is in `hotato.incident_actions`).
+The scan below prints a pin command for barge-in and talk-over rows only.
+Pinning any other row is refused with the rows that can be pinned (the rule is
+in `hotato.incident_actions`).
 
 The one decision that stays with you: which candidate is a bug, and whether
 the agent should have *yielded* (stopped) or *held* (kept talking through a
@@ -135,4 +131,4 @@ machine unless you pull it from your own stack
 - [CONTRACTS.md](CONTRACTS.md) -- the failure-contract bundle.
 - [TRUST.md](TRUST.md) -- the input-health scorability gate.
 - [RECAPTURE.md](RECAPTURE.md) -- the stronger, signed fresh-recapture claim.
-- CONVERSATION-TEST.md, SUITE-RUN.md -- the conversation-QA path.
+- [SIMULATE.md](SIMULATE.md) -- scripted callers and checks on what the agent did.

@@ -35,6 +35,7 @@ __all__ = [
     "CALLER_ROLE_ALIASES",
     "TRANSCRIPT_OVERLAP_REASON",
     "load_transcript_segments",
+    "transcript_segments",
     "transcript_to_timelines",
     "score_transcript_timelines",
     "apply_transcript_honesty_gate",
@@ -69,7 +70,12 @@ def load_transcript_segments(path: str) -> List[dict]:
     level under ``transcript``). Routed through
     :func:`hotato.errors.load_json_file`, so a FIFO/named-pipe path raises at
     once instead of blocking forever."""
-    doc = _load_json_file(path)
+    return transcript_segments(_load_json_file(path), path)
+
+
+def transcript_segments(doc, path: str) -> List[dict]:
+    """The turns of an already loaded transcript document (the shapes of
+    :func:`load_transcript_segments`); ``path`` names it in the error."""
     if isinstance(doc, list):
         return list(doc)
     if isinstance(doc, dict):

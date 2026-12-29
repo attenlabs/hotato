@@ -46,10 +46,12 @@ def _account_url(creds: dict) -> str:
 def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str, Any]]:
     from . import capture as _cap
 
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     offset = 0
+    # One page size for every page: with a smaller one, a recording that arrives
+    # meanwhile could make each page repeat the last row.
+    size = max(1, min(int(limit), 20))
     for _ in range(500):  # hard bound on pages (20 per page)
-        size = max(1, min(int(limit) - len(out), 20))
         params = {"limit": str(size), "offset": str(offset)}
         if since is not None:
             since = max(float(since), time.time() - _MAX_WINDOW_SEC)
@@ -61,14 +63,16 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
             raise _cap._bad_payload(STACK, "objects[] array of recordings")
         for r in rows:
             if isinstance(r, dict) and r.get("recording_id"):
-                out.append({"id": str(r["recording_id"]),
-                            "created": _cap._as_epoch(str(r.get("add_time") or "").replace(" ", "T")
-                                                      or None)})
+                ident = str(r["recording_id"])
+                created = _cap._as_epoch(str(r.get("add_time") or "").replace(" ", "T") or None)
+                by_id.setdefault(ident, {"id": ident, "created": created})
         meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-        if len(out) >= limit or len(rows) < size or not meta.get("next"):
+        if len(by_id) >= limit or len(rows) < size or not meta.get("next"):
             break
         offset += len(rows)
-    return out
+    else:
+        _cap._page_limit_note(STACK, 500, len(by_id))
+    return list(by_id.values())
 
 
 def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,

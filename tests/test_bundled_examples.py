@@ -116,4 +116,6 @@ def test_demo_calls_keep_their_faults():
 
     r2, _ = run_autopsy(_demo("fd-02-backchannel-yielded"), embed_audio=False)
     got = sorted((i["kind"], i["severity"]) for i in r2["incidents"])
-    assert got == [("BARGE-IN", "WARNING"), ("DEAD AIR", "CRITICAL")]
+    # The stop for one short word is a note; the silence it left is the fault.
+    assert got == [("DEAD AIR", "CRITICAL")]
+    assert [s["t_sec"] for s in r2["short_stops"]] == [pytest.approx(2.00, abs=0.05)]

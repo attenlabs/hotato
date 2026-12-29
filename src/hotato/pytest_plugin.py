@@ -66,6 +66,25 @@ def pytest_addoption(parser):
     )
 
 
+def pytest_configure(config):
+    suite = config.getoption("hotato_suite")
+    if suite is not None and not suite.strip():
+        raise pytest.UsageError("--hotato-suite needs a non-empty name or no value")
+    for option in ("--hotato-suite-scenarios", "--hotato-suite-audio"):
+        directory = config.getoption(option)
+        if suite is not None and directory is not None and not directory.strip():
+            raise pytest.UsageError(f"{option} needs a non-empty directory path")
+
+
+def pytest_report_header(config):
+    """The directories may stand in addopts while only CI adds the gate, so say it, do not stop."""
+    if config.getoption("hotato_suite") is None:
+        idle = [o for o in ("--hotato-suite-scenarios", "--hotato-suite-audio")
+                if config.getoption(o) is not None]
+        if idle:
+            return f"hotato: no suite runs without --hotato-suite; ignored: {', '.join(idle)}"
+
+
 @pytest.fixture
 def hotato_score():
     """Score a recording (or a battery) and return the hotato JSON envelope.
@@ -109,7 +128,7 @@ def hotato_turn_taking():
 
 def pytest_sessionfinish(session, exitstatus):
     config = session.config
-    if hasattr(config, "workerinput"):  # run once on the xdist controller
+    if config.option.collectonly or hasattr(config, "workerinput"):
         return
     suite = config.getoption("hotato_suite")
     if not suite:

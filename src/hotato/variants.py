@@ -44,6 +44,7 @@ from . import noise_scenes as _scenes
 from . import replay as _replay
 from . import simulate_channel as _ch
 from . import simulate_voices as _voices
+from .pause import resumed_text
 
 __all__ = [
     "KINDS",
@@ -242,6 +243,9 @@ def _why(contract: Dict[str, Any], event: Dict[str, Any]) -> List[str]:
         to, lim = v.get("talk_over_sec"), pol.get("max_talk_over_sec")
         if to is not None and lim is not None and to > lim:
             why.append(f"agent talked over the caller for {to:.2f} s, limit {lim:g} s")
+        resumed = (event.get("signals") or {}).get("resumed_overlap_sec")
+        if resumed is not None:
+            why.append(f"agent {resumed_text(resumed)}")
     elif v.get("did_yield") is True:
         why.append("agent stopped when it should have kept talking")
     return why or ["verdict did not pass"]
@@ -286,6 +290,8 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
     check_noise_target(noise, replay["target"])
     rows: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
+    for bdir in _contract.discover_bundles(contracts_path):
+        _attest.require_known_rule(_contract._load_contract(bdir))  # before any paid call
     # A hosted target bills per call: say how many, refuse past the cap.
     if not replay.get("calls_reserved"):
         from .replay_hosted import check_call_budget
@@ -311,13 +317,15 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
         os.makedirs(out_dir, exist_ok=True)
         for spec in plan_variants(n, vseed, noise):
             row: Dict[str, Any] = {"contract": cid, "id": spec["id"],
-                                   "kind": spec["kind"]}
+                                   "kind": spec["kind"],
+                                   "expect": c["label"]["expected_behavior"]}
             if "scene" in spec:
                 row["scene"] = spec["scene"]["scene"]
             try:
                 built = build_variant(caller, rate, onset, spec)
             except ValueError as exc:
-                row.update(held=False, params=spec["params"],
+                row.update(held=False, scored=False, params=spec["params"],
+                           signal_issue="variant could not be built",
                            why=[f"variant could not be built: {exc}"])
                 rows.append(row)
                 continue
@@ -326,39 +334,47 @@ def run_variants(contracts_path: str, replay: Dict[str, Any], n: int, *,
             row["caller_sha256"] = hashlib.sha256(built["pcm"]).hexdigest()
             vwav = os.path.join(out_dir, spec["id"] + ".input.wav")
             ag = (agent + b"\x00" * len(built["pcm"]))[:len(built["pcm"])]
-            _replay._write_stereo(vwav, built["pcm"], ag, rate)
             out_wav = os.path.join(out_dir, spec["id"] + ".wav")
+            own_in, own_out = _replay.own_path(vwav), _replay.own_path(out_wav)
             try:
-                receipt = _replay.replay_call(
-                    vwav, replay["target"], out_wav=out_wav,
-                    contract_id=f"{cid}/{spec['id']}",
+                _replay._write_stereo(own_in, built["pcm"], ag, rate)
+                try:
+                    receipt = _replay.replay_call(
+                        own_in, replay["target"], out_wav=own_out,
+                        contract_id=f"{cid}/{spec['id']}",
+                        expect=c["label"]["expected_behavior"],
+                        onset_sec=built["onset_sec"], seed=replay.get("seed"),
+                        frame_ms=replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
+                        pace=replay.get("pace", "lockstep"),
+                        timeout=replay.get("timeout"),
+                        ws_connector=replay.get("ws_connector"),
+                        echo=built["echo"])
+                except _replay.ReplayError as exc:
+                    # Fixed words: this row goes into the proof, and the error can
+                    # hold what the agent printed.
+                    from .prove import _replay_issue
+                    row.update(held=False, replay_failed=True,
+                               why=[_replay_issue({"replay": {"error": str(exc)}})])
+                    rows.append(row)
+                    continue
+                if built["echo"] and receipt.get("echo"):
+                    # the delay can be raised to one frame; say what was used
+                    row["params"]["noise_scene"]["delay_ms"] = receipt["echo"]["delay_ms"]
+                pol = c["policy"]["pass_conditions"]
+                env = run_single(
+                    stereo=own_out, onset_sec=built["onset_sec"],
+                    gate_verdict_eligibility=bool(replay.get("compare_signals")),
                     expect=c["label"]["expected_behavior"],
-                    onset_sec=built["onset_sec"], seed=replay.get("seed"),
-                    frame_ms=replay.get("frame_ms", _replay.DEFAULT_FRAME_MS),
-                    pace=replay.get("pace", "lockstep"),
-                    timeout=replay.get("timeout"),
-                    ws_connector=replay.get("ws_connector"),
-                    echo=built["echo"])
-            except _replay.ReplayError as exc:
-                # Fixed words: this row goes into the proof, and the error can
-                # hold what the agent printed.
-                from .prove import _replay_issue
-                row.update(held=False, replay_failed=True,
-                           why=[_replay_issue({"replay": {"error": str(exc)}})])
-                rows.append(row)
-                continue
-            if built["echo"] and receipt.get("echo"):
-                # the delay can be raised to one frame; say what was used
-                row["params"]["noise_scene"]["delay_ms"] = receipt["echo"]["delay_ms"]
-            pol = c["policy"]["pass_conditions"]
-            env = run_single(
-                stereo=out_wav, onset_sec=built["onset_sec"],
-                gate_verdict_eligibility=bool(replay.get("compare_signals")),
-                expect=c["label"]["expected_behavior"],
-                stack=c["source"].get("stack"),
-                max_talk_over_sec=pol.get("max_talk_over_sec"),
-                max_time_to_yield_sec=pol.get("max_time_to_yield_sec"),
-                short_pauses_yield=_attest.short_pauses_yield(c))
+                    stack=c["source"].get("stack"),
+                    max_talk_over_sec=pol.get("max_talk_over_sec"),
+                    max_time_to_yield_sec=pol.get("max_time_to_yield_sec"),
+                    short_pauses_yield=_attest.short_pauses_yield(c),
+                    pause_tail_sec=_attest.pause_tail_sec(c))
+            finally:
+                try:
+                    _replay.move_own(own_in, vwav)
+                finally:
+                    _replay.move_own(own_out, out_wav)
             ev = env["events"][0]
             v = ev.get("verdict") or {}
             if ev.get("scorable") is False or not is_judged(ev):

@@ -35,10 +35,13 @@ hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
       first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/local/listen-apx-6b6440627a76.html
-  pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+  pin: apx-6b6440627a76  (incident apx-6b6440627a76#1)
+  local view: contains audio, not for sharing
 ```
 
-The block shows stdout. A notice on stderr also gives the installed demo path.
+The last line of stdout is omitted: a `--handoff` command, with the local path,
+that sends this call to engineering. A notice on stderr also gives the installed
+demo path.
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
@@ -46,6 +49,9 @@ Open the `report:` file in a browser to see both tracks and the talk-over.
 `check` writes `hotato-output/` into the current folder.
 
 ### 3. Find: check your own call, or pull one
+
+No recording? Skip to step 4. Otherwise replace `path/to/your-call.wav` and
+`call.wav` below with your recording's path.
 
 ```bash
 hotato check path/to/your-call.wav --platform vapi
@@ -75,8 +81,9 @@ hotato scan --from vapi      # or --from retell, --from twilio
 ```
 
 Export the platform's API key first (`VAPI_API_KEY`, `RETELL_API_KEY`, or
-`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`), or store it once with
-`hotato connect`. Every talk-over, missed barge-in, dead-air gap and latency
+`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`). To store it once, name the
+platform: `hotato connect vapi` (or `retell`, `twilio`; see
+[other platforms](CONNECT.md)). Every talk-over, missed barge-in, dead-air gap and latency
 spike is listed with its timestamp and an id.
 
 ### 4. Pin: turn the finding into a contract
@@ -100,11 +107,10 @@ created hotato contract: pin-6b6440627a76-1-barge-in
 To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
 (plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)
 try it with the bundled stand-in agent (it yields):
-  hotato prove --contracts contracts --replay-agent 'cmd:/usr/bin/python3 -m hotato.demo_agent --fixed'
-for your own agent, replace the cmd: part with the command that runs it (docs/REPLAY.md).
+  hotato prove --contracts contracts --replay-agent demo
+for your own agent, use the cmd: form above: https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md
 ```
 
-The interpreter path in the replay command depends on the installation.
 `stored clip within limits: False` is expected: the contract records a call that failed. No
 signing key is needed; without one the label is marked `asserted`. The two
 talk-over figures differ because they are two measurements: `check` counts the
@@ -112,7 +118,9 @@ overlap inside the caller's burst (2.48 s); the contract counts from the
 caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
 **A contract contains call audio.** Only commit recordings you have permission
-to share with everyone who can read the repository. Stage just the demo contract:
+to share with everyone who can read the repository. Skip the next two commands
+if you're outside a Git repository or it ignores `contracts/` (as the hotato
+checkout does at its root). Otherwise stage just the demo contract:
 
 ```bash
 git add contracts/pin-6b6440627a76-1-barge-in.hotato
@@ -130,7 +138,7 @@ FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   lane       verdict  counts
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
 proof: .hotato/proofs/proof/proof.json
-To test your agent, add --replay-agent (docs/REPLAY.md)
+To test your agent, add --replay-agent 'cmd:<your agent>': https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md
 ```
 
 On its own this re-scores the frozen recording, so it stays red. To see it go
@@ -138,17 +146,19 @@ green, replay the pinned caller against the bundled stand-in agent, which
 yields to the caller ([`REPLAY.md`](REPLAY.md)):
 
 ```bash
-hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+hotato prove --contracts contracts --replay-agent demo
 ```
 
-If `python` is not found, use `python3` or the interpreter hotato was
-installed with; `hotato pin` prints the exact command. Use `--buggy` instead
-of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
-place of the stand-in. `check` writes `hotato-output/` and `prove` writes
-`.hotato/`; add both to `.gitignore`.
+Its proof goes to `.hotato/proofs/proof-replay/`, beside the frozen one.
+
+`demo` runs `python -m hotato.demo_agent --fixed` with hotato's own interpreter.
+Use `demo:buggy` instead of `demo` for a stand-in that keeps talking: the contract stays red.
+To test your own agent, replace `demo` with `'cmd:<the command that runs it>'`.
+`check` writes `hotato-output/`, `prove` writes `.hotato/`, and a replay writes
+`hotato-replay/`, with both voices in it; add all three to `.gitignore`.
 
 Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
-while the failure reproduces. Run the same check on every pull request with the
+while the failure reproduces. Run the replay on every pull request with the
 GitHub Action:
 
 ```yaml
@@ -159,11 +169,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.0
         with:
           contracts: contracts/
-          hotato-version: 2.11.3
+          hotato-version: 2.12.0
+          replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
+
+With `demo` left in, a pass says nothing about your agent. Delete the
+`replay-agent` line to run the frozen check instead; it stays red on the demo.
+Before the check blocks merges, run hotato on a few calls from your own agent
+where you know what happened, and set the limits from those: the
+[published accuracy figures](../README.md#measured-not-guessed) come from
+meeting recordings, not from voice agent calls.
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
 comment, updated in place. The commit-SHA pin and the other inputs are in
@@ -177,7 +195,8 @@ audio is frozen, so the gate turns green once you fix the agent and recapture th
 call. Until then the red names one moment on one call, waiting for review.
 
 To get to green, fix the agent, then replay the pinned caller against it, in CI
-on every push:
+on every push. Replace `python agent.py --replay` with the command that runs
+your agent; this example assumes you have written that program.
 
 ```bash
 hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay'
@@ -215,6 +234,7 @@ score a prefix of a file that exceeds a limit.
 | Channels | 1 to 32 | Refused. Two distinct tracks are needed to attribute talk-over. |
 | Sample format | PCM 8/16/24/32 bits, float 32/64 bits, G.711 8 bits; these also work in supported extensible WAVs | Unsupported widths/codecs, incorrect bytes per frame, NaN and infinities are refused. |
 | Structure and lengths | One `fmt ` before one `data`, at least one complete audio frame, chunks inside the recording | Missing or repeated audio chunks, partial frames and lengths past the container or file are refused. See the placeholder rules below. |
+| Bytes behind the stated end (`_MAX_UNSTATED_SEC`) | Up to 1,024 whole chunks or ID3 tags, and less than 0.5 s worth of other bytes, are ignored. A second `data` chunk or recording counts as sound | Refused: the header ends before the file does, so part of the call would go unjudged. When only sound follows, `ffmpeg -ignore_length 1 -i input.wav -acodec pcm_s16le output.wav` exports all of it. |
 | Top-level chunk count (`_MAX_WAV_CHUNKS`) | 1,024 per file, including `fmt `, `data`, `ds64` and empty tags | Refused before reading the next chunk header. |
 | Metadata (`_MAX_METADATA_BYTES`) | 16 MiB total of all non-`data` payloads, including `fmt `, `ds64` and odd-byte padding; headers count separately above | Refused before reading or skipping the payload that crosses the budget. Audio does not use this budget. |
 | RF64 size table | One leading `ds64`, at least 28 bytes, at most 1,024 optional 12-byte entries, all within that chunk | Missing, truncated, repeated or inconsistent size information is refused. A nonzero sample count must match the complete frames. |
@@ -224,7 +244,8 @@ actual file length. Either marker in the `data` size means that audio runs
 to the end of the recording. A recorder that left the RIFF length at the
 end of the header is also supported. Otherwise a concrete RIFF boundary
 still applies. With an open-ended `data` chunk every remaining byte inside
-that boundary is audio, so finalize the lengths before appending metadata.
+that boundary is audio, except `LIST` (`INFO` or `adtl`) and `bext` chunks
+that end exactly there: they are read as tags.
 An empty body is still refused. **RF64** uses the 64-bit sizes in `ds64`
 instead of guessing from the end of the file.
 
@@ -254,20 +275,11 @@ For a truncated recording, retrieve the complete original instead.
 The five steps are the whole loop. The pages below go deeper on it; take them
 one at a time, in whatever order the work calls for.
 
-- `START.md`: the guided demo, both acts (timing and say-do), in detail.
+- [`AUTOPSY.md`](AUTOPSY.md): everything `hotato check` and a folder scan report, and adding a trace of your agent's own steps.
 - [`INVESTIGATE.md`](INVESTIGATE.md): capture-origin authentication and candidate ranking.
 - [`CONTRACTS.md`](CONTRACTS.md): what a contract bundle holds and what `verify` proves.
 - [`CI.md`](CI.md): the copy-paste GitHub Action with a commit-SHA pin and a PR results comment.
 - [`RECAPTURE.md`](RECAPTURE.md): the path from a red gate to a green one.
-- `ASSERTIONS.md` and `TRACE.md`: the say-do check from traces you already log.
-- `MCP.md`: drive the loop from Claude Code, Cursor, or any MCP client.
+- [`hotato-mcp`](../packages/hotato-mcp/README.md): drive the loop from Claude Code, Cursor, or any MCP client.
 - [`../AGENTS.md`](../AGENTS.md): the same loop, written for a coding agent, plus the machine contract.
-
-Symptom-first walkthroughs, each opening with the direct answer and running on
-what ships in the repo:
-
-- `scenarios/browser-vs-pstn.md`: passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
 - [`latency-waterfall.md`](latency-waterfall.md): perceived latency worse than the dashboard; the per-hop waterfall from your traces.
-- `scenarios/dtmf-verification.md`: verifying DTMF from the evidence your pipeline logs.
-- `scenarios/echo-self-interruption.md`: the agent interrupts itself; TTS bleed measured and gated.
-- `scenarios/false-interruption-replay.md`: stops talking on "mhm"; pin the false yield as a CI contract.

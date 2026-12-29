@@ -631,7 +631,8 @@ def validate_simulation(
             continue  # only scalar, speakable facts are checked
         if str(value).strip() and str(value).lower() not in spoken:
             return _invalid(
-                f"the caller never states its declared fact {key}={value!r}; "
+                # the name only: this sentence goes into the JUnit file
+                f"the caller never states its declared fact {key!r}; "
                 "the produced script violates the scenario's ground-truth",
                 checks)
     checks["facts_preserved"] = True

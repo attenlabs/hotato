@@ -9,6 +9,7 @@ import pytest
 
 from hotato import analyze, autopsy, cli, contract, explain, fixture, investigate, retire, scan
 from hotato import incident_actions as rule
+from hotato._advice import quote_path
 from hotato._engine.audio import write_wav
 from hotato.cloud import turns
 
@@ -62,7 +63,7 @@ def test_explain_preserves_call_and_apx_filename(tmp_path, monkeypatch):
     ref = 'apx-data.json#call:1'
     text = explain.explain(ref)['safe_next_action']
     for label in ('yield', 'hold'):
-        assert f"hotato pin --promote '{ref}' --expect {label}" in text
+        assert f"hotato pin --promote {quote_path(ref)} --expect {label}" in text
 
 
 def test_document_verdict_blocks_save_and_explain(tmp_path):

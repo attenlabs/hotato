@@ -33,13 +33,14 @@ The store (one directory, ``--store``) holds::
     state.json            cursor, retry queue, call -> autopsy id index, rule state
     events/<call>.json    one ``hotato.monitorevent.v1`` document per call
     alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
+                          and per message sent later or given up
     audio/<stack>__<call>.wav
     autopsy/autopsy-<id>.{html,json}
 
 A call is scored once: an existing event file means the call is done, so a
 restart resumes from the cursor without rescoring. Alerting is at-least-once:
-a crash between a send and the event write can repeat that one alert after a
-restart (the rule cooldown and the PagerDuty dedup key absorb it).
+a crash between a send and the state commit can repeat that alert. The commit
+includes the public event so a restart can finish publishing it without sending.
 
 Nothing leaves the machine except (a) the vendor recording download the
 capture adapters already make and (b) a POST to a destination you named with a
@@ -60,15 +61,18 @@ import ssl
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import capture as _capture
+from . import channels as _channels
 from . import errors as _errors
 from . import incident_actions as _rule
 from . import notify as _notify
-from .monitor_sessions import SESSION_STACKS
+from ._advice import quote_path
+from .monitor_sessions import SESSION_STACKS, SessionSource
 from .signal_check import is_judged as _is_judged
 
 __all__ = [
@@ -141,6 +145,8 @@ MAX_RULE_AGENTS = 100
 # A recording that is not downloadable yet (the call may still be running) is
 # retried each cycle; after this many attempts the call is recorded unscored.
 MAX_FETCH_ATTEMPTS = 5
+LATE_CALL_S = 3600  # each cycle lists again from this long before the newest call
+MAX_ALERT_RETRIES = 32  # failed channel deliveries per store, for up to 24 hours
 
 DEFAULT_COOLDOWN_MIN = 15
 # The first pull's history window: how far back the first cycle lists calls
@@ -552,7 +558,7 @@ def _event_incidents(result: dict) -> Tuple[List[dict], Dict[str, Optional[float
             latency = max(latency, gap)
         if kind in ("barge-in", "talk-over") and over is not None:
             talk_over = max(talk_over, over)
-        out.append({**{k: inc[k] for k in ("two_channel", "verdict_eligible") if k in inc},
+        out.append({**{k: inc[k] for k in _rule.PIN_FLAGS if k in inc},
                     "type": kind, "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]),
                     "detail": str(inc.get("detail") or "")})
@@ -583,14 +589,13 @@ def _metrics(event: dict, extra: Dict[str, Optional[float]]) -> Dict[str, Option
     return m
 
 
-# The scanner's detail of an interruption the agent yielded to (scan.candidate_detail).
-YIELDED_DETAIL = "agent went silent"
-
 
 def yielded(inc: dict) -> bool:
     """True for a barge-in the agent yielded to (it went quiet within the search
     window): a handled interruption, not a missed one, so no rule fires on it."""
-    return inc.get("type") == "barge-in" and YIELDED_DETAIL in str(inc.get("detail") or "")
+    from . import scan as _scan
+
+    return inc.get("type") == "barge-in" and _scan.says_yielded(str(inc.get("detail") or ""))
 
 
 def _hit(rule: dict, event: dict, metrics: Dict[str, Optional[float]]) -> Optional[bool]:
@@ -801,6 +806,7 @@ def _describe_hit(rule: dict, event: dict) -> str:
         what = f"{w['metric']} {w['op']} {w['value']:g}"
     else:
         what = (f"{w['incident_type']} incident, {w['severity_at_least']} or worse")
+        what = _channels.assumption(event.get("advice_withheld")) + what
     if "min_rate" in win:
         what += (f" in at least {win['min_rate'] * 100:g}% of the last "
                  f"{win['calls']} calls")
@@ -813,8 +819,12 @@ def _describe_hit(rule: dict, event: dict) -> str:
 
 
 def _incident_lines(event: dict, limit: int = 5) -> List[str]:
-    lines = [f"{i['severity'].upper()} {i['type']} at {i['at_s']:.1f}s: {i['detail']}"
-             for i in event["incidents"][:limit]]
+    notice = event.get("advice_withheld")
+    assumption = _channels.assumption(notice)
+    lines = [notice] if notice else []
+    for i in event["incidents"][:limit]:
+        lines.append(f"{assumption}{i['severity'].upper()} {i['type']} at {i['at_s']:.1f}s: "
+                     f"{i['detail']}")
     extra = len(event["incidents"]) - limit
     if extra > 0:
         lines.append(f"... and {extra} more")
@@ -961,6 +971,7 @@ def _send_channel(dest: Destinations, channel: str, rule: dict, event: dict,
         text=(f"hotato monitor: rule {rule['id']} fired on call "
               f"{event['call_id']} ({_describe_hit(rule, event)})"),
         counts=counts,
+        **({"advice_withheld": event["advice_withheld"]} if event.get("advice_withheld") else {}),
         artifacts={"report": ref} if ref else {},
         rule_id=rule["id"], call_id=event["call_id"], stack=event["stack"],
         agent_id=event.get("agent_id"), score=event["score"],
@@ -1040,6 +1051,35 @@ class Store:
         for d in (self.events_dir, self.audio_dir, self.autopsy_dir):
             os.makedirs(d, exist_ok=True)
 
+    @contextmanager
+    def writer(self):
+        # The kernel releases the lock on close or process death. Never unlink
+        # the file: two writers could otherwise lock different inodes.
+        path = os.path.join(self.root, ".monitor.lock")
+        try:
+            lock = open(path, "a+b")
+        except OSError as exc:
+            raise ValueError(f"cannot write {path} ({type(exc).__name__}): the monitor "
+                             "needs a store that this user may write to") from exc
+        with lock as fh:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    fh.seek(0)  # byte-range locks can extend beyond EOF
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except (BlockingIOError, PermissionError) as exc:
+                raise ValueError(f"another monitor is working on this store ({self.root}): "
+                                 "stop it, or give this one its own --store") from exc
+            except OSError as exc:  # some network folders have no file locks
+                _log(f"the store cannot be locked ({type(exc).__name__}): run only one "
+                     "monitor on it")
+            yield
+
     def event_path(self, call_id: str) -> str:
         return os.path.join(self.events_dir, f"{_safe(call_id)}.json")
 
@@ -1082,8 +1122,30 @@ class Store:
         alerts`` and the workspace ``/alerts`` page read it). Never holds a
         destination, a credential, audio or transcript text."""
         line = json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
-        with open(self.alerts_path, "a", encoding="utf-8") as fh:
-            fh.write(line)
+        with open(self.alerts_path, "a+b") as fh:
+            end = fh.seek(0, os.SEEK_END)
+            if end:
+                fh.seek(end - 1)
+                if fh.read(1) != b"\n":
+                    # Inspect only the unterminated tail, in byte offsets: even
+                    # its final UTF-8 character may be incomplete.
+                    start = end
+                    while start:
+                        size = min(start, 4096)
+                        start -= size
+                        fh.seek(start)
+                        pos = fh.read(size).rfind(b"\n")
+                        if pos >= 0:
+                            start += pos + 1
+                            break
+                    fh.seek(start)
+                    try:
+                        json.loads(fh.read().decode("utf-8"))
+                    except ValueError:
+                        fh.truncate(start)
+                    else:
+                        line = "\n" + line  # complete row, missing only its LF
+            fh.write(line.encode("utf-8"))
 
 
 # --- the monitor -------------------------------------------------------------
@@ -1119,9 +1181,73 @@ class Monitor:
         # the shared SQLite results store (hotato.store), when the caller gives one
         self.results, self.results_run = results, results_run
 
+    @staticmethod
+    def _condition(rule):
+        return [rule["when"], rule["window"]]  # already normalized by validation
+
+    def _check_conditions(self, st):
+        """Forget what calls said about a rule that now asks something else;
+        returns its open incidents, for the caller to close."""
+        known = st.setdefault("conditions", {})
+        changed, still_open = {}, []
+        for rule in self.rules:
+            rid, condition = rule["id"], self._condition(rule)
+            if rid in known and known[rid] != condition:
+                changed[rid] = rule
+            known[rid] = condition  # adopt unmarked legacy windows once
+        if changed:
+            for key, rs in list(st["rules"].items()):
+                rid = key[:-1 - len(rs["agent"] or "")] if "agent" in rs else key.partition("|")[0]
+                if rid in changed:
+                    del st["rules"][key]
+                    if rs.get("open") and changed[rid].get("resolve") is not False:
+                        still_open.append((changed[rid], rs))
+        return still_open
+
     # -- one cycle
     def run_cycle(self) -> dict:
-        st = self.store.load_state()
+        if isinstance(self.store, (Store, StackStore)):
+            with self.store.writer():
+                return self._run_cycle()
+        return self._run_cycle()
+
+    def _run_cycle(self) -> dict:
+        st, still_open = self._load()
+        # The atomic state replacement commits both the updated windows and
+        # this event. Publishing it separately is idempotent, even under --all.
+        committed = st.pop("committing_event", None)
+        if committed and not self.store.has_event(committed["call_id"]):
+            self.store.write_event(committed)
+        previous = list(st.get("alert_retries", []))
+        for rule, rs in still_open:
+            event = {"call_id": rs.get("last_call") or "", "agent_id": rs.get("agent"),
+                     "stack": self.stack}
+            self._close(st, rule, rs, event, self.clock())
+        if still_open:
+            self.store.save_state(st)
+        try:
+            return self._pull(st, previous)
+        except Exception:
+            # The listing or one call broke the cycle: the waiting alerts go out all
+            # the same, from the last saved state (st may hold half a call's windows).
+            if previous:
+                self._retry_alerts(self._load()[0], previous)
+            raise
+
+    def _load(self) -> Tuple[dict, list]:
+        st, now = self.store.load_state(), self.clock()
+        still_open = self._check_conditions(st)
+        # A clock set back leaves times in the future: without this a pause between
+        # two alerts would last until the clock is there again.
+        for rs in st["rules"].values():
+            for key in ("last_hit", "last_fired"):
+                if rs.get(key, 0) > now:
+                    rs[key] = now
+        for job in st.get("alert_retries", []):
+            job["queued"] = min(job["queued"], now)
+        return st, still_open
+
+    def _pull(self, st: dict, previous: List[dict]) -> dict:
         now = self.clock()
         since = st["cursor"]
         first = since is None
@@ -1131,22 +1257,45 @@ class Monitor:
             since = history_start(self.backfill)
             if since is None:  # --since skip: no history, start from now
                 st["cursor"] = now
-                st["history"] = {"since": None, "listed": 0, "skipped": True}
+                st["history"] = {"since": None, "listed": 0, "skipped": True, "floor": now}
+                self._retry_alerts(st, previous)
                 self._sweep(st, now)
                 self.store.save_state(st)
                 return {"listed": 0, "scored": 0, "unscored": 0, "retry": 0,
                         "alerts": 0, "events": [], "history": st["history"]}
             limit = max(self.limit, self.history_limit)
-        items = self.lister(self.stack, self.creds, since=since, limit=limit)
+        else:
+            # A store from before has no floor (skip kept none, history.since drops
+            # fractions): never reach behind the cursor it had.
+            floor = st.setdefault("history", {}).setdefault("floor", since)
+            since = max(floor, since - LATE_CALL_S)
+        options = {}
+        if not first and isinstance(getattr(self.lister, "__self__", None), SessionSource):
+            # Oldest first: sessions already handled must not fill the page. Those
+            # that --assistant leaves out are listed once, to be counted.
+            options["accept"] = lambda it: (
+                (not self.assistants or it.get("agent_id") in self.assistants
+                 or it["created"] > st["cursor"])
+                and it["id"] not in st["pending"] and not self.store.has_event(it["id"]))
+        items = self.lister(self.stack, self.creds, since=since, limit=limit, **options)
+        if (not first and not options and len(items) >= limit
+                and not any((it.get("created") or 0) > st["cursor"] for it in items)):
+            # The last hour alone filled the page. A platform that lists the oldest
+            # first would never show a newer call: ask from the cursor on too.
+            have = {it["id"] for it in items}
+            items = items + [it for it in self.lister(self.stack, self.creds,
+                                                      since=st["cursor"], limit=limit)
+                             if it["id"] not in have]
         if first and len(items) >= limit:
             _log(f"{len(items)} calls listed for the history window (the "
                  "--history-limit); older calls in the window are left out: raise "
                  "--history-limit or shorten --since")
-        elif len(items) >= limit:
+        elif len(items) >= limit and all((it.get("created") or since) > st["cursor"]
+                                         for it in items):
             _log(f"{len(items)} calls listed (the --limit); raise --limit or "
                  "shorten --every if calls are arriving faster than that")
         listed_all = items
-        items = self._only_assistants(items)
+        items = self._only_assistants(items, st["cursor"])
         todo: Dict[str, dict] = {}
         for it in items:
             if not self.store.has_event(it["id"]):
@@ -1155,12 +1304,14 @@ class Monitor:
             if not self.store.has_event(cid):
                 todo.setdefault(cid, {"id": cid, "created": meta.get("created"),
                                       "agent_id": meta.get("agent_id")})
+        if not first:  # the look back lists the last hour again: count what is new
+            items = [it for it in items if it["id"] in todo and it["id"] not in st["pending"]]
         order = sorted(todo.values(), key=lambda it: (it.get("created") or 0.0))
         summary = {"listed": len(items), "scored": 0, "unscored": 0,
                    "retry": 0, "alerts": 0, "events": []}
         newest = st["cursor"]
         if first:
-            st["history"] = {"since": _now_iso(since), "listed": len(items),
+            st["history"] = {"since": _now_iso(since), "floor": since, "listed": len(items),
                              "to_score": len(order),
                              "assistants": sorted(self.assistants or [])}
         for n, it in enumerate(order, 1):
@@ -1186,6 +1337,7 @@ class Monitor:
                 newest = c
         if newest is None and first:
             newest = now
+        self._retry_alerts(st, previous)
         st["cursor"] = newest
         self._sweep(st, now)
         self.store.save_state(st)
@@ -1193,7 +1345,7 @@ class Monitor:
             summary["history"] = st["history"]
         return summary
 
-    def _only_assistants(self, items: List[dict]) -> List[dict]:
+    def _only_assistants(self, items: List[dict], cursor: Optional[float]) -> List[dict]:
         """The listed calls from the --assistant ids (all of them without one).
         A call whose listing names no assistant is left out, and counted, unless
         the list request itself was scoped to one of those assistants."""
@@ -1205,7 +1357,9 @@ class Monitor:
             items = [it if it.get("agent_id") else {**it, "agent_id": str(scoped)}
                      for it in items]
         keep = [it for it in items if it.get("agent_id") in self.assistants]
-        unnamed = sum(1 for it in items if not it.get("agent_id"))
+        # said once, not again for each repeat of the look back
+        unnamed = sum(1 for it in items if not it.get("agent_id")
+                      and (cursor is None or (it.get("created") or cursor) >= cursor))
         if unnamed:
             _log(f"{unnamed} listed {self.stack} call(s) name no assistant, so "
                  "--assistant leaves them out")
@@ -1235,7 +1389,19 @@ class Monitor:
         try:
             from . import autopsy as _autopsy
 
-            result, html = _autopsy.run_autopsy(wav, embed_audio=False)
+            # The side the fetch knows; else a platform call says it was assumed.
+            known = _capture._known_caller(wav)
+            sides = {}
+            if known is not None or self.stack in _capture.PULL_STACKS:
+                from .channels import platform_why
+
+                caller = 0 if known is None else known
+                source = "assumed" if known is None else "platform"
+                sides = {"caller_channel": caller, "agent_channel": 1 - caller,
+                         "channel_source": source,
+                         "channel_note": platform_why(source, caller, self.stack,
+                                                      monitor=True)}
+            result, html = _autopsy.run_autopsy(wav, embed_audio=False, **sides)
         except ValueError as exc:
             _log(f"{cid}: not scorable: {exc}")
             return self._finish(it, st, None, None, None)
@@ -1251,12 +1417,14 @@ class Monitor:
     def _finish(self, it, st, result, report, wav):
         cid = it["id"]
         created = it.get("created")
+        unjudged = False
         if result is not None:
             incidents, extra = _event_incidents(result)
             mono = result.get("mode") == "mono"
             score = None if mono else call_score(incidents)
             if score and not _is_judged(result):
                 # Too unclear to judge and no critical found: not a clean call.
+                unjudged = True
                 score = None
                 _log(f"{cid}: {result['signal_check']['message']}")
             extra["scored"] = True
@@ -1272,15 +1440,22 @@ class Monitor:
             "alerts_fired": [], "report_path": report,
             "scored_at": _now_iso(self.clock()),
             "_analyzed": result is not None,
+            "_unjudged": unjudged,
             # for a store that keeps the evidence (the hosted console's): the scored
             # recording, the autopsy result and the listed item; never written out
             "_wav": wav, "_result": result, "_item": dict(it),
         }
+        notice = ((result or {}).get("channel_mapping") or {}).get("advice_withheld")
+        if notice:
+            event["advice_withheld"] = notice
         metrics = _metrics(event, extra)
         event["alerts_fired"] = self._evaluate(event, metrics, st)
+        st["pending"].pop(cid, None)
+        if isinstance(self.store, (Store, StackStore)):
+            doc = {k: v for k, v in event.items() if not k.startswith("_")}
+            self.store.save_state(dict(st, committing_event=doc))
         self.store.write_event(event)
         self._record_result(event)
-        st["pending"].pop(cid, None)
         return event
 
     def _results_call(self, event: dict) -> int:
@@ -1337,11 +1512,14 @@ class Monitor:
                 continue  # a rule scoped to other agents never judges this call
             key = f"{rule['id']}|{agent or ''}"
             when, window = rule["when"], rule["window"]
+            if window and "min_rate" in window and event.get("_unjudged"):
+                continue  # neither a hit nor a clean call in the rate denominator
             if "drift" in when:
                 spec = when["drift"]
                 if metrics.get(spec["metric"]) is None:
                     continue  # no data on this call: the series is unchanged
                 rs = st["rules"].setdefault(key, {})
+                rs["agent"] = agent  # also identify an incomplete series
                 hit = _drift_update(spec, metrics[spec["metric"]], rs)
                 event.setdefault("_drift", {})[rule["id"]] = rs["drift"]
             elif when.get("stat"):
@@ -1365,6 +1543,10 @@ class Monitor:
                     event.setdefault("_observed", {})[rule["id"]] = dict(rs["observed"])
                     active = (len(hist) >= window["min_calls"]
                               and sum(hist) >= window["min_rate"] * len(hist) - 1e-9)
+                    # A clean call can complete min_calls, or follow an alert that
+                    # could not be sent: the share alone opens the incident.
+                    if active and not rs.get("open"):
+                        hit = True
                 else:
                     active = sum(hist) >= window["min_hits"]
             else:
@@ -1377,13 +1559,14 @@ class Monitor:
                 if hit and (not rs.get("open") or cooled):
                     # a rule with no channel (a default rule with no destination
                     # set) is recorded: the alert log and the results store
-                    delivered = self._deliver(rule, event) if rule["channels"] else None
+                    delivered = (self._dispatch(st, rule, event, now)
+                                 if rule["channels"] else None)
                     self._log_transition("FIRING", rule, event, now, delivered)
                     if delivered or not rule["channels"]:
                         rs["last_fired"], rs["open"] = now, True
                         fired.append(rule["id"])
             elif rs.get("open") and self._quiet(rule, rs, now):
-                self._close(rule, rs, event, now)
+                self._close(st, rule, rs, event, now)
         return fired
 
     @staticmethod
@@ -1396,8 +1579,8 @@ class Monitor:
         last = rs.get("last_hit", rs.get("last_fired", 0.0))
         return (now - last) >= rule["cooldown_min"] * 60
 
-    def _close(self, rule: dict, rs: dict, event: dict, now: float) -> None:
-        self._resolve(rule, rs.get("agent"))
+    def _close(self, st: dict, rule: dict, rs: dict, event: dict, now: float) -> None:
+        self._dispatch(st, rule, event, now, resolve=True)
         rs["open"] = False
         self._log_transition("RESOLVED", rule, event, now, None)
 
@@ -1413,9 +1596,9 @@ class Monitor:
             if rule is None or not (rs.get("open") and rs.get("clean")):
                 continue
             if self._quiet(rule, rs, now):
-                self._close(rule, rs, {"call_id": rs.get("last_call") or "",
-                                       "agent_id": rs.get("agent"), "stack": self.stack},
-                            now)
+                event = {"call_id": rs.get("last_call") or "",
+                         "agent_id": rs.get("agent"), "stack": self.stack}
+                self._close(st, rule, rs, event, now)
 
     def _log_transition(self, state: str, rule: dict, event: dict, now: float,
                         delivered: Optional[bool]) -> None:
@@ -1434,6 +1617,90 @@ class Monitor:
         except OSError as exc:
             _log(f"alert log not written ({type(exc).__name__}); alerts still sent")
 
+    def _attempt(self, job: dict) -> bool:
+        rule, event = job["rule"], job["event"]
+        try:
+            if job["resolve"]:
+                return self._resolve(rule, event.get("agent_id"))
+            if job["linked"] and not self.dest.report_url_base:
+                event = dict(event, report_path=None)  # never fall back to a local path
+            return self._deliver(rule, event)
+        except Exception as exc:  # a transport can also raise instead of returning False
+            _log(f"{job['channel']}: delivery failed ({type(exc).__name__})")
+            return False
+
+    def _retire(self, st, job, reason):
+        st["alert_retries"].remove(job)
+        if reason == "sent":
+            self.store.save_state(st)  # acknowledge before logging or sending again
+        event = job["event"]
+        try:
+            self.store.append_alert(dict(
+                at=_now_iso(self.clock()), state="RETRIED" if reason == "sent" else "GAVE_UP",
+                rule_id=job["rule"]["id"], agent_id=event.get("agent_id"),
+                stack=event["stack"], call_id=event["call_id"], channel=job["channel"],
+                reason=reason, delivered=reason == "sent", resolve=job["resolve"]))
+        except OSError:
+            _log("alert retry log not written")
+        if reason in ("expired", "disabled"):
+            self.store.save_state(st)  # even if the listing failed
+
+    def _dispatch(self, st, rule, event, now, resolve=False):
+        if not isinstance(getattr(self, "store", None), (Store, StackStore)):
+            if resolve:
+                return self._resolve(rule, event.get("agent_id"))
+            return self._deliver(rule, event)  # hosted stores and preview
+        # Freeze only the existing message inputs, not destinations, raw vendor
+        # metadata, audio, or the autopsy envelope. Window observations change.
+        fields = ("call_id", "agent_id", "stack", "started_at", "score", "incidents",
+                  "advice_withheld", "report_path", "_drift", "_observed")
+        snapshot = {k: event[k] for k in fields if k in event}
+        queue = st.setdefault("alert_retries", [])
+        ok = False
+        for ch in rule["channels"]:
+            if resolve and ch != "pagerduty":
+                continue
+            # Preserve next-hit delivery: the newest notification for this
+            # incident/channel supersedes a stale page (including on resolve).
+            for old in queue[:]:
+                if (old["channel"] == ch and old["rule"]["id"] == rule["id"]
+                        and old["event"].get("agent_id") == event.get("agent_id")):
+                    self._retire(st, old, "superseded")
+            job = dict(channel=ch, event=snapshot, rule=dict(rule, channels=[ch]), queued=now,
+                       resolve=resolve, linked=bool(self.dest.report_url_base))
+            if self._attempt(job):
+                ok = True
+            else:
+                if len(queue) >= MAX_ALERT_RETRIES:
+                    self._retire(st, queue[0], "capacity")
+                queue.append(job)
+        return ok
+
+    def _retry_alerts(self, st, previous):
+        queue = st.get("alert_retries", [])
+        while previous:  # each one once in a cycle, also when the cycle breaks off here
+            job = previous.pop(0)
+            if job not in queue:
+                continue
+            now = self.clock()
+            event, rid = job["event"], job["rule"]["id"]
+            if now - job["queued"] >= 86400:
+                self._retire(st, job, "expired")
+            elif event["stack"] != self.stack:
+                continue
+            elif not any(r["id"] == rid and job["channel"] in r["channels"]
+                         and self._condition(r) == self._condition(job["rule"])
+                         and (not r.get("agents") or agent_in_scope(
+                             r["agents"], self.stack, event.get("agent_id")))
+                         for r in self.rules):
+                self._retire(st, job, "disabled")
+            elif self._attempt(job):
+                # no row: a changed rule was closed, and its row with it
+                rs = st["rules"].get(f"{rid}|{event.get('agent_id') or ''}")
+                if rs and not job["resolve"] and rs.get("last_fired", -1) < job["queued"]:
+                    rs["open"], rs["last_fired"] = True, now
+                self._retire(st, job, "sent")
+
     def _deliver(self, rule: dict, event: dict) -> bool:
         ref = _report_ref(self.dest, event.get("report_path"))
         ok = False
@@ -1442,11 +1709,12 @@ class Monitor:
                 ok = True
         return ok
 
-    def _resolve(self, rule: dict, agent: Optional[str]) -> None:
+    def _resolve(self, rule: dict, agent: Optional[str]) -> bool:
         if "pagerduty" in rule["channels"] and self.dest.pagerduty_key:
-            self.dest.post(
+            return self.dest.post(
                 self.dest.pagerduty_url,
                 pagerduty_event("resolve", rule, agent, self.dest.pagerduty_key))
+        return False
 
 
 def _write_autopsy_json(path: str, data: dict) -> None:
@@ -1501,25 +1769,26 @@ def run_monitor(stack: Optional[str], *, every: str = "5m", once: bool = False,
                              account_sid=account_sid, auth_token=auth_token,
                              agent_id=agent_id, model_id=model_id)]
     label = "all" if all_connections else plans[0][0]
-    run_id = (results.start_run("monitor", label=label, meta={"every": every})
-              if results is not None else None)
     root = Store(store)
-    mons = []
-    for st_name, creds, lst, fch in plans:
-        view = StackStore(root, st_name) if all_connections else root
-        mons.append(Monitor(st_name, view, rules, dest, creds=creds,
-                            allow_mono=allow_mono, backfill=since, limit=limit,
-                            history_limit=history_limit, assistants=assistants,
-                            lister=lst, fetcher=fch, results=results,
-                            results_run=run_id))
-    try:
-        return _monitor_loop(mons, interval, once, max_cycles, fmt)
-    finally:
-        if results is not None:
-            try:
-                results.finish_run(run_id)
-            except Exception as exc:  # noqa: BLE001
-                _log(f"results store not written ({type(exc).__name__}: {exc})")
+    with root.writer():
+        run_id = (results.start_run("monitor", label=label, meta={"every": every})
+                  if results is not None else None)
+        mons = []
+        for st_name, creds, lst, fch in plans:
+            view = StackStore(root, st_name) if all_connections else root
+            mons.append(Monitor(st_name, view, rules, dest, creds=creds,
+                                allow_mono=allow_mono, backfill=since, limit=limit,
+                                history_limit=history_limit, assistants=assistants,
+                                lister=lst, fetcher=fch, results=results,
+                                results_run=run_id))
+        try:
+            return _monitor_loop(mons, interval, once, max_cycles, fmt)
+        finally:
+            if results is not None:
+                try:
+                    results.finish_run(run_id)
+                except Exception as exc:  # noqa: BLE001
+                    _log(f"results store not written ({type(exc).__name__}: {exc})")
 
 
 def _is_mono(stack: str) -> bool:
@@ -1625,6 +1894,7 @@ class StackStore:
 
     def save_state(self, st: dict) -> None:
         full = self._store.load_state()
+        full.pop("committing_event", None)  # shared, cleared by the next checkpoint
         stacks = dict(full.get("stacks") or {})
         stacks[self.stack] = {k: st[k] for k in self._OWN if k in st}
         full.update({k: v for k, v in st.items() if k not in self._OWN})
@@ -1650,7 +1920,7 @@ def _monitor_loop(mons, interval, once, max_cycles, fmt) -> int:
 def _one_cycle(mon: "Monitor", once: bool, fmt: str) -> None:
     stack = mon.stack
     try:
-        s = mon.run_cycle()
+        s = mon._run_cycle()  # run_monitor holds the lock across sleeps and stacks
     except ValueError:
         raise
     except Exception as exc:  # noqa: BLE001 - a flaky vendor API must not kill a daemon
@@ -1817,6 +2087,8 @@ def _stored_metrics(store_root: str, event: dict, index: dict) -> Dict[str, Opti
             _inc, extra = _event_incidents(env)
             extra["scored"] = True
             event["_analyzed"] = True
+            event["_unjudged"] = (event.get("score") is None and env.get("mode") != "mono"
+                                  and not _is_judged(env))
             return _metrics(event, extra)
         except (KeyError, TypeError, ValueError):
             pass
@@ -2089,14 +2361,13 @@ def run_monitor_promote(*, store: str = "hotato-monitor",
         _atomic_write(index_path, json.dumps(index, indent=2, sort_keys=True) + "\n")
     counts = {a: sum(1 for r in rows if r["action"] == a)
               for a in ("pinned", "would-pin", "already-pinned", "refused")}
-    import shlex
 
     return {"kind": "monitor-promote", "schema": PROMOTE_SCHEMA,
             "store": os.path.abspath(store), "out_dir": out_dir,
             "index": index_path if (changed or os.path.isfile(index_path)) else None,
             "dry_run": dry_run, "clusters": rows, "skipped_calls": cand["skipped"],
             "unreadable_events": cand["unreadable_events"], "counts": counts,
-            "prove": f"hotato prove --contracts {shlex.quote(out_dir)}"}
+            "prove": f"hotato prove --contracts {quote_path(out_dir)}"}
 
 
 def render_promote_text(result: dict) -> str:
