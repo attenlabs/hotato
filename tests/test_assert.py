@@ -95,6 +95,64 @@ def test_parse_assertions_yaml_rejects_tabs():
         A.parse_assertions_yaml("version: 1\n\tassertions: []\n")
 
 
+@pytest.mark.parametrize("text, expected", [
+    # An apostrophe inside an unquoted value does not open a quoted string.
+    ("don't offer refunds  # policy 4.2", "don't offer refunds"),
+    ("the callers' refund  # note", "the callers' refund"),
+    ("a 5\" pipe  # note", "a 5\" pipe"),
+    # YAML writes an apostrophe inside single quotes as two.
+    ("'don''t offer refunds'", "don't offer refunds"),
+    ("'don''t # refund'  # note", "don't # refund"),
+    ("['don''t', b]", ["don't", "b"]),
+    # A "#" inside quotes is text, wherever the quoted value starts.
+    ("'ticket # 4'  # note", "ticket # 4"),
+    ("\"say \\\"hi\\\" # 4\"", "say \\\"hi\\\" # 4"),
+    ("[a, 'b # c']  # note", ["a", "b # c"]),
+    # A quote mark opens a string only where a value starts.
+    ("['a', don't]  # note", ["a", "don't"]),
+    ('say "hi # there"', 'say "hi'),
+    # Punctuation inside an unquoted value does not let a quote open again.
+    ("don't offer ['\u2019]?refunds  # policy 4.2", "don't offer ['\u2019]?refunds"),
+    ("don't offer (?:'|x)?refunds  # policy 4.2", "don't offer (?:'|x)?refunds"),
+    ("don't offer refunds, 'sorry  # policy 4.2", "don't offer refunds, 'sorry"),
+    ("don['\u2019]t offer refunds  # policy 4.2", "don['\u2019]t offer refunds"),
+    ('a, "b # c"', 'a, "b'),
+    # An escaped quote does not close the string.
+    ('"say \\"hi, there\\" # 4"', 'say \\"hi, there\\" # 4'),
+])
+def test_parse_assertions_yaml_apostrophes_and_comments(text, expected):
+    assert A.parse_assertions_yaml(f"key: {text}\n") == {"key": expected}
+    assert A.parse_assertions_yaml(f"- {text}\n") == [expected]
+
+
+def test_parse_assertions_yaml_strips_a_comment_after_a_quoted_key():
+    # The built-in reader keeps the quotes in the key.
+    doc = A.parse_assertions_yaml("\"my key\": don't x  # note\n")
+    assert doc == {'"my key"': "don't x"}
+
+
+def test_parse_assertions_yaml_keeps_a_hash_quoted_in_a_flow_mapping():
+    doc = A.parse_assertions_yaml("key: {a: 'b # c', d: 'don''t'}  # note\n")
+    assert doc == {"key": {"a": "b # c", "d": "don't"}}
+
+
+@pytest.mark.parametrize("regex", [
+    "don't offer refunds  # policy 4.2",
+    "'don''t offer refunds'",
+    "don't offer ['\u2019]?refunds  # policy 4.2",
+    "don't offer (?:'|x)?refunds  # policy 4.2",
+    "don['\u2019]t offer refunds  # policy 4.2",
+])
+def test_forbidden_phrase_with_an_apostrophe_still_fails(regex):
+    doc = A.parse_assertions_yaml(
+        "version: 1\nassertions:\n  - id: no-refusal\n    kind: phrase\n"
+        f"    absent: true\n    regex: {regex}\n"
+    )
+    turns = [{"role": "agent", "text": "Sorry, we don't offer refunds."}]
+    env = A.run_assertions(doc, A.build_context(transcript=turns))
+    assert env["exit_code"] == 1
+
+
 def test_parse_assertions_yaml_rejects_empty():
     with pytest.raises(ValueError):
         A.parse_assertions_yaml("   \n # just a comment\n")
