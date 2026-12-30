@@ -35,8 +35,12 @@ license: MIT
 
 ## Read the result
 
-- `incidents[]`: kind (BARGE-IN, TALK-OVER, DEAD AIR, LATENCY SPIKE), time,
-  measured seconds and `fix` (the setting, which way, why).
+- `incidents[]`: kind (BARGE-IN, TALK-OVER, DEAD AIR, LATENCY SPIKE, ECHO
+  SUSPECTED, SILENCE), time, measured seconds and `fix` (the setting, which
+  way, why).
+- ECHO SUSPECTED: the caller channel tracks the agent's own audio, so it is a
+  warning, not a caller the agent talked over. SILENCE: a gap of 2 s to 5 s on
+  a one-channel recording, which cannot show who stopped talking.
 - `id` (`apx-...`): the autopsy id `hotato pin` takes. `report_path`: the HTML report.
 - Exit 0 analyzed, 2 refused; the stderr line names the next command.
 - Caller and agent swapped? Add `--caller-channel right`. Unsure the file is
