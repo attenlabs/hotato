@@ -180,3 +180,186 @@ def test_summary_escapes_external_text(tmp_path):
     assert body.count(r'case\|file') == 2
     for raw in ('```', '<details>', '](', '@user', '#123'):
         assert raw not in body
+
+
+_DEMO = 'hotato check --demo'
+_REF = 'apx-6b6440627a76'
+_CI_PIN = f'hotato pin {_REF} --expect yield \\\n    --id refund-cutoff-001 --out contracts'
+
+
+def _pages(pages):
+    """In-memory sitemap and command spans, one span per printed invocation."""
+    site = 'https://s'
+    docs = {site + path: ''.join(f'<span class="c-cmd">{cmd}</span>' for cmd in commands)
+            for path, commands in pages.items()}
+    docs[site + '/sitemap.xml'] = ''.join(f'<loc>{url}</loc>' for url in docs)
+
+    def get(url):
+        return (200, docs[url].encode()) if url in docs else (404, b'')
+
+    return tc.Crawl(site, get, workers=1).commands()
+
+
+@pytest.fixture
+def replay(tmp_path, monkeypatch):
+    """Stand-in CLI: only a check in this cwd can supply a pin's finding."""
+    from pathlib import Path
+
+    index = {'check': {'--demo': []}, 'scan': {'--from': ['vapi']},
+             'pin': {'--expect': ['yield'], '--id': [], '--out': []},
+             'prove': {'--contracts': []}}
+    calls = []
+
+    def run(argv, *, cwd, **kwargs):
+        calls.append((cwd, argv[1:]))
+        finding = Path(cwd) / 'finding'
+        if argv[1:] == ['check', '--demo']:
+            finding.write_text(_REF)
+        elif argv[1] == 'pin':
+            if not finding.exists() or finding.read_text() != argv[2].split('#')[0]:
+                return tc.subprocess.CompletedProcess(argv, 2, b'', b'No finding yet? Run: hotato check RECORDING')
+            (Path(cwd) / 'contracts').mkdir(exist_ok=True)
+        else:
+            assert argv[1:] == ['prove', '--contracts', 'contracts/']
+        return tc.subprocess.CompletedProcess(argv, 0, b'', b'')
+
+    monkeypatch.setattr(tc.subprocess, 'run', run)
+
+    def check(pages):
+        result = tc.check_commands(_pages(pages), 'bin', index, str(tmp_path / 'work'))
+        return (*result, calls)
+
+    return check
+
+
+def test_ci_replays_its_own_setup_even_when_an_earlier_page_ran_it(replay):
+    fails, _, counts, calls = replay({'/': ['$ ' + _DEMO], '/docs/ci': [_DEMO, _CI_PIN]})
+    assert fails == []
+    assert counts == (3, 0, 0, 0)
+    assert [args for _, args in calls] == [
+        ['check', '--demo'], ['check', '--demo'],
+        ['pin', _REF, '--expect', 'yield', '--id', 'refund-cutoff-001', '--out', 'contracts']]
+    assert calls[0][0] != calls[1][0] == calls[2][0]
+
+
+def test_a_later_demo_cannot_rescue_a_pin_printed_first(replay):
+    fails, _, counts, calls = replay({'/docs/ci': [_CI_PIN, _DEMO]})
+    assert len(fails) == 1 and 'No finding yet?' in fails[0]
+    assert counts == (1, 0, 0, 0)
+    assert [args[0] for _, args in calls] == ['pin', 'check']
+
+
+def test_docs_without_demo_has_no_finding_for_a_literal_pin(replay):
+    fails, lines, counts, calls = replay({'/docs/': [
+        'hotato check ./call.wav', 'hotato scan --from vapi',
+        f'hotato pin {_REF}#1', 'hotato prove --contracts contracts/']})
+    assert counts == (0, 2, 1, 0)
+    assert [args for _, args in calls] == [['pin', _REF + '#1']]
+    assert len(fails) == 1 and 'exit 2, documented 0: No finding yet?' in fails[0]
+    assert any('needs ./call.wav' in line for line in lines)
+    assert any('skipped: /docs/: `hotato scan' in line for line in lines)
+    assert any('needs contracts/' in line for line in lines)
+
+
+def test_docs_with_explicit_demo_checks_pin_and_prove_in_order(replay):
+    fails, _, counts, calls = replay({'/docs/': [
+        _DEMO, f'hotato pin {_REF}#1', 'hotato prove --contracts contracts/']})
+    assert fails == []
+    assert counts == (3, 0, 0, 0)
+    assert len({cwd for cwd, _ in calls}) == 1
+    assert [args[0] for _, args in calls] == ['check', 'pin', 'prove']
+
+
+def test_repeated_steps_replay_in_place_and_cannot_supply_a_different_page(replay):
+    # The old sanitized path was 'docs_ci' for both URLs.
+    pin = f'hotato pin {_REF}'
+    fails, _, counts, calls = replay({'/docs/ci': [_DEMO, pin, _DEMO], '/docs-ci': [pin]})
+    assert len(fails) == 1 and fails[0].startswith('/docs-ci:')
+    assert counts == (3, 0, 0, 0)
+    assert [args[0] for _, args in calls] == ['check', 'pin', 'check', 'pin']
+    assert calls[0][0] == calls[1][0] == calls[2][0] != calls[3][0]
+
+
+def test_wrong_literal_id_fails_even_after_setup(replay):
+    wrong = 'apx-aaaaaaaaaaaa#1'
+    fails, _, counts, calls = replay({'/p': [_DEMO, f'hotato pin {wrong}']})
+    assert len(fails) == 1 and wrong in fails[0] and 'exit 2, documented 0' in fails[0]
+    assert counts == (1, 0, 0, 0) and calls[-1][1] == ['pin', wrong]
+
+
+@pytest.mark.parametrize('cmd, reason', [
+    ('hotato nonexistent', 'is not a command'),
+    (f'hotato pin {_REF} --old-expect yield', 'no flag --old-expect'),
+])
+def test_unknown_command_or_renamed_option_fails_before_launch(replay, cmd, reason):
+    fails, _, _, calls = replay({'/p': [_DEMO, cmd]})
+    assert len(fails) == 1 and reason in fails[0]
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('cmd, code, stderr, reason', [
+    (_DEMO, 1, b'Traceback (most recent call last)\nRuntimeError', 'crashed (exit 1)'),
+    (_DEMO, 1, b'', 'exit 1, documented 0:'),
+    (f'hotato pin {_REF}', 1, b'', 'exit 1, documented 0:'),
+    (f'hotato pin {_REF}', 2, f'no stored envelope for {_REF}'.encode(), 'exit 2, documented 0:'),
+])
+def test_crash_changed_exit_or_missing_literal_id_is_a_failure(tmp_path, monkeypatch, cmd, code, stderr, reason):
+    def run(argv, **kwargs):
+        return tc.subprocess.CompletedProcess(argv, code, b'', stderr)
+
+    monkeypatch.setattr(tc.subprocess, 'run', run)
+    fails, _, counts = tc.check_commands(_pages({'/p': [cmd]}), 'bin',
+                                         {'check': {'--demo': []}, 'pin': {}}, str(tmp_path))
+    assert len(fails) == 1 and reason in fails[0]
+    assert counts == (0, 0, 0, 0)
+
+
+def test_duplicate_locations_do_not_replay_a_whole_page_twice():
+    def get(url):
+        return (200, b'<loc>https://s/a</loc><loc>https://s/a</loc>') if url.endswith('/sitemap.xml') else (404, b'')
+
+    assert tc.sitemap_urls('https://s', get) == ['https://s/a']
+
+
+def test_prove_usage_error_is_not_an_inconclusive_verdict(tmp_path, monkeypatch):
+    def run(argv, **kwargs):
+        stderr = (b'usage: hotato prove [-h] [--contracts DIR]\n'
+                  b'hotato prove: error: argument --contracts: expected one argument')
+        if argv[-1] != '--contracts':
+            stderr = b'INCONCLUSIVE'
+        return tc.subprocess.CompletedProcess(argv, 2, b'', stderr)
+
+    monkeypatch.setattr(tc.subprocess, 'run', run)
+    cmds = _pages({'/p': ['hotato prove --contracts', 'hotato prove --contracts contracts']})
+    fails, lines, counts = tc.check_commands(cmds, 'bin', {'prove': {'--contracts': []}}, str(tmp_path))
+    assert len(fails) == 1 and 'expected one argument' in fails[0]
+    assert counts == (1, 0, 0, 0) and 'contracts contracts` exit 2' in lines[0]
+
+
+def test_inline_output_is_confined_and_does_not_consume_the_next_argument(tmp_path):
+    assert tc.classify('check', ['--out=../report.html'], str(tmp_path))[0] == 'skip'
+    assert tc.classify('check', ['--out=x.html', 'call.wav'], str(tmp_path)) == ('parse', 'needs call.wav')
+
+
+@pytest.mark.parametrize('version, describe_rc, printed, reason', [
+    ('2.11.30', 0, _DEMO, '--version'),
+    ('2.11.3', 1, _DEMO, 'describe'),
+    ('2.11.3', 0, 'pip install hotato', 'no hotato commands'),
+])
+def test_install_cannot_pass_on_partial_or_missing_evidence(tmp_path, monkeypatch, version, describe_rc, printed, reason):
+    class Pages:
+        error = None
+
+        def commands(self):
+            return _pages({'/p': [printed]})
+
+    def run(argv, **kwargs):
+        if argv[-1] == '--version':
+            return tc.subprocess.CompletedProcess(argv, 0, f'hotato {version}', '')
+        if 'describe' in argv:
+            return tc.subprocess.CompletedProcess(argv, describe_rc, tc.json.dumps(MANIFEST), '')
+        return tc.subprocess.CompletedProcess(argv, 0, b'', b'')
+
+    monkeypatch.setattr(tc.subprocess, 'run', run)
+    result, _ = tc.check_install(Pages(), '2.11.3', str(tmp_path))
+    assert result.status == 'FAIL' and reason in result.reason
