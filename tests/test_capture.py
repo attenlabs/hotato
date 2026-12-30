@@ -182,6 +182,26 @@ def test_setup_synthflow_names_save_recordings_mono_and_ends_with_the_pull(capsy
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_plivo_names_record_session_mixed_and_ends_with_the_pull(capsys):
+    """Plivo setup names the documented <Record recordSession="true"> element
+    and its 60-second maxLength default, says the recording is read as mixed
+    audio because the channel order is undocumented, names both credentials,
+    and ends with the pull; `connect --setup plivo` folds to the same text."""
+    assert "plivo" in cap.SETUP_STACKS
+    assert "plivo" not in cap.STACKS  # setup only; capture stays the five
+    text = cap.setup_text("plivo")
+    assert '<Record recordSession="true"' in text
+    assert "maxLength" in text and "defaults to 60" in text
+    assert "does not document which" in text and "mixed audio" in text
+    assert "indicative" in text
+    for env_name in ("PLIVO_AUTH_ID", "PLIVO_AUTH_TOKEN"):
+        assert env_name in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from plivo --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "plivo"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
