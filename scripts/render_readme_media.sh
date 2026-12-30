@@ -74,10 +74,10 @@ kill "$AGENT_PID"; AGENT_PID=
 python3 docs/media/src/frame.py --gif build/toolbox.gif --label terminal --poster-last 3500 --out docs/media/hotato-toolbox-demo.gif
 
 # 5) The report check --demo wrote in step 3, in its dark theme.
-REPORT="$HOTATO_DEMO/work/hotato-output/autopsy-apx-6b6440627a76.html"
+REPORT="$HOTATO_DEMO/work/hotato-output/local/listen-apx-6b6440627a76.html"
 [ -f "$REPORT" ] || { echo "missing report: $REPORT" >&2; exit 1; }
 node docs/media/src/capture_report.cjs "$REPORT" build/report 1152 540
 python3 docs/media/src/frame.py --frames build/report \
-  --label "hotato-output/autopsy-apx-6b6440627a76.html" --out docs/media/hotato-report-drawer.gif
+  --label "hotato-output/local/listen-apx-6b6440627a76.html" --out docs/media/hotato-report-drawer.gif
 
 ls -l docs/media/*.gif

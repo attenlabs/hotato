@@ -17,16 +17,24 @@ Show
 Type `hotato check --demo --brief`
 Sleep 300ms
 Enter
-Sleep 2.2s
+Sleep 200ms
+Wait+Line@60s /^\$\s*$/
+Sleep 1.4s
 Type `hotato pin apx-6b6440627a76 --brief`
 Sleep 300ms
 Enter
+Sleep 200ms
+Wait+Line@60s /^\$\s*$/
 Sleep 1.4s
 Type `hotato prove --contracts contracts --brief`
 Sleep 300ms
 Enter
-Sleep 1.8s
+Sleep 200ms
+Wait+Line@60s /^\$\s*$/
+Sleep 1.4s
 Type `hotato prove --contracts contracts --brief --replay-agent demo`
 Sleep 300ms
 Enter
-Sleep 2.5s
+Sleep 200ms
+Wait+Line@60s /^\$\s*$/
+Sleep 1.4s

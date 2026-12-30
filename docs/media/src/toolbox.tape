@@ -14,4 +14,6 @@ Show
 Type `hotato redteam --chat http://localhost:8853 --category injection --secret ACME-7731`
 Sleep 300ms
 Enter
-Sleep 2s
+Sleep 200ms
+Wait+Line@60s /^\$\s*$/
+Sleep 1.4s
