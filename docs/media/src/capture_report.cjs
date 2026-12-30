@@ -19,22 +19,23 @@ const path = require("node:path");
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   const url = "file://" + path.resolve(report);
 
-  // The report is a centred column; clip to it and scale so it fills WIDTH pixels.
+  // The report is a centred column under a full-width notice: make the window as wide
+  // as the column, so neither is cut, and scale it to fill WIDTH pixels.
   const probe = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
   await probe.goto(url);
   const col = await probe.locator("main").boundingBox();
   await probe.close();
   const pad = 16;
-  const clipW = col.width + 2 * pad;
+  const clipW = Math.round(col.width) + 2 * pad;
   const viewH = Math.round(height * clipW / width);
   const page = await browser.newPage({
-    viewport: { width: 1280, height: viewH }, colorScheme: "dark",
+    viewport: { width: clipW, height: viewH }, colorScheme: "dark",
     deviceScaleFactor: width / clipW,
   });
   await page.goto(url);
   await page.evaluate(() => document.querySelector("#d1").removeAttribute("open"));
   await page.waitForTimeout(300);
-  const clip = { x: col.x - pad, y: 0, width: clipW, height: viewH };
+  const clip = { x: 0, y: 0, width: clipW, height: viewH };
 
   const frames = [];
   let n = 0;

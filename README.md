@@ -9,15 +9,22 @@
 Find where a voice agent talks over a caller or ignores an interruption.
 Pin it as a test, then replay the caller against your agent in CI. Open source, offline.
 
+[![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
+[![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
+
+[Website](https://hotato.dev) · [Quickstart](#quickstart) · [Docs](docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](examples/README.md)
+
 <img src="docs/media/hotato-check-demo.gif" alt="hotato finds a missed interruption, suggests a Vapi setting, pins the call, then replays the caller against an agent that stops talking" width="900">
 
-**Try it now.** No account, API key or recording needed:
+</div>
+
+Try it on the bundled call. No account, API key or recording needed:
 
 ```bash
 uvx hotato check --demo --brief
 ```
-
-</div>
 
 ```text
 [CRITICAL] Did not stop when interrupted  t=2.00s  overlap=2.48s
@@ -27,92 +34,62 @@ report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
 
-Two seconds into the [scripted call](src/hotato/data/demo/failing/scenarios/fd-01-missed-interruption.json),
-the caller says “Stop, I did not agree to the warranty.” The agent keeps reading the total.
-The words alone don't tell you they spoke over each other for **2.48 seconds**.
+`uvx` comes with [uv](https://docs.astral.sh/uv/). Scoring runs on your machine, without an LLM.
 
-`uvx` comes with [uv](https://docs.astral.sh/uv/) and fetches the package on first use.
-Without uv, run `pip install hotato` and then `hotato check --demo --brief`.
-Scoring runs locally, without an LLM.
+## What it finds
 
-**Next:** [Quickstart](#quickstart) to use your own call · [Docs](docs/README.md) · [Browser demo](https://hotato.dev/try/) · [Examples](examples/README.md) · [Coding agents](#pass-it-to-your-coding-agent)
+| What goes wrong | What hotato measures | Can I pin it as a test? |
+|---|---|---|
+| **The agent starts before the caller has finished** (talk-over) | How long both talk at once | Yes |
+| **The agent keeps talking when the caller cuts in** (barge-in) | How long until the agent stops | Yes |
+| **Nobody says anything** (dead air) | How long both sides are silent | No |
+| **The answer takes too long** (slow reply) | Time from the end of the caller's turn to the answer | No |
 
-[![PyPI](https://img.shields.io/pypi/v/hotato?style=flat-square&labelColor=0d1117&color=ff5a1f&label=pypi&logo=pypi&logoColor=white)](https://pypi.org/project/hotato/)
-[![Glama](https://glama.ai/mcp/servers/attenlabs/hotato/badges/score.svg)](https://glama.ai/mcp/servers/attenlabs/hotato)
-[![Python](https://img.shields.io/pypi/pyversions/hotato?style=flat-square&labelColor=0d1117&color=30363d&label=python&logo=python&logoColor=white)](https://pypi.org/project/hotato/)
-[![Tests](https://img.shields.io/github/actions/workflow/status/attenlabs/hotato/tests.yml?branch=main&style=flat-square&labelColor=0d1117&label=tests&logo=githubactions&logoColor=white)](https://github.com/attenlabs/hotato/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-30363d?style=flat-square&labelColor=0d1117)](https://github.com/attenlabs/hotato/blob/main/LICENSE)
-[![MCP Registry](https://img.shields.io/badge/MCP-registry-ff5a1f?style=flat-square&labelColor=0d1117&logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/v0/servers/io.github.attenlabs%2Fhotato/versions/latest)
-[![Agent Skills](https://img.shields.io/badge/agent%20skills-5-ff5a1f?style=flat-square&labelColor=0d1117&logo=claude&logoColor=white)](https://github.com/attenlabs/hotato/tree/main/skills)
-
-## Highlights
-
-- **Find** talk-over, missed barge-ins, dead air and slow replies on a [two-track timeline](docs/REPORTS.md).
-- **See what to change** in [Vapi, Retell, LiveKit or Pipecat](docs/FIX.md), with a suggested value and direction.
-- **Pin** a missed interruption as a [test with timing limits](docs/CONTRACTS.md) in your repo.
-- **Replay** the caller against the [agent built from your pull request](docs/REPLAY.md).
-- **Compare** two versions on the [same pinned calls](docs/AB.md), including variations in caller timing and noise.
-- **Check the measurement:** [20 ms median caller-onset error on 13 AMI clips](#measured-not-guessed).
+Talk-over and barge-in need the caller and the agent on separate channels.
+A mixed mono file measures silence only. [How to record both channels](docs/INTEGRATIONS-COVERAGE.md)
 
 ## Quickstart
 
-For a first finding in under a minute, start with the bundled call.
-Run the demo in an empty directory so its contract stays separate from yours.
+Your first finding takes under a minute. Start in an empty directory, so the demo's test stays separate from yours.
 
-1. **Install.** Requires Python 3.9 or later.
+1. **Install.** Requires Python 3.9 or later. The core has no third-party dependencies.
 
    ```bash
    uv tool install hotato
    ```
 
-   Without uv, use `pipx install hotato` or, in a virtual environment, `pip install hotato`.
-   The core has [no third-party runtime dependencies](pyproject.toml).
+   Without uv: `pipx install hotato`, or `pip install hotato` in a virtual environment.
 
-2. **Try the demo.** Drop `--brief` to see why hotato suggests that setting.
+2. **Try the demo.** Open the file on the `report:` line to see and hear both sides.
 
    ```bash
    hotato check --demo --platform vapi
    ```
 
-   Open the HTML file on the `report:` line. The shaded region is where both voices are active.
-   The `first setting to check` line is a suggestion. It doesn't edit the agent.
+   <img src="docs/media/hotato-report-drawer.gif" alt="The report: opening an incident to compare the caller and agent tracks and read the suggested setting" width="900">
 
-   <img src="docs/media/report-two-track.png" alt="Caller and agent tracks with 2.48 seconds of overlap shaded after the interruption at 2.00 seconds" width="900">
-
-3. **Find.** Have your own recording? Choose one command below. Otherwise skip to step 4.
-
-   To detect talk-over and missed interruptions, record the caller and agent on separate channels.
-   A local mono file measures silence only.
+3. **Find.** Check your own calls. Read a file, or pull recent calls with your [platform credentials](docs/CONNECT.md).
 
    ```bash
    hotato check path/to/your-call.wav --platform vapi
    hotato scan --from vapi
    ```
 
-   The first reads a file. `--platform vapi` selects the setting names, not a network connection. The second uses your [platform credentials](docs/CONNECT.md)
-   to download recent calls. You can also scan Retell or Twilio.
+   `--platform` picks the setting names: `vapi`, `retell`, `livekit` or `pipecat`.
+   hotato expects the caller on the left; if not, add `--caller-channel right`.
+   MP3, M4A, FLAC and Ogg need `ffmpeg`. [Formats and limits](docs/GETTING-STARTED.md#recording-formats-and-limits)
 
-   Check the [channel order](docs/CHANNELS.md) first: caller left, agent right by default.
-   If the caller is on the right, add `--caller-channel right`.
-   WAV and RF64 read natively; MP3, M4A, FLAC and Ogg need `ffmpeg`. See [formats and limits](docs/GETTING-STARTED.md#recording-formats-and-limits).
-
-4. **Pin.** Use the `pin:` ID from the demo or a talk-over or barge-in on your own call.
+4. **Pin.** Save the moment as a test. Use the ID on the `pin:` line.
 
    ```bash
    hotato pin apx-6b6440627a76
    ```
 
-   The contract records what the agent should do, the audio clip and the timing limits.
-   Here the agent should yield within 1.5 seconds and talk over the caller for at most 1.5 seconds.
+   This saves the audio clip and its limits in `contracts/`. Here the agent must stop within
+   1.5 seconds. If the caller only said “mm-hm”, pin it with `--expect hold`.
 
-   **Keep customer audio private.** Only commit `contracts/` where the audio belongs.
-   Ignore `hotato-output/` and `.hotato/`. To send a call to engineering:
-   `hotato check call.wav --handoff` (no audio). To listen yourself:
-   `hotato check call.wav`; that view, in `hotato-output/local/`, contains audio. [Audio handling](SECURITY.md#audio-handling)
-
-5. **Prove.** Replay the pinned caller against an agent and score the new call.
-   This uses a bundled stand-in that yields. It is not your agent.
-   `demo` runs `python -m hotato.demo_agent --fixed` with hotato's own Python.
+5. **Prove.** Replay the caller against an agent. `demo` is a bundled stand-in that stops when
+   interrupted (`python -m hotato.demo_agent --fixed`).
 
    ```bash
    hotato prove --contracts contracts --replay-agent demo
@@ -123,115 +100,46 @@ Run the demo in an empty directory so its contract stays separate from yours.
    ```
 
    **Your agent goes here:** replace `demo` with your own, for example
-   `--replay-agent 'cmd:python your_agent.py'`. That program reads the caller audio and writes agent audio
-   using the [replay protocol](docs/REPLAY.md#the-protocol-hotatoreplayv1). LiveKit, Pipecat and Vapi have
+   `--replay-agent 'cmd:python your_agent.py'`. LiveKit, Pipecat and Vapi have
    [their own targets](docs/REPLAY.md#agent-targets).
 
-   Second option, with no agent: re-score the saved recording.
+   Without `--replay-agent`, hotato scores the saved recording again. The demo stays red, because
+   changing your agent can't change an old recording:
 
    ```bash
    hotato prove --contracts contracts
    ```
 
-   ```text
-   FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
-   ```
+[The full walkthrough](docs/GETTING-STARTED.md)
 
-   This exits 1: the saved clip still has the talk-over. Editing your agent can't change the recording.
+**Keep customer audio private.** Pinned tests in `contracts/` and reports in `hotato-output/local/` contain audio.
+To share a call without its audio, run `hotato check call.wav --handoff`. [Audio handling](SECURITY.md#audio-handling)
 
-   To run on pull requests, save this workflow as `.github/workflows/voice-qa.yml`.
+### Run it on every pull request
 
-   ```yaml
-   on: [pull_request]
-   jobs:
-     hotato:
-       runs-on: ubuntu-latest
-       steps:
-         - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.11.3
-           with:
-             contracts: contracts/
-             hotato-version: 2.11.3
-             replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
-   ```
+Save this as `.github/workflows/voice-qa.yml`:
 
-   With `demo` left in, a pass says nothing about your agent. See the
-   [replay workflow](docs/CI.md#replay-the-pinned-caller-against-the-pr-build) for a real one.
-   Delete the `replay-agent` line to run the frozen check instead; it stays red on the demo.
-
-   [Full walkthrough and output](docs/GETTING-STARTED.md) · [Action inputs](action.yml) · [CI setup](docs/CI.md)
-
-## Measured, not guessed
-
-When did the caller start speaking? hotato detects speech on the caller's channel
-without seeing the annotated start time. The benchmark takes the absolute difference.
-
-On 13 clips from the [AMI Meeting Corpus](corpus/real/README.md), the
-median error between measured caller-onset and the human word-alignment label is **20 ms**.
-
-That figure is about onset time, not about the verdict. Two limits on the yield verdict:
-
-- On 4 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
-- In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](docs/BENCHMARK.md).
-
-<img src="docs/media/onset-error.svg" alt="Absolute caller-onset error on 13 AMI clips: median 20 ms. One clip had 1,430 ms error at the default settings." width="820">
-
-Both speakers were human. This tests the timestamp, not whether an agent should have stopped.
-On one clip, the detector joined a brief sound to the speech that followed and
-[marked the start 1.43 seconds early](docs/BENCHMARK.md).
-
-Reproduce from a checkout with the AMI clips:
-
-```bash
-PYTHONPATH=src python3 -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio
+```yaml
+on: [pull_request]
+jobs:
+  hotato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: attenlabs/hotato@v2.11.3
+        with:
+          contracts: contracts/
+          hotato-version: 2.11.3
+          replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
 
-[Measurement method](METHODOLOGY.md) · [Benchmark guide](docs/BENCHMARK.md) · [Evidence rules](docs/EVIDENCE-CONTRACT.md)
+`hotato prove` exits **0** for a pass, **1** for a failure and **2** for a refusal or bad input.
 
-## What it catches: talk-over, barge-in, dead air, latency
+[CI setup](docs/CI.md) · [GitLab, Jenkins, Azure and CircleCI](docs/CI.md#gitlab-ci-jenkins-azure-pipelines-circleci-hotato-init-ci) · [No agent in CI? Record a fresh call](docs/RECAPTURE.md)
 
-| What happened? | What hotato measures | Can I pin it? |
-|---|---|---|
-| **Started before the caller finished (talk-over)** | The agent starts before the caller finishes. How long do they overlap? | Yes |
-| **Did not stop when interrupted (barge-in)** | The caller cuts in. How long until the agent stops? | Yes |
-| **Dead air** | How long are both sides silent? | No |
-| **Slow reply** | How long from the end of the caller's turn to the agent's answer? | No |
+## Use it from your tests
 
-A caller saying “mm-hm” might want the agent to keep going. Use `--expect hold`
-when you pin that moment. Test it alongside a “stop” interruption before lowering
-an interruption threshold. [How to choose the setting](docs/FIX.md)
-
-Talk-over and barge-in need separate tracks. A mixed mono file gives indicative
-gap timings only. Two copies of the same track can't separate the speakers.
-[Check your recording](docs/TRUST.md) or [see how to capture both channels](docs/INTEGRATIONS-COVERAGE.md).
-
-<details>
-<summary>See the incident list and open a call in the report</summary>
-
-<img src="docs/media/hotato-report-drawer.gif" alt="Opening an incident to compare the caller and agent tracks and read the suggested setting" width="900">
-
-</details>
-
-## Voice agent regression tests in CI
-
-`hotato prove` returns **0** for pass, **1** for failure and **2** for refusal or bad input.
-Choose the evidence you want the job to check:
-
-| Question | Run |
-|---|---|
-| Does the original clip still fail the same limits? | [Frozen check](docs/CI.md) on the saved contract |
-| Does the new build stop for that caller? | [Replay](docs/REPLAY.md) against the changed agent |
-| What if I can't run the agent in CI? | [Record a fresh call](docs/RECAPTURE.md) and check it against the same limits |
-
-Hosted replay on Vapi or ElevenLabs requires `--replay-allow-remote`.
-It sends caller audio to the provider and incurs charges. The integrations were tested
-against local stand-ins, not live accounts. [Network paths](docs/EGRESS.md)
-
-<details>
-<summary>Prefer a pytest assertion?</summary>
-
-In a clone with `hotato` and `pytest` installed, save this as `test_call.py`
-and run `pytest test_call.py` from the repo root.
+With `hotato` and `pytest` installed, in a clone of this repository:
 
 ```python
 def test_agent_yields_to_interruption(hotato_score):
@@ -241,28 +149,7 @@ def test_agent_yields_to_interruption(hotato_score):
     assert verdict["seconds_to_yield"] < 1.0
 ```
 
-[pytest fixtures](docs/PYTEST.md) · [LiveKit and Pipecat tests](docs/integrations-pipecat-livekit.md)
-
-</details>
-
-## How hotato compares
-
-| If you need to | Start with | Why |
-|---|---|---|
-| Measure an interruption in a recording without uploading it | **hotato** | Local timing from separate channels, a suggested setting and a test you can replay in CI. |
-| Check the agent's words or tool calls inside its framework | [LiveKit Agents](https://github.com/livekit/agents) | Its built-in tests can check messages, tool calls and handoffs. |
-| Run simulated callers inside the platform you deploy on | [Vapi](https://docs.vapi.ai/test/voice-testing) or [Retell](https://docs.retellai.com/test/test-overview) | Run scenarios alongside your agent configuration. |
-| Compare prompts across a dataset | [Langfuse](https://langfuse.com/) | Follow traces and evaluate outputs across runs. |
-| Run large call simulations without operating workers | [Hamming](https://hamming.ai/) | Managed parallel calls and production monitoring. |
-| Turn team reviews into evaluations | [Coval](https://www.coval.ai/) | Managed human review and production evaluations. |
-
-**A hosted platform fits better** if you want someone else to operate the load tests,
-keep searchable run history or manage a shared review workspace.
-With hotato you run the jobs and maintain any [team server](docs/SELF-HOST.md) yourself.
-
-You can keep both. [Import tests](docs/IMPORT.md) from Bluejay, Roark, Coval, Vapi,
-ElevenLabs or Cekura and inspect the report for fields that didn't map.
-[Compare deployments](docs/COMPARE.md) · [Migration guide](docs/MIGRATE.md)
+[pytest fixtures](docs/PYTEST.md) · [Pipecat and LiveKit tests](docs/integrations-pipecat-livekit.md) · [hotato in Pipecat's documentation](https://docs.pipecat.ai/pipecat/evals/platforms/hotato)
 
 ## Pass it to your coding agent
 
@@ -272,19 +159,14 @@ Add the [MCP server](packages/hotato-mcp/README.md) to Claude Code:
 claude mcp add hotato -- uvx hotato-mcp
 ```
 
-Then ask:
-
-> Check the bundled demo call. Show me the overlap and the suggested setting.
-> Pin the missed interruption, then compare the frozen check with replay against `demo`.
-
 For Cursor, put this in `.cursor/mcp.json`:
 
 ```json
 { "mcpServers": { "hotato": { "command": "uvx", "args": ["hotato-mcp"] } } }
 ```
 
-Install the [five Agent Skills](https://github.com/attenlabs/hotato/tree/main/skills) with
-`npx skills add attenlabs/hotato`. See [AGENTS.md](AGENTS.md) for the agent workflow.
+Or install the [five Agent Skills](https://github.com/attenlabs/hotato/tree/main/skills) with
+`npx skills add attenlabs/hotato`. [AGENTS.md](AGENTS.md) has the agent workflow.
 
 <!-- mcp-name: io.github.attenlabs/hotato -->
 
@@ -301,17 +183,35 @@ Install the [five Agent Skills](https://github.com/attenlabs/hotato/tree/main/sk
 
 </details>
 
-## Beyond a recorded call
+## Measured, not guessed
 
-[Simulate a caller](docs/SIMULATE.md) before release, [score a transcript](docs/JUDGE.md)
-or [monitor new calls](docs/MONITOR.md) and alert on timing failures.
+On 13 clips from the [AMI Meeting Corpus](corpus/real/README.md), the
+median error between measured caller-onset and the human word-alignment label is **20 ms**.
+On one clip it was [1.43 seconds](docs/BENCHMARK.md).
+
+That is about when speech starts, not about the verdict. Two limits on the verdict:
+
+- On 4 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
+- In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](docs/BENCHMARK.md).
+
+[Run the benchmark yourself](docs/BENCHMARK.md) · [Method](METHODOLOGY.md) · [Evidence rules](docs/EVIDENCE-CONTRACT.md)
+
+## More you can do
+
+| Goal | Guide |
+|---|---|
+| Choose which setting to change in Vapi, Retell, LiveKit or Pipecat | [Fix](docs/FIX.md) |
+| Compare two agent versions on the same pinned calls | [A/B](docs/AB.md) |
+| Simulate callers with accents, noise and interruptions | [Simulate](docs/SIMULATE.md) |
+| Probe what a chat agent gives away | [Red team](docs/REDTEAM.md) |
+| Watch new calls and get an alert | [Monitor](docs/MONITOR.md) |
+| Share results with your team on your own server | [Self-host](docs/SELF-HOST.md) |
+| Choose between hotato and other tools | [Compare](docs/COMPARE.md) |
 
 <details>
 <summary>Watch a red-team check against a chat agent</summary>
 
 <img src="docs/media/hotato-toolbox-demo.gif" alt="hotato flags a chat reply that leaks a protected string during a scripted red-team check" width="900">
-
-[Red-team guide](docs/REDTEAM.md) · [Load testing](docs/LOAD.md)
 
 </details>
 
@@ -322,7 +222,7 @@ or [monitor new calls](docs/MONITOR.md) and alert on timing failures.
 Caught an interruption? [Share the timing](https://github.com/attenlabs/hotato/issues/new?template=first_catch.yml),
 not the recording. Leave out names, identifiers and reports with embedded audio.
 
-[Support](SUPPORT.md) · [Good first issues](docs/good-first-issues.md) · [Contributing guide](CONTRIBUTING.md) · [PR checklist](.github/PULL_REQUEST_TEMPLATE.md) · [Security](SECURITY.md)
+[Good first issues](docs/good-first-issues.md) · [Contributing guide](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
 
 ## License
 

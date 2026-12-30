@@ -75,8 +75,13 @@ def test_readme_gifs_are_dark_on_the_first_and_last_frame():
         im = Image.open(os.path.join(ROOT, p))
         for frame in (0, im.n_frames - 1):
             im.seek(frame)
-            px = im.convert("RGB").getpixel((40, 60))
-            assert all(abs(a - b) <= 3 for a, b in zip(px, GROUND)), (p, frame, px)
+            rgb = im.convert("RGB")
+            # the window frame's edge, and the colour that covers the most of the
+            # picture: a page may carry a coloured banner, not a light ground
+            edge = rgb.getpixel((12, 60))
+            most = max(rgb.getcolors(maxcolors=rgb.width * rgb.height))[1]
+            assert all(abs(a - b) <= 3 for a, b in zip(edge, GROUND)), (p, frame, edge)
+            assert max(most) < 48, (p, frame, most)
 
 
 def test_readme_panels_are_dark_in_both_themes():
