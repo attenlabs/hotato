@@ -11633,8 +11633,26 @@ Generate a secret:
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-The full list (email sign-in, SMTP for alerts, rate limits, connection pool,
-JSON logs) is in the docstring of `src/hotato/cloud/config.py`.
+The remaining settings are optional:
+
+| Variable | Default | What it does | Example |
+|---|---|---|---|
+| `HOTATO_CLOUD_ARTIFACT_CACHE_MB` | `0` (no bound) | With `HOTATO_CLOUD_ARTIFACT_BUCKET` set, the most megabytes of artifact files kept in the local cache; oldest files are evicted first, but never a file not yet uploaded or one used in the last two minutes. | `512` |
+| `HOTATO_CLOUD_ARTIFACT_PREFIX` | empty (bucket root) | Prefix added to object names in the artifact bucket, with forward slashes; needs `HOTATO_CLOUD_ARTIFACT_BUCKET` to have any effect. | `prod` |
+| `HOTATO_CLOUD_AUDIT_INGEST` | off | `true`, `1`, `yes` or `on` records high-volume machine ingest (events, test runs, transcripts, webhooks, OTLP) in the audit log; writes are always recorded. | `true` |
+| `HOTATO_CLOUD_DB_MAX_OVERFLOW` | unset (SQLAlchemy's default is 10) | How many database connections a process may open beyond the pool; ignored on SQLite. | `20` |
+| `HOTATO_CLOUD_DB_POOL_SIZE` | unset (SQLAlchemy's default is 5) | How many database connections each server process keeps open; add the pool and overflow and multiply by the number of processes to stay under the database's connection limit. Ignored on SQLite. | `10` |
+| `HOTATO_CLOUD_EMAIL_ALERTS_PER_DAY` | `200` (`0` = no cap) | Most alert emails one organisation can send through SMTP per UTC day; after that email is skipped until the day ends and logged once. Slack, Teams, webhooks and PagerDuty are unaffected. | `50` |
+| `HOTATO_CLOUD_GCS_ENDPOINT` | empty (Google's endpoint) | Base URL for the Cloud Storage JSON API, for an emulator or a different storage service; only used with `HOTATO_CLOUD_ARTIFACT_BUCKET`. | `http://127.0.0.1:4443` |
+| `HOTATO_CLOUD_GCS_TOKEN` | empty (the metadata-server token) | Static access token for Cloud Storage instead of asking the metadata server for a service-account token; for local runs and tests. | `ya29.a0...` |
+| `HOTATO_CLOUD_LINK_MAX_PER_HOUR` | `200` | Most sign-up and sign-in link emails the whole server sends per hour; past it the request still shows the "check your email" page, nothing is sent, and one alert is logged. | `50` |
+| `HOTATO_CLOUD_LOG_FORMAT` | `text` (`json` or `text`) | `json` writes one JSON object per line, with the request id and the fields Cloud Logging and Error Reporting read. | `json` |
+| `HOTATO_CLOUD_MAIL_OUTBOX` | empty (send through SMTP) | Directory that sign-in emails are written to as `.eml` files instead of being sent; for local runs and tests. Never set it on a hosted install. | `/tmp/hotato-outbox` |
+| `HOTATO_CLOUD_OPEN_FIRST_SIGNUP` | off | `true` lets anyone who opens `/signup` create the first account of an install with no admin token set (a dev box, or an app run without `hotato cloud serve` on loopback). | `true` |
+| `HOTATO_CLOUD_PRESIDIO_MODEL` | `en_core_web_lg` | spaCy model Presidio loads when transcript redaction uses the `presidio` engine. | `en_core_web_sm` |
+| `HOTATO_CLOUD_QUERY_TOKENS` | off (deprecated) | `true` accepts a project API token in the request URL as `?token=`; by default tokens must be sent in the `Authorization` header. | `true` |
+| `HOTATO_CLOUD_REDACT_ENGINE` | `auto` | Which engine masks PII in transcripts: `auto` (Presidio when installed and it loads, else `regex`), `regex`, or `presidio`. Unknown values fall back to `auto`. | `regex` |
+| `HOTATO_CLOUD_REGION` | empty (line omitted) | Text, up to 40 characters, shown as "Service region" on the workspace Security page; it does not change where data is stored. | `eu-central-1` |
 
 ## Start it
 
