@@ -162,8 +162,15 @@ def test_list_synthflow_single_response_nesting_also_parses(monkeypatch):
 
 def test_list_synthflow_without_model_id_is_clean_error(monkeypatch):
     _install(monkeypatch, {"api.synthflow.ai/v2/calls": b"{}"})
-    with pytest.raises(ValueError, match="model_id"):
+    with pytest.raises(ValueError, match="model_id") as excinfo:
         cap.list_calls("synthflow", {"api_key": "k"}, limit=50)
+    msg = str(excinfo.value)
+    # the suggested command is one `hotato scan` does not refuse: --model-id
+    # belongs to `hotato connect synthflow`, so it is named in full
+    assert "`hotato connect synthflow --model-id MODEL_ID`" in msg
+    assert "SYNTHFLOW_MODEL_ID" in msg
+    assert "--call-id" in msg
+    assert "pass --model-id" not in msg
 
 
 def test_list_millis_parses_histories(monkeypatch):
