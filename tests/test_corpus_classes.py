@@ -104,6 +104,15 @@ def test_manifest_lists_all_classes_on_disk():
     assert sorted(CLASS_NAMES) == on_disk
 
 
+def test_readme_names_every_manifest_class():
+    with open(os.path.join(REPO, "corpus", "README.md"), encoding="utf-8") as fh:
+        row = next(line for line in fh if line.startswith("| `classes/` |"))
+    names = [c["name"] for c in _manifest()["classes"]]
+    for name in names:
+        assert f"`{name}`" in row, f"corpus/README.md is missing class {name}"
+    assert len(names) == 7
+
+
 @pytest.mark.parametrize("name", CLASS_NAMES)
 def test_class_manifest_matches_disk(name):
     info = {c["name"]: c for c in _manifest()["classes"]}[name]
