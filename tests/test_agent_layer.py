@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import hotato
-from hotato import autopsy, cli, mcp_server
+from hotato import autopsy, cli, healthcmd, mcp_server
 from tests._hang import run_process
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -152,6 +152,14 @@ def test_the_interruptions_skill_names_every_incident_kind():
     # SILENCE is not a label: autopsy.py gives it to a one-channel latency spike.
     for kind in [*autopsy._KIND_LABELS.values(), "SILENCE"]:
         assert re.search(rf"\b{kind}\b", result), f"the skill does not name {kind}"
+
+
+def test_the_interruptions_skill_names_every_scan_platform():
+    text = (ROOT / "skills/find-voice-agent-interruptions/SKILL.md").read_text("utf-8")
+    step = text.split("3. Or pull recent calls")[1].split("```")[0]
+    for stack in healthcmd.HEALTH_STACKS:
+        label = healthcmd.HEALTH_LABELS[stack]
+        assert re.search(rf"\b{label}\b", step), f"the skill does not name {label}"
 
 
 def test_plugin_text_counts_the_tools_and_skills_it_ships():

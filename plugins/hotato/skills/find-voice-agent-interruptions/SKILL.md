@@ -21,9 +21,12 @@ license: MIT
    hotato check ./calls/ --format json            # a folder of recordings
    ```
 
-3. Or pull recent calls from the platform. The key comes from the
-   environment (`VAPI_API_KEY`, `RETELL_API_KEY`, or `TWILIO_ACCOUNT_SID` and
-   `TWILIO_AUTH_TOKEN`); never ask for it in chat.
+3. Or pull recent calls from the platform: Vapi, Retell, Twilio, Telnyx,
+   Bland, Synthflow, Millis, ElevenLabs or Cartesia. The key comes from the
+   environment; never ask for it in chat. Synthflow and Cartesia need a second
+   value. The variables of each platform are in
+   [docs/AUTOPSY.md](https://github.com/attenlabs/hotato/blob/main/docs/AUTOPSY.md),
+   "Quick start from your platform".
 
    ```bash
    hotato scan --from vapi --since 7d --format json
