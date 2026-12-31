@@ -207,6 +207,30 @@ def test_usage_error_is_the_json_error_shape_under_format_json(capsys):
     assert out["ok"] is False and out["error_code"] == "usage_error" and "--stack" in out["message"]
 
 
+@pytest.mark.parametrize("fmt, is_json", [
+    (["--format", "json"], True), (["--form", "json"], True), (["--form=json"], True), (["--for", "json"], True),
+    (["--format", "text"], False), (["--form", "text"], False), (["--form=text"], False),
+])
+def test_usage_error_shape_follows_a_shortened_format(fmt, is_json, capsys):
+    import json as _json
+
+    from hotato import cli as _cli
+    with pytest.raises(SystemExit) as e:
+        _cli._dispatch(["check", *fmt, "--bogus"])
+    assert e.value.code == 2
+    out, err = capsys.readouterr()
+    if is_json:
+        doc = _json.loads(out)
+        assert doc["error_code"] == "usage_error" and "--bogus" in doc["message"] and err == ""
+    else:
+        assert out == "" and "--bogus" in err
+
+
+def test_a_folder_named_json_does_not_ask_for_json():
+    from hotato import cli as _cli
+    assert not _cli._wants_json(["check", "--fo", "json"])
+
+
 def test_badge_reads_prove_json(tmp_path):
     import json as _json
 

@@ -6140,9 +6140,12 @@ def main(argv=None) -> int:
 
 
 def _wants_json(argv) -> bool:
+    """True when argv asks for JSON with --format or a short form of it that argparse accepts. Shorter
+    than --for is left out: --fo could be --folder, whose value is a path."""
     argv = list(argv)
-    return "--format=json" in argv or any(a == "--format" and i + 1 < len(argv) and argv[i + 1] == "json"
-                                          for i, a in enumerate(argv))
+    names = ("--for", "--form", "--forma", "--format")
+    return any(a in names and argv[i + 1:i + 2] == ["json"] or a in tuple(n + "=json" for n in names)
+               for i, a in enumerate(argv))
 
 
 def _parse_args_json_aware(parser, argv):
