@@ -2978,8 +2978,10 @@ Terms:
 - **mono / mixed**: a single combined channel. Attributing overlap to
   caller or agent needs separated tracks, so Hotato scores a combined
   channel as indicative only. `scan --from` implies `--allow-mono` for
-  the five mixed stacks below; `monitor run` needs explicit opt-in. Separated turn-taking analysis needs a
-  dual-channel file.
+  Bland, ElevenLabs, Synthflow, Millis and Cartesia; the seven newer mixed
+  stacks below (Plivo, Genesys, Dialogflow CX, Daily, Ultravox, Vocode and
+  Kore) need `--allow-mono` passed explicitly, as does `monitor run`.
+  Separated turn-taking analysis needs a dual-channel file.
 
 Each adapter ships only the endpoints its vendor's spec confirms. Where a
 list-calls endpoint or channel layout reads **unconfirmed / none**, Hotato
@@ -3008,6 +3010,11 @@ separated turn-taking without `--allow-mono`.
   - Fetch recording: `GET /v2/recordings/{id}` → `data.download_urls.wav` (pre-signed; the API key is not sent to it); `scan --from telnyx` refuses `channels: "single"`
   - Channel basis: recordings made with `RecordingChannels=dual` (TeXML) or `record_channels=dual` (Call Control) are 2-channel; the downloaded WAV is checked for 2 channels. Which party lands on which channel is not documented for every call shape; swap on the downloaded file with `hotato check call.wav --caller-channel 1 --agent-channel 0` if needed
   - Recording setup: `hotato connect --setup telnyx` prints the dual-channel WAV options (`record_start` with `channels: dual`, `format: wav`; TeXML `<Record channels="dual" format="wav"/>`)
+- **Amazon Connect** (`amazon-connect`, read from the module's own API-basis text)
+  - List recent calls: `POST /search-contacts` on `connect.<region>.amazonaws.com` (body `InstanceId`, `TimeRange`, `MaxResults`, `NextToken`) → `Contacts[].Id` for voice contacts
+  - Fetch recording: `GET /contacts/{InstanceId}/{ContactId}` → `Contact.Recordings[]`, and the recording is downloaded from its S3 location with a signed `GetObject`; the file must have exactly two channels
+  - Recording format: stereo call recording stored in S3
+  - Channel basis: known -- on an agent interaction the customer (caller) is on the left channel (channel 0) and the agent on the right (channel 1); on an IVR recording the customer is on the right and the system prompts on the left, so score those with `--caller-channel 1 --agent-channel 0`
 - **LiveKit**
   - List recent calls: **capture-in-your-infra** -- `ListEgress` is an RPC method name only; no REST list. `hotato connect --setup livekit` (prints the `HotatoReporter` one-liner)
   - Fetch recording: `HotatoReporter` writes the decoded two-channel session recording; or two audio-only Track egresses (one per party); recording location in `egress_info.file_results[].location`
@@ -3020,9 +3027,12 @@ separated turn-taking without `--allow-mono`.
 ## Mono / mixed: auto-pull, `--allow-mono`, indicative only
 
 Each has a verified list + fetch, but the vendor produces a single combined
-recording with **no documented per-party channel**. Hotato scores it
-indicative-only, automatically on `scan --from`. One entry per stack, verified
-2026-07-07.
+recording with **no documented per-party channel** (Plivo records stereo,
+but does not document which party is on which channel). Hotato scores it
+indicative-only. One entry per stack: Bland through Cartesia verified
+2026-07-07, with `--allow-mono` implied on `scan --from`; the seven entries
+after Cartesia are taken from each module's own API-basis text and need
+`--allow-mono` passed explicitly.
 
 - **Bland AI**
   - List recent calls: `GET https://api.bland.ai/v1/calls` → `calls[].call_id`
@@ -3046,6 +3056,41 @@ indicative-only, automatically on `scan --from`. One entry per stack, verified
   - List recent calls: `GET https://api.cartesia.ai/agents/calls?agent_id=…` (param `limit`; needs `Cartesia-Version` header) → `data[].id`
   - Fetch recording: `GET /agents/calls/{id}/audio` → `audio/wav`
   - Mono basis (verbatim): dual-vs-mono **unconfirmed** in the docs; treated as mono until a live channel-count check proves otherwise
+- **Plivo** (`plivo`)
+  - List recent calls: `GET https://api.plivo.com/v1/Account/{auth_id}/Recording/` (HTTP Basic; params `limit` up to 20, `offset`, `add_time__gte`) → `objects[].recording_id`
+  - Fetch recording: `GET /v1/Account/{auth_id}/Recording/{recording_id}/` → `recording_url`, which is then downloaded
+  - Recording format: `wav` or `mp3` (`recording_format`); Plivo records stereo by default, each party on a separate channel
+  - Mono basis: which party lands on which channel is not documented, so it is not known which channel is the caller; treated as one mixed channel
+- **Genesys Cloud** (`genesys`)
+  - List recent calls: OAuth client credentials (`POST https://login.<region>/oauth/token`), then `POST /api/v2/analytics/conversations/details/query` (body `interval`, `order`, `orderBy`, `paging`) → `conversations[].conversationId`
+  - Fetch recording: `GET /api/v2/conversations/{conversationId}/recordings` (params `formatId=WAV`, `maxWaitMs`) → `mediaUris`, and the recording is downloaded from there
+  - Recording format: WAV, as requested with `formatId=WAV`
+  - Mono basis: the recording's channel layout is not documented, so it is not known which channel is the caller; treated as one mixed channel
+- **Dialogflow CX** (`dialogflow-cx`)
+  - List recent calls: `GET https://dialogflow.googleapis.com/v3beta1/{agent}/conversations` (params `pageSize`, `pageToken`, `filter` on `create_time`) → `conversations[]`, newest first
+  - Fetch recording: telephony audio is exported to the agent's Cloud Storage bucket; `GET https://storage.googleapis.com/storage/v1/b/{bucket}/o` (params `prefix`, `pageToken`) lists `items[]`, and `GET .../o/{object}?alt=media` downloads the object
+  - Recording format: `MULAW` (G.711 u-law, 8 kHz; decoded to a 16-bit WAV), `MP3` or `OGG`, as configured for the export
+  - Mono basis: the export's channel layout is not documented, so it is not known which channel is the caller; scored as one mixed channel
+- **Daily** (`daily`)
+  - List recent calls: `GET https://api.daily.co/v1/recordings` (Bearer; params `limit`, `starting_after`) → `data[].id`
+  - Fetch recording: `GET /v1/recordings/{id}/access-link` → `download_link`, a pre-signed URL fetched without the key; a raw-tracks recording (one file per participant track) is refused with the reason
+  - Recording format: MP4 for a cloud recording, M4A for `cloud-audio-only` (saved as `.m4a` and read through ffmpeg), of the mixed room audio
+  - Mono basis: the channel layout is not documented, so it is not known which channel is the caller; treated as one mixed channel
+- **Ultravox** (`ultravox`)
+  - List recent calls: `GET https://api.ultravox.ai/api/calls` (`X-API-Key` header; params `pageSize`, `cursor`, `fromDate`) → `results[].callId`
+  - Fetch recording: `GET /api/calls/{call_id}/recording` returns the recording or redirects to it
+  - Recording format: `audio/wav`
+  - Mono basis: the recording's channel layout is not documented, so it is not known which channel is the caller; treated as one mixed channel
+- **Vocode** (`vocode`)
+  - List recent calls: `GET https://api.vocode.dev/v1/calls/list` (Bearer; params `page`, `size`) → `items[].id`
+  - Fetch recording: `GET /v1/calls/recording?id={id}` returns the recording bytes
+  - Recording format: `audio/mpeg` (saved as `.mp3` and read through ffmpeg)
+  - Mono basis: the recording's channel layout is not documented, so it is not known which channel is the caller; treated as one mixed channel
+- **Kore.ai** (`kore`)
+  - List recent calls: `GET https://agents.kore.ai/api/public/analytics/projects/{projectId}/conversation-history` (`x-api-key` header; params `fromDate`, `toDate`, `channel`, `limit`, `cursor`) → `messages[].sessionId`, deduplicated by session
+  - Fetch recording: `GET /api/public/recordings/projects/{projectId}/sessions/{sessionId}/recordings` → `data.recordings[].files[]`; the `mixed` file (else the first file) is downloaded from its `url`, which carries its own media token and is fetched without the key
+  - Recording format: not documented; the bytes are named by content (WAV, MP3, or kept as fetched)
+  - Mono basis: files can be labelled `caller`, `agent` or `mixed`, but Hotato downloads the `mixed` file, so the scored recording has no separated caller channel; scored as one mixed channel
 
 `hotato connect synthflow` takes `--model-id` (its list endpoint requires `model_id`);
 `hotato connect cartesia` takes `--agent-id`; `hotato connect millis` accepts `--base-url` for
@@ -3066,6 +3111,14 @@ Every auto-pull stack above with a list endpoint works with `hotato scan --from`
 | Bland | yes, mono block | API key |
 | Synthflow | yes, mono block | API key and model id |
 | Millis | yes, mono block | API key |
+| Amazon Connect | yes | AWS access key, secret access key, region and instance id (session token optional) |
+| Plivo | yes, mono block | auth id and auth token, `--allow-mono` |
+| Genesys | yes, mono block | client id and client secret (API host optional), `--allow-mono` |
+| Dialogflow CX | yes, mono block | OAuth access token and agent resource name (audio bucket for recordings), `--allow-mono` |
+| Daily | yes, mono block | API key, `--allow-mono` |
+| Ultravox | yes, mono block | API key (agent id optional), `--allow-mono` |
+| Vocode | yes, mono block | API key, `--allow-mono` |
+| Kore | yes, mono block | API key and project id (base URL optional), `--allow-mono` |
 
 `scan --from` pulls the recent calls and writes the folder health report:
 the Voice Stability Score over the dual-channel calls, and the best-effort mono
@@ -3130,7 +3183,7 @@ NICE CXone. The integration spec carries the per-platform facts and gaps.
 Every adapter validates that a dual-channel file has one party per channel
 (2 channels) before producing separated talk-over numbers; mono stacks
 score degraded. See [INTEGRATIONS.md](INTEGRATIONS.md) for the eight
-additional pull adapters and their explicit `--allow-mono` requirements. Every live fetch/list path is
+newer pull adapters' credentials and transcript records. Every live fetch/list path is
 stdlib-only (`urllib`); stack SDKs import lazily, only inside your own
 infra. Credentials from `hotato connect` sit locally at
 `~/.hotato/connections.json` (mode 0600), going straight from your machine
