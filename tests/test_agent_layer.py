@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import hotato
-from hotato import cli, mcp_server
+from hotato import autopsy, cli, mcp_server
 from tests._hang import run_process
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,6 +144,14 @@ def test_every_command_in_the_skills_and_plugin_is_registered_with_real_flags():
         assert servers["hotato"]["args"] == ["--from", "hotato", "hotato-mcp"]
     mcp_so = json.loads((ROOT / "packages/hotato-mcp/registry/mcp-so.json").read_text("utf-8"))
     assert mcp_so["tools"] == list(mcp_server.available_tools())
+
+
+def test_the_interruptions_skill_names_every_incident_kind():
+    text = (ROOT / "skills/find-voice-agent-interruptions/SKILL.md").read_text("utf-8")
+    result = " ".join(text.split("## Read the result")[1].split())
+    # SILENCE is not a label: autopsy.py gives it to a one-channel latency spike.
+    for kind in [*autopsy._KIND_LABELS.values(), "SILENCE"]:
+        assert re.search(rf"\b{kind}\b", result), f"the skill does not name {kind}"
 
 
 def test_plugin_text_counts_the_tools_and_skills_it_ships():
