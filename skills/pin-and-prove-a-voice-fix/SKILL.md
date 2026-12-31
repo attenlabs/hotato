@@ -18,6 +18,10 @@ license: MIT
    (the agent should have stopped for the caller). If the agent was right to
    talk through a backchannel ("mhm"), ask the user, then pass `--expect hold`.
 
+   Only BARGE-IN and TALK-OVER incidents on a two-channel recording can be
+   pinned. For any other kind, or a one-channel recording, `hotato pin` exits 2
+   and says why: fix the cause and run `hotato check` again.
+
 2. Confirm it fails now (exit 1 while the failure holds):
 
    ```bash

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import hotato
-from hotato import autopsy, cli, mcp_server
+from hotato import autopsy, cli, incident_actions, mcp_server
 from tests._hang import run_process
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -152,6 +152,14 @@ def test_the_interruptions_skill_names_every_incident_kind():
     # SILENCE is not a label: autopsy.py gives it to a one-channel latency spike.
     for kind in [*autopsy._KIND_LABELS.values(), "SILENCE"]:
         assert re.search(rf"\b{kind}\b", result), f"the skill does not name {kind}"
+
+
+def test_the_pin_skill_names_every_pinnable_kind():
+    text = (ROOT / "skills/pin-and-prove-a-voice-fix/SKILL.md").read_text("utf-8")
+    sentence = re.search(r"Only ([^.]*) can be\s+pinned\.", text).group(1)
+    for kind in incident_actions.PINNABLE_KINDS:
+        label = incident_actions.kind_label(kind)
+        assert re.search(rf"\b{label}\b", sentence), f"the skill does not name {label}"
 
 
 def test_plugin_text_counts_the_tools_and_skills_it_ships():
