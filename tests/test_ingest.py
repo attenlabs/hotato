@@ -220,6 +220,28 @@ def test_cli_ingest_deeply_nested_payload_exit_2(tmp_path, capsys):
     assert out["exit_code"] == 2
 
 
+def test_cli_ingest_empty_payload_exit_2(tmp_path, capsys):
+    p = tmp_path / "empty.json"
+    p.write_text("", encoding="utf-8")
+    rc = cli.main(["ingest", "--stack", "vapi", "--event", str(p), "--format", "json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 2
+    assert out["exit_code"] == 2
+    assert repr(str(p)) in out["message"]
+    assert "is empty; expected a webhook payload" in out["message"]
+
+
+def test_cli_ingest_plain_words_payload_exit_2(tmp_path, capsys):
+    p = tmp_path / "words.txt"
+    p.write_text("hello there, this is not a payload", encoding="utf-8")
+    rc = cli.main(["ingest", "--stack", "vapi", "--event", str(p), "--format", "json"])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 2
+    assert out["exit_code"] == 2
+    assert repr(str(p)) in out["message"]
+    assert "is not valid JSON and is not a form-encoded webhook body" in out["message"]
+
+
 # --- pipeline: vapi --call-id (mocked fetch) --------------------------------
 
 def test_ingest_vapi_call_id_mocked(tmp_path, monkeypatch, capsys):
