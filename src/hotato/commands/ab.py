@@ -106,7 +106,12 @@ COMMAND = Command(
                  "difference with a confidence interval. Also reachable as "
                  "`hotato prove --ab ...`."),
     epilog=(
-            "Exit codes: 0 = compared, 1 = B is worse with --fail-on-worse, 2 = unusable input.\n\n"
+            "Exit codes:\n"
+            "  0 = compared. Without --fail-on-worse, 0 only means the comparison ran;\n"
+            "      read the verdict.\n"
+            "  1 = B is worse with --fail-on-worse.\n"
+            "  2 = unusable input, unjudged recordings could change the answer, or,\n"
+            "      with --fail-on-worse, an agent did not complete its calls.\n\n"
             "Example:\n  hotato prove --ab --contracts contracts "
             "--agent-a 'cmd:python agent.py --v1' --agent-b 'cmd:python agent.py --v2' --variants 10"),
 )
