@@ -673,6 +673,17 @@ def _yaml_parse_block(
     return _yaml_parse_mapping(lines, i, indent)
 
 
+def _yaml_parse_nested(
+    lines: List[Tuple[int, str, int]], i: int, key_col: int
+) -> Tuple[Any, int]:
+    """Parse the block value of a ``key:`` that starts at column ``key_col``.
+    It is indented deeper, except that the ``-`` of a list may also stand
+    right under the key."""
+    if i < len(lines) and lines[i][0] == key_col and _is_seq_item(lines[i][1]):
+        return _yaml_parse_sequence(lines, i, key_col)
+    return _yaml_parse_block(lines, i, key_col + 1)
+
+
 def _yaml_parse_sequence(
     lines: List[Tuple[int, str, int]], i: int, indent: int
 ) -> Tuple[list, int]:
@@ -706,7 +717,7 @@ def _yaml_parse_sequence(
         if valtext:
             mapping[key] = _yaml_value(valtext)
         else:
-            nested, i = _yaml_parse_block(lines, i, child_col + 1)
+            nested, i = _yaml_parse_nested(lines, i, child_col)
             mapping[key] = nested
         while (
             i < len(lines)
@@ -722,7 +733,7 @@ def _yaml_parse_sequence(
             if v2:
                 mapping[k2] = _yaml_value(v2)
             else:
-                nested, i = _yaml_parse_block(lines, i, child_col + 1)
+                nested, i = _yaml_parse_nested(lines, i, child_col)
                 mapping[k2] = nested
         out.append(mapping)
     return out, i
@@ -745,7 +756,7 @@ def _yaml_parse_mapping(
         if valtext:
             out[key] = _yaml_value(valtext)
         else:
-            nested, i = _yaml_parse_block(lines, i, indent + 1)
+            nested, i = _yaml_parse_nested(lines, i, indent)
             out[key] = nested
     return out, i
 
