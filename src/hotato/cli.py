@@ -6141,8 +6141,11 @@ def main(argv=None) -> int:
 
 def _wants_json(argv) -> bool:
     argv = list(argv)
-    return "--format=json" in argv or any(a == "--format" and i + 1 < len(argv) and argv[i + 1] == "json"
-                                          for i, a in enumerate(argv))
+    return any(
+        flag in ("--format=json", "--form=json")
+        or (flag in ("--format", "--form") and i + 1 < len(argv) and argv[i + 1] == "json")
+        for i, flag in enumerate(argv)
+    )
 
 
 def _parse_args_json_aware(parser, argv):

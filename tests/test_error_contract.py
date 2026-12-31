@@ -225,3 +225,22 @@ def test_error_schema_rejects_unknown_code():
     obj["error_code"] = "totally_made_up"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(instance=obj, schema=_error_schema())
+
+
+# --- abbreviated --format still takes the structured error path (#345) ------
+
+@pytest.mark.parametrize("fmt", [["--format", "json"], ["--form", "json"], ["--form=json"]])
+def test_abbreviated_json_format_gives_the_same_usage_error(fmt, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli._dispatch(["check", *fmt, "--bogus"])
+    assert exc.value.code == 2
+    _assert_error_shape(json.loads(capsys.readouterr().out), "usage_error")
+
+
+def test_format_text_still_gives_a_usage_error_on_stderr(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli._dispatch(["check", "--format", "text", "--bogus"])
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "error: unrecognized arguments: --bogus" in captured.err
