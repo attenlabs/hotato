@@ -184,7 +184,7 @@ jobs:
         with:
           contracts: contracts/
           hotato-version: 2.12.1
-          replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
+          replay-agent: "cmd:python -m hotato.demo_agent --fixed"  # bundled stand-in, NOT your agent: put your command here
 ```
 
 With `demo` left in, a pass says nothing about your agent. Delete the
