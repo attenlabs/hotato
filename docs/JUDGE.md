@@ -91,6 +91,27 @@ The transcript is a JSON array of `{"role", "text"}` turns. Exit codes: 0 ran (a
 
 The judge is a local model server with an OpenAI-compatible API (Ollama, llama.cpp, vLLM, LM Studio), found through `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` (see `docs/CONTRIBUTING-PACKAGES.md`). `--judge openai-compat:URL#MODEL` or `$HOTATO_JUDGE` names one directly. A host off this machine is refused unless `--judge-egress-opt-in`. No hosted per-call service is used.
 
+### Pointing the judge at your own server
+
+Both open judge clients accept a server on this machine without extra flags. Explicit endpoint arguments and `--judge` values take precedence over these environment variables.
+
+For the default `OllamaJudge`, `HOTATO_JUDGE_ENDPOINT` changes the server; when unset it is `http://localhost:11434`:
+
+```sh
+HOTATO_JUDGE_ENDPOINT=http://127.0.0.1:11434 \
+  hotato judge run --rubrics rubrics.yaml --transcript call.json --judge ollama:qwen3:4b-instruct-2507-q4_K_M
+```
+
+For an OpenAI-compatible server, `HOTATO_JUDGE_API_KEY` is sent as an `Authorization: Bearer` header when set; when unset no `Authorization` header is sent:
+
+```sh
+HOTATO_JUDGE_API_KEY=local-judge-key \
+  hotato judge run --rubrics rubrics.yaml --transcript call.json \
+  --judge openai-compat:http://127.0.0.1:8000/v1#qwen3-4b
+```
+
+A server on another machine is off-box egress and is refused by default. Give `hotato judge run` `--judge-egress-opt-in`, or set `HOTATO_JUDGE_EGRESS_OPT_IN=1` when Python code calls `judge_from_env` (with `$HOTATO_JUDGE` naming the judge).
+
 Verdicts are cached by content; a cache hit replays byte for byte. `--no-cache` asks the model again and shows any difference. `--no-store` skips the cache.
 
 ## Assertions
