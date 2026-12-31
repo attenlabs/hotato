@@ -300,7 +300,7 @@ _CANDIDATE_CARDS = {
     ),
     "long_response_gap": (
         "SLOW-RESPONSE CANDIDATE", "Candidate slow response", "gap_sec",
-        "before the agent answered the caller", "gap", "response gap",
+        "of silence after the caller finished", "gap", "response gap",
     ),
 }
 

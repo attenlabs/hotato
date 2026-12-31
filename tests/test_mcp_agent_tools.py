@@ -21,6 +21,7 @@ from hotato import commands, llm, mcp_server, mcp_tools
 from hotato.mcp_tools import build_argv, call
 
 from ._hang import guarded, run_process
+from ._one import only
 from .test_monitor import BARGE, DEAD, Receiver
 from .test_monitor_sessions import _rules, _session
 
@@ -544,7 +545,7 @@ def test_monitor_cycle_trends_alerts_promote_and_pin(chdir):
     assert call("monitor", {"action": "alerts"})["ok"] is True
     plan = call("monitor", {"action": "promote", "out": "contracts"})
     assert plan["ok"] is True and not (chdir / "contracts").exists()
-    call_id = next(iter(os.listdir(chdir / "hotato-monitor" / "events"))).rsplit(".", 1)[0]
+    call_id = only(os.listdir(chdir / "hotato-monitor" / "events")).rsplit(".", 1)[0]
     pinned = call("monitor", {"action": "pin", "call_id": call_id, "out": "contracts"})
     assert pinned["ok"] is True, pinned
     assert (chdir / "contracts").is_dir() and os.listdir(chdir / "contracts")

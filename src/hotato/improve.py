@@ -29,7 +29,6 @@ from __future__ import annotations
 import difflib
 import json
 import os
-import shlex
 import subprocess
 from typing import Any, Dict, List, Optional
 
@@ -174,8 +173,15 @@ def _rate(trials: Dict[str, Optional[bool]]) -> Optional[float]:
     return (sum(1 for v in scored if v) / len(scored)) if scored else None
 
 
+def _loses_on_scored(trials: Dict[str, Optional[bool]], reference: Dict[str, Optional[bool]]) -> bool:
+    """Compare held counts on the same denominator, ignoring newly scored calls."""
+    return sum(bool(trials[k]) - held for k, held in reference.items() if held is not None) < 0
+
+
 def _run_suite(contracts, agent, cfg_path, out_dir, variants, seed, pace, noise=None):
-    target = agent.replace("{config}", shlex.quote(cfg_path))
+    from .replay import _quote_path
+
+    target = agent.replace("{config}", _quote_path(cfg_path))
     prior = os.environ.get(CONFIG_ENV)
     os.environ[CONFIG_ENV] = cfg_path
     try:
@@ -253,14 +259,24 @@ def run_improve(contracts: str, config_path: str, agent: str, propose, *,
         trials = _run_suite(contracts, agent, cand_path,
                             os.path.join(out_dir, f"round-{rnd:02d}", "replay"),
                             variants, seed, pace, noise)
+        if trials.keys() != base_trials.keys():
+            history.append({"round": rnd, "rate": None, "kept": False,
+                            "rationale": "not the same trials as in round 0"})
+            continue
         # A trial the config to beat completed and this one did not (the agent
         # died, or said nothing) is a failure, never a smaller denominator.
         trials = {k: False if v is None and best_trials.get(k) is not None else v
                   for k, v in trials.items()}
         rate = _rate(trials)
         kept = rate is not None and rate > best_rate
+        rationale = str(prop.get("rationale") or "")
+        # A higher overall rate can hide a loss against the incumbent or,
+        # after several changes in coverage, against round zero.
+        if kept and any(_loses_on_scored(trials, ref) for ref in (best_trials, base_trials)):
+            kept = False
+            rationale += " (holds fewer of the trials that were judged before)"
         history.append({"round": rnd, "rate": None if rate is None else round(rate, 4),
-                        "kept": kept, "rationale": str(prop.get("rationale") or "")})
+                        "kept": kept, "rationale": rationale})
         if kept:
             best_text, best_rate, best_trials = text, rate, trials
     improved = best_text != original
@@ -282,7 +298,10 @@ def run_improve(contracts: str, config_path: str, agent: str, propose, *,
         "note": ("improve.patch is a suggestion: hotato wrote nothing to your "
                  "config, your agent's vendor or any API. Apply it with "
                  "`patch -p1` or `git apply` after reading it, then run "
-                 "hotato prove --contracts DIR --replay-agent TARGET."),
+                 "hotato prove --contracts DIR --replay-agent TARGET. These calls "
+                 "chose the config, so they cannot prove it: compare both "
+                 "versions on calls that are not in this folder."
+                 + (" " + _ab.VARIANTS_NOTE if variants else "")),
     }
     with open(os.path.join(out_dir, "improve.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)

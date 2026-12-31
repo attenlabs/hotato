@@ -36,7 +36,7 @@ so there is nothing to measure; the call says so instead of passing.
 
 Decoding uses PyAV (``av``), which ``livekit-agents`` already depends on,
 and falls back to an ``ffmpeg`` on PATH. Verified against livekit-agents
-1.9.0 (``livekit.agents.voice.recorder_io.RecorderIO``: channel 0 =
+1.9.7 (``livekit.agents.voice.recorder_io.RecorderIO``: channel 0 =
 ``record_input``, channel 1 = ``record_output``; ``audio.ogg`` in the job's
 ``session_directory``).
 """
@@ -106,16 +106,8 @@ def recording_path(session_or_path: Union[str, "os.PathLike[str]", Any]) -> str:
         out = getattr(rec, "output_path", None)
         if out is not None:
             return os.fspath(out)
-    try:
-        from livekit.agents import get_job_context
-    except ImportError:
-        get_job_context = None
-    if get_job_context is not None:
-        ctx = get_job_context(required=False)
-        if ctx is not None:
-            candidate = os.path.join(os.fspath(ctx.session_directory), "audio.ogg")
-            if os.path.isfile(candidate):
-                return candidate
+    # A job directory can outlive one session. Its audio.ogg is not evidence
+    # that this session recorded anything. Explicit paths remain supported.
     raise RuntimeError(_NO_AUDIO)
 
 

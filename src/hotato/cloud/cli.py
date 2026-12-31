@@ -303,8 +303,8 @@ def monitor_tick() -> int:
 
 
 def main(argv=None) -> int:
-    import argparse
-    p = argparse.ArgumentParser(prog="python -m hotato.cloud")
+    from .._safe_args import SafeParser
+    p = SafeParser(prog="python -m hotato.cloud")
     p.add_argument("command", nargs="?", choices=("serve", "monitor-tick", "worker"),
                    default="serve",
                    help="serve (default) runs the web app; monitor-tick runs every due "

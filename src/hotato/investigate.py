@@ -56,6 +56,7 @@ import shlex
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 
+from ._advice import quote_path
 from ._engine.score import ScoreConfig
 from .errors import open_regular as _open_regular
 
@@ -438,6 +439,8 @@ def run_investigate(
     state_path: Optional[str] = None,
     channel_map_confirmed: bool = False,
     demo: bool = False,
+    channel_explicit: bool = False,
+    snapshot_refs: bool = False,
 ) -> Tuple[dict, int]:
     """Investigate one recording end to end: pull/open it, authenticate its
     capture origin, run the K6 trust gate, scan it for candidate moments, and
@@ -478,6 +481,29 @@ def run_investigate(
         path, stack=fetch_meta.get("stack"), call_id=fetch_meta.get("call_id"),
     )
 
+    # A pulled call takes the side the fetch knows, else says it was assumed.
+    mapping = None
+    pulled_stack = fetch_meta.get("stack")
+    if pulled_stack:
+        from . import capture as _capture
+        from .channels import mapping_block, platform_why
+
+        explicit = channel_explicit or (caller_channel, agent_channel) != (0, 1)
+        known = _capture._known_caller(path)
+        caller_channel, agent_channel = _capture._channel_pair(
+            pulled_stack, caller_channel if explicit else None,
+            agent_channel if explicit else None, known=known)
+        source_kind = None if explicit else (
+            "assumed" if known is None else "platform")
+        if _capture._wav_channels(path) == 1:
+            # One channel has no sides to name: say so, as autopsy does.
+            mapping = mapping_block(None, None, False)
+        else:
+            mapping = mapping_block(
+                caller_channel, agent_channel, explicit, None,
+                platform_why(source_kind, caller_channel, pulled_stack)
+                if source_kind else None, source_kind)
+
     # Config identity auto-attach: only for a LIVE stack pull (never a bare
     # local WAV), best-effort and fail-closed. Carried in this state file so
     # `investigate label` writes it into the contract bundle's
@@ -507,7 +533,7 @@ def run_investigate(
     # acoustic.ACOUSTIC_NOTE, carried inside the block itself.
     acoustic = _acoustic.acoustic_report(
         path, caller_channel=caller_channel, agent_channel=agent_channel,
-        cfg=cfg,
+        cfg=cfg, _shared=shared,
     )
 
     candidates: list = []
@@ -523,7 +549,9 @@ def run_investigate(
             cfg=cfg, min_gap_sec=min_gap, frames=shared.get("frames"),
             health=trust_rep,
         )
-        signal = {k: scan_result[k] for k in ("signal_check", "short_overlaps")}
+        signal = {k: scan_result[k] for k in
+                  ("signal_check", "short_overlaps", "short_stops", "pause_starts",
+                   "keypad_tones") if k in scan_result}
         candidates = scan_result["candidates"]
         scan_note = scan_result["note"]
 
@@ -554,6 +582,8 @@ def run_investigate(
             _trust.mark_verdict_refused(c, trust_rep)
             c["eligible_actions"] = {}
 
+    from .contract import _sha256_file
+
     prior = load_state(state_path)
     run_no = (prior.get("run", 0) if prior else 0) + 1
     history = list(prior.get("history") or []) if prior else []
@@ -572,6 +602,7 @@ def run_investigate(
         "created_at": (prior or {}).get("created_at") or updated_at,
         "updated_at": updated_at,
         "source_path": os.path.abspath(path),
+        "source_sha256": _sha256_file(path),
         "folder": os.path.basename(folder_path) or folder_path,
         "folder_path": folder_path,
         "note": scan_note,
@@ -601,8 +632,21 @@ def run_investigate(
 
     top_n = len(candidates) if top <= 0 else min(top, len(candidates))
     shown = candidates[:top_n]
+    ref_path = state_path
+    if snapshot_refs and shown:
+        # The history file is mutable. A command copied before the next
+        # check must still select the same recording, mapping and rank.
+        import hashlib
+
+        snapshot = {key: state[key] for key in (
+            "tool", "kind", "schema_version", "folder_path", "source_sha256",
+            "config", "verdict_status", "candidates")}
+        snapshot["trust"] = {"channel_map_confirmed": trust_rep.get("channel_map_confirmed")}
+        digest = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        ref_path = os.path.join(os.path.dirname(state_path), f"candidates-{digest[:12]}.json")
+        save_state(ref_path, snapshot)
     next_cmds = [
-        _next_entry(i, f"{state_path}#{i}", shown[i - 1],
+        _next_entry(i, f"{ref_path}#{i}", shown[i - 1],
                     two_channel=True,
                     verdict_eligible=bool(verdict_status["eligible"] and shown[
                         i - 1].get("verdict_eligible", True)))
@@ -635,6 +679,8 @@ def run_investigate(
         "next": next_cmds,
         "exit_code": exit_code,
     }
+    if mapping:
+        result["channel_mapping"] = mapping
     return result, exit_code
 
 
@@ -858,7 +904,7 @@ def _investigate_input_ref(result: dict) -> str:
     if origin.get("kind") == "provider_pulled":
         return (f"--stack {origin['stack']} "
                 f"--call-id {shlex.quote(str(origin['call_id']))}")
-    path = shlex.quote(origin.get("path") or result["source"])
+    path = quote_path(origin.get("path") or result["source"])
     return f"--transcript {path}" if origin.get("kind") == "transcript_asserted" else path
 
 
@@ -963,6 +1009,10 @@ def render_text(result: dict, *, show_all: bool = False, source_ref=None, flags=
 
     t = result["trust"]
     lines = [f"hotato check --rank [run {result['run']}]: {result['source']}"]
+    if result.get("channel_mapping"):
+        from .channels import mapping_line
+
+        lines.append(f"  {mapping_line(result['channel_mapping'])}")
 
     # No catch to lead with (not scorable): keep the caveat-first report
     # -- capture origin, input health, the reason, and the fix.
@@ -1197,7 +1247,7 @@ def _pr_create_command(result: dict) -> str:
     over the directory this bundle was written into, the same command the
     GitHub Action runs on every pull request."""
     import os
-    return "hotato prove --contracts " + shlex.quote(
+    return "hotato prove --contracts " + quote_path(
         os.path.dirname(result["dir"].rstrip("/")) or ".")
 
 

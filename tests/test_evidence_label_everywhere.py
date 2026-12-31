@@ -225,7 +225,7 @@ def test_proof_without_contracts_and_mock_suite_do_not_claim_voice_tested():
 def test_contract_bundle_artifacts_do_not_claim_a_live_test(passing):
     from pathlib import Path
 
-    directory = next(Path(passing).glob('*.hotato'))
+    directory = Path(passing) / 'ok-001.hotato'
     junit = (directory / 'ci/junit.xml').read_text()
     assert 'agent not run' in junit and 'value="frozen"' in junit
     workflow = (directory / 'ci/github-action.yml').read_text()

@@ -212,7 +212,7 @@ def test_two_shelves_present_with_headings():
     assert det_shelf.count('class="acard"') == 5  # one typed card per result
     assert "acard" not in judge_shelf
     assert "No judge-scored assertions in this build" in judge_shelf
-    assert "docs/ASSERTIONS.md" in judge_shelf
+    assert "docs/JUDGE.md" in judge_shelf
 
 
 def test_judge_shelf_always_empty_even_with_only_failures():

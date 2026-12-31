@@ -30,6 +30,7 @@ import os
 import random
 import re
 import shutil
+import sys
 import wave
 
 import pytest
@@ -45,6 +46,7 @@ from hotato import (
     scan,
     scanfolder,
     scangate,
+    signal_check,
     turn_checks,
 )
 
@@ -78,7 +80,8 @@ def _demo():
     return list(a[0::2]), list(a[1::2]), rate
 
 
-def _call(path, *, caller_db=0.0, noise_db=None, leak_db=None, level_db=0.0):
+def _call(path, *, caller_db=0.0, noise_db=None, leak_db=None, level_db=0.0,
+          agent_noise_db=None):
     """The demo call with the caller turned down, noise on the caller's channel
     (dBFS RMS), the agent's voice leaked onto it 0.12 s later, or all of it
     recorded at another level."""
@@ -91,6 +94,9 @@ def _call(path, *, caller_db=0.0, noise_db=None, leak_db=None, level_db=0.0):
     if noise_db is not None:
         rng, s = random.Random(5), 32768 * 10 ** (noise_db / 20)
         c = [x + rng.gauss(0, s) for x in c]
+    if agent_noise_db is not None:
+        rng, s = random.Random(5), 32768 * 10 ** (agent_noise_db / 20)
+        a = [x + rng.gauss(0, s) for x in a]
     return _write(path, [x * all_g for x in c], [x * all_g for x in a], rate)
 
 
@@ -269,6 +275,74 @@ def test_a_call_with_crosstalk_says_so_and_cannot_be_pinned(here, capsys, monkey
     assert "crosstalk" in page
     with pytest.raises(ValueError, match="leakage"):
         pincmd.run_pin(res["id"], from_dir="hotato-output", out_dir="contracts")
+
+
+def test_a_moment_made_of_noise_cannot_be_pinned(here, capsys):
+    # The noise is counted as the caller talking: the cut-in at 2.0 s is lost
+    # and a talk-over at the start of the call is found in its place.
+    path = _call(here / "noisy.wav", noise_db=-26)
+    assert _check(path) == 0
+    out = capsys.readouterr().out
+    assert "not fully judged" in out and "not pinnable: noise or other voices counted as talking" in out
+    res, _page = autopsy.run_autopsy(path)
+    assert [i["eligible_actions"] for i in res["incidents"]] == [{}] * len(res["incidents"])
+    assert not any(c["eligible_actions"] for c in scan.scan_recording(path)["candidates"])
+    with pytest.raises(ValueError, match="may not be the caller"):
+        pincmd.run_pin(res["id"], from_dir="hotato-output", out_dir="contracts")
+    assert not os.path.exists("contracts")
+
+
+def test_a_moment_named_by_hand_can_be_pinned_over_noise(here):
+    # Noise on the agent's channel: the caller's cut-in is still found at 2.0 s.
+    path = _call(here / "noisy.wav", agent_noise_db=-26)
+    assert _check(path) == 0
+    res, _page = autopsy.run_autopsy(path)
+    with pytest.raises(ValueError, match="may not be the caller"):
+        pincmd.run_pin(res["id"], from_dir="hotato-output", out_dir="contracts")
+    assert cli.main(["pin", "--stereo", path, "--onset", "2.0", "--expect", "yield",
+                     "--id", "by-hand", "--out", "contracts"]) == 0
+
+
+def test_naming_the_second_lifts_no_other_refusal(here, capsys):
+    # The same noisy call with its two channels swapped: the channels cannot be
+    # confirmed, and noise is no reason to forget that.
+    c, a, rate = _demo()
+    rng, s = random.Random(5), 32768 * 10 ** (-26 / 20)
+    path = _write(here / "swapped.wav", [x + rng.gauss(0, s) for x in a], c, rate)
+    assert cli.main(["pin", "--stereo", path, "--onset", "2.0", "--expect", "yield",
+                     "--id", "by-hand", "--out", "contracts"]) == 2
+    assert "could not be confirmed" in capsys.readouterr().err
+    assert not os.path.isdir("contracts") or os.listdir("contracts") == []
+    # check gives the same reason, not the noise
+    assert _check(path) == 0
+    res, _page = autopsy.run_autopsy(path)
+    with pytest.raises(ValueError, match="could not be confirmed"):
+        pincmd.run_pin(res["id"], from_dir="hotato-output", out_dir="contracts")
+    capsys.readouterr()
+    assert cli.main(["check", path, "--rank"]) == 0
+    out = capsys.readouterr().out
+    assert "not pinnable: channel mapping not confirmed" in out and "noise is counted" not in (
+        "".join(row for row in out.splitlines() if "not pinnable" in row))
+
+
+def test_the_dashboard_offers_no_pin_that_check_refused(here):
+    from hotato import monitor
+    from hotato.cloud import schemas, turns
+
+    for noise_db, offered in ((-26, False), (-45, True)):
+        res, _page = autopsy.run_autopsy(_call(here / "call.wav", noise_db=noise_db))
+        sent, _extra = monitor._event_incidents(res)
+        event = {"schema": schemas.EVENT_SCHEMA, "call_id": "c1", "stack": "generic",
+                 "agent_id": None, "started_at": None, "duration_s": None, "score": None,
+                 "incidents": sent, "alerts_fired": [], "report_path": None,
+                 "scored_at": "2026-12-23T00:00:00Z"}
+        rows = schemas.validate_event(event)["incidents"]
+        assert [turns.is_pinnable(row) for row in rows[:1]] == [offered]
+
+
+def test_a_cut_in_heard_over_some_noise_can_be_pinned(here):
+    res, _page = autopsy.run_autopsy(_call(here / "some.wav", noise_db=-45))
+    assert res["incidents"][0]["eligible_actions"]
 
 
 def test_crosstalk_too_loud_to_take_out_is_not_judged(tmp_path):
@@ -651,6 +725,27 @@ def test_the_other_readers_do_not_pass_a_call_they_could_not_judge(here, buried)
     assert "the caller is too quiet" in page
 
 
+@pytest.mark.parametrize("role", ["caller", "agent"])
+def test_the_mcp_tool_names_the_silent_channel_and_no_path(here, monkeypatch, role):
+    import wave
+    from array import array
+
+    path = _call(here / "secret-name.wav")
+    with wave.open(str(path)) as w:
+        params, data = w.getparams(), array("h", w.readframes(w.getnframes()))
+    for i in range(0 if role == "caller" else 1, len(data), 2):
+        data[i] = 0
+    with wave.open(str(path), "wb") as w:
+        w.setparams(params)
+        w.writeframes(data.tobytes())
+    monkeypatch.chdir(here)
+    reply = mcp_server.build_server().tools["check"](recording="secret-name.wav")
+    assert reply["exit_code"] == 2
+    assert reply["stderr"].startswith(f"Not judged: {role} channel has no detected speech.")
+    assert reply["result"]["message"] == reply["stderr"]
+    assert "secret-name" not in str(reply)
+
+
 @pytest.mark.parametrize('db', [-20, -26])
 def test_a_leak_that_hides_the_stop_never_passes_a_hold(tmp_path, db):
     from hotato.core import run_single
@@ -665,3 +760,169 @@ def test_a_leak_that_hides_the_stop_never_passes_a_hold(tmp_path, db):
     assert scored['hold', False]['verdict']['passed']      # what the leak alone would say
     assert scored['hold', True]['scorable'] is False
     assert not scored['yield', True]['verdict']['passed']  # and it never helps a yield
+
+
+def _leaked(path, stop, db, until=7.2, seconds=7.2, again=None):
+    """The caller talks from 4 s to ``until``, the agent from 2 s to ``stop``
+    and from ``again`` on; each voice is on the other's channel too, 0.12 s later."""
+    runs = [(2, stop)] if again is None else [(2, stop), (again, seconds)]
+    caller, agent = (x[:int(seconds * 8000)] for x in _voices([(4, until)], runs))
+    late, g = 960, 10 ** (db / 20)
+
+    def heard(own, other):
+        return [x + g * (other[i - late] if i >= late else 0) for i, x in enumerate(own)]
+
+    return _write(path, heard(caller, agent), heard(agent, caller), 8000)
+
+
+@pytest.mark.parametrize("db", [-34, -42])
+def test_a_faint_leak_to_the_end_never_passes_a_hold(here, capsys, db):
+    argv = "--onset", "4.0", "--format", "json", "--expect"
+    assert _check(_leaked("stops.wav", 4.6, db), *argv, "hold") == 2
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert event["scorable"] is False
+    assert "may be what was counted as the agent talking on" in event["not_scorable_reason"]
+    assert event["signal_check"]["judged"] is False
+    assert signal_check.refusal_reason(event) == "cross-channel leakage"      # what reports to share say
+    # an agent that talks on still passes, with the same leak on its channel
+    assert _check(_leaked("goes-on.wav", 7.2, db), *argv, "hold") == 0
+
+
+def test_an_agent_that_goes_on_in_quiet_syllables_still_holds(here, capsys):
+    # From 4.6 s on the agent speaks in syllables of 0.3 s, one 22 dB quieter than
+    # before and then three 36 dB quieter. The caller's first turn shows the leak.
+    beats = [4.75 + 0.45 * k for k in range(14)]
+    caller, agent = _voices([(0.5, 2.5), (4, 5.5)],
+                            [(2.7, 4.6)] + [(t, t + 0.3) for t in beats])
+    for k, t in enumerate(beats):
+        for i in range(int(t * 8000), int((t + 0.3) * 8000) + 1):
+            agent[i] *= 10 ** ((-36 if k % 4 else -22) / 20)
+    leak = 10 ** (-36 / 20)
+    both = [x + leak * (caller[i - 960] if i >= 960 else 0) for i, x in enumerate(agent)]
+    argv = "--onset", "4.0", "--expect", "hold", "--format", "json"
+    assert _check(_write("quiet.wav", caller, both, 8000), *argv) == 0
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert [f["code"] for f in event["signal_check"]["faults"]] == ["crosstalk"]
+
+
+def test_a_replayed_agent_with_a_leak_is_not_judged_and_not_failed(here, capsys):
+    from hotato import replay
+
+    # The saved call has no leak; the agent under test stops, with the caller leaked onto it.
+    assert cli.main(["pin", "--stereo", str(_write("goes-on.wav", *_voices([(4, 8)], [(2, 12)]), 8000)),
+                     "--onset", "4.0", "--expect", "hold", "--id", "leaky", "--out", "pins"]) == 0
+    _leaked("answer.wav", 4.6, -34, until=8, seconds=12)
+    with open("player.py", "w") as f:
+        f.write("import os, sys, wave\n"
+                "w = wave.open('answer.wav'); d = w.readframes(w.getnframes())\n"
+                "a = b''.join(d[i + 2:i + 4] for i in range(0, len(d), 4))\n"
+                "n = int(os.environ['HOTATO_REPLAY_FRAME_BYTES'])\n"
+                "while sys.stdin.buffer.read(n):\n"
+                "    sys.stdout.buffer.write(a[:n].ljust(n, b'\\0')); sys.stdout.buffer.flush()\n"
+                "    a = a[n:]\n")
+    capsys.readouterr()
+    assert cli.main(["prove", "--contracts", "pins", "--replay-agent",
+                     "cmd:" + replay._quote_path(sys.executable) + " player.py"]) == 2
+    text = capsys.readouterr().out
+    assert "INCONCLUSIVE" in text and "cross-channel leakage" in text and "failed=0" in text
+
+
+@pytest.mark.parametrize("stop, named", [(4.6, 1), (7.2, 0)])
+def test_a_failed_yield_with_a_leak_stays_a_fail(here, capsys, stop, named):
+    # The first agent did stop; the warning says why to listen. The second talks
+    # over the whole leak, which hides it: no warning, and a true fail.
+    path = _leaked("yield.wav", stop, -40)
+    assert _check(path, "--onset", "4.0", "--expect", "yield", "--format", "json") == 1
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert event["verdict"]["passed"] is False and event.get("scorable") is not False
+    faults = event.get("signal_check", {}).get("faults", [])
+    assert [f["code"] for f in faults if f["channel"] == "agent"] == ["crosstalk"] * named
+
+
+def test_an_agent_that_talks_over_the_caller_again_still_fails_with_a_leak(here, capsys):
+    path = _leaked("again.wav", 4.4, -40, again=5.6)
+    assert _check(path, "--onset", "4.0", "--expect", "yield", "--format", "json") == 1
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert event["verdict"]["passed"] is False and event.get("scorable") is not False
+    assert "agent" in [f["channel"] for f in event["signal_check"]["faults"]]
+
+
+def test_a_passed_yield_with_a_leak_keeps_its_pass_and_the_measured_time(here, capsys):
+    path = _leaked("moved.wav", 4.6, -40, until=6.0, seconds=9.0)
+    assert _check(path, "--onset", "4.0", "--expect", "yield", "--format", "json") == 0
+    event, = json.loads(capsys.readouterr().out)["events"]
+    assert event["verdict"]["seconds_to_yield"] > 1.9
+    assert "agent" in [f["channel"] for f in event["signal_check"]["faults"]]
+
+
+def _hold(path, caller, agent, capsys):
+    """``check --expect hold`` on this call: its exit code and its one event."""
+    path = _write(path, caller, agent, 8000)
+    code = _check(path, "--onset", "4.0", "--expect", "hold", "--format", "json")
+    event, = json.loads(capsys.readouterr().out)["events"]
+    if code == 2:
+        assert event["scorable"] is False
+        assert "too close in level to rule out a stop" in event["signal_check"]["message"]
+    else:
+        assert event["verdict"]["passed"] is (code == 0) and "signal_check" not in event
+    return code
+
+
+@pytest.mark.parametrize("sd, stops, code", [
+    (600, True, 2), (1300, True, 2),     # the noise fills the gap: it passed as a hold
+    (300, True, 1), (300, False, 0),     # noise that the scorer hears past changes nothing
+])
+def test_noise_that_hides_the_stop_never_passes_a_hold(here, capsys, sd, stops, code):
+    caller, agent = _voices([(4, 5)], [(0.5, 4.4), (8, 11)] if stops else [(0.5, 11)])
+    rng = random.Random(2)
+    assert _hold("noise.wav", caller, [x + rng.gauss(0, sd) for x in agent], capsys) == code
+
+
+def test_noise_that_starts_with_the_stop_never_passes_a_hold(here, capsys):
+    caller, agent = _voices([(4, 5)], [(0, 4.4)])      # quiet until then: loud, but steady
+    rng = random.Random(3)
+    agent = [x + (rng.gauss(0, 1300) if i / 8000 >= 4.2 else 0) for i, x in enumerate(agent)]
+    assert _hold("late-noise.wav", caller, agent, capsys) == 2
+
+
+def test_chatter_that_hides_the_stop_never_passes_a_hold(here, capsys):
+    caller, agent = _voices([(4, 5)], [(0.5, 4.4), (8, 11)])
+    for hz in (95, 130, 170, 205, 240):       # five people talking in the room
+        rng, phase = random.Random(hz), 0.0
+        for i in range(len(agent)):
+            if i % 1200 == 0:
+                loud, pitch = rng.uniform(0.2, 1.0), hz * rng.uniform(0.8, 1.25)
+            phase += 2 * math.pi * pitch / 8000
+            agent[i] += 500 * loud * sum(math.sin(k * phase) / k for k in (1, 2, 3))
+    assert _hold("chatter.wav", caller, agent, capsys) == 2
+
+
+@pytest.mark.parametrize("start", [0.0, 0.3, 1.0])
+def test_a_clean_agent_who_never_pauses_still_holds(here, capsys, start):
+    caller, agent = _voices([(4, 5)], [(start, 12)])
+    assert _hold("clean.wav", caller, agent, capsys) == 0
+
+
+def test_a_clean_agent_who_whispers_on_still_holds(here, capsys):
+    """Whispering has no pitch, so only its level and its syllables tell it from noise."""
+    caller, agent = _voices([(4, 5)], [(0, 2), (2.65, 12)])
+    rng = random.Random(4)
+    for t0, t1 in ((1, 1.8), (4.4, 5.4), (8, 9)):
+        for i in range(int(t0 * 8000), int(t1 * 8000)):
+            down = 0.5 - 0.5 * math.sin(2 * math.pi * 3.7 * i / 8000)
+            agent[i] = rng.gauss(0, 1000 * 10 ** (-12 * down / 20))
+    assert _hold("whisper.wav", caller, agent, capsys) == 0
+
+
+@pytest.mark.parametrize("runs, soft, sd", [
+    # Short phrases: a third of the channel is noise, 6 dB clear of the threshold.
+    ([(0.5 + 0.95 * k, 1.1 + 0.95 * k) for k in range(11)], 0.2, 160),
+    # Few gaps: only the quietest moments show the noise, 10 dB clear of it.
+    ([(0.5, 2), (2.6, 3.6), (4, 7), (7.6, 9), (9.6, 11.5)], 0.1, 80),
+])
+def test_an_agent_who_goes_on_softly_over_faint_noise_still_holds(here, capsys, runs, soft, sd):
+    caller, agent = _voices([(4, 5)], runs)
+    rng = random.Random(2)
+    agent = [x * (soft if 4.4 <= i / 8000 < 5.6 else 1) + rng.gauss(0, sd)
+             for i, x in enumerate(agent)]
+    assert _hold("soft.wav", caller, agent, capsys) == 0

@@ -63,9 +63,10 @@ recorded calls, not synthetic fixtures (`corpus/vapi-defaults/README.md`).
   and result stay on your machine.
 - **Emits machine-readable timing.** One JSON envelope, the same shape from
   the CLI, the MCP tool, and the pytest fixture.
-- **Fails CI.** Exit code 1 on a regression, 0 on pass, 2 when a recording
-  isn't scorable yet -- a turn-taking regression blocks a merge like a
-  failing unit test.
+- **Fails CI.** In CI use `hotato prove`, `hotato check --onset T --expect
+  yield|hold` or `hotato check --fail-on critical`: 1 is a failure, 0 a pass;
+  `check` exits 2 on a recording it cannot judge -- a turn-taking regression
+  blocks a merge like a failing unit test.
 - **Routes every failure to a fix class.** `config` names the setting to
   change; `engagement-control` says one setting cannot fix both calls
   ("mhm" and "stop"), and what to try instead.

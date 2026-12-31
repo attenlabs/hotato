@@ -92,6 +92,8 @@ def test_not_a_timing_failure(pinned, tmp_path, mode, evidence, diagnosis, full_
 def test_pinned_timing_is_from_the_new_recording(pinned, tmp_path, target, code, yield_text, over):
     proof, row = _run(pinned, tmp_path, target)
     assert proof['exit_code'] == code
+    assert "hotato's demo agent" in proof['replay_notice']
+    assert proof['replay_notice'] in prove.render_text(proof).splitlines()[0]
     assert proof['lanes'][0]['measurement'] == row['measurement']
     assert prove.compute_content_id(proof) == proof['content_id']
     for render in (prove.render_text, prove.render_md):

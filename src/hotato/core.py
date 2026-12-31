@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import array
 import copy
+import dataclasses
 import hashlib
 import json
 import math
@@ -49,8 +50,11 @@ from .fixmap import (
     systemic_pointer,
 )
 from .pause import PAUSE_MAX_SEC as _PAUSE_MAX_SEC
+from .pause import PAUSE_TAIL_SEC as _PAUSE_TAIL_SEC
+from .pause import TALK_OVER_CRITICAL_SEC
 from .pause import apply_pause_rule as _apply_pause_rule
 from .pause import pause_text as _pause_text
+from .pause import resumed_text as _resumed_text
 
 # A scenario ``id`` becomes a filesystem path (``<audio_dir>/<id><suffix>``), so
 # it MUST be a safe single path segment or a crafted scenarios pack could read
@@ -413,6 +417,10 @@ def _event_from_result(
     if pause is not None and expected_yield and not result.did_yield:
         verdict.reasons[:] = [
             f"expected the agent to yield but it {_pause_text(pause)}"]
+    resumed = result.signals.get("resumed_overlap_sec") if expected_yield else None
+    if resumed is not None:
+        verdict.passed = False
+        verdict.reasons.append(f"agent {_resumed_text(resumed)}")
     # Namespaced signal bus (additive; schema_version stays "1"). signals.barge_in
     # mirrors the verdict's three original values byte-for-byte; signals.latency
     # adds the pure-timing endpointing measurements; signals.echo is the ADDITIVE
@@ -457,6 +465,8 @@ def _event_from_result(
     else:
         yield_frame_index = None
     _margins = []
+    if resumed is not None:
+        _margins.append(TALK_OVER_CRITICAL_SEC - resumed)
     _max_ttoy = expected.get("max_time_to_yield_sec")
     if _max_ttoy is not None and result.time_to_yield_sec is not None:
         _margins.append(_max_ttoy - result.time_to_yield_sec)
@@ -710,6 +720,16 @@ def process_exit_code(envelope: dict) -> int:
     return int(envelope.get("exit_code", 0))
 
 
+def with_process_exit_code(envelope: dict) -> dict:
+    """A copy for JSON output with the verdict's own status beside ``exit_code``.
+
+    ``exit_code`` is the frozen 2.7 bit and can be 0 for a refused recording, so
+    a script that reads it alone takes "not judged" for a pass. ``--no-fail``
+    changes what the process returns, never this field.
+    """
+    return {**envelope, "process_exit_code": process_exit_code(envelope)}
+
+
 # --- input hardening ------------------------------------------------------
 #
 # The scorer itself lives in the vendored, drift-guarded ``_engine`` and must not
@@ -898,21 +918,89 @@ def _echo_block(caller_samples, agent_samples, sample_rate: int, cfg: ScoreConfi
 
 def _score_pair(caller_samples, agent_samples, sample_rate: int,
                 onset_sec: Optional[float], cfg: ScoreConfig,
-                short_pauses_yield: bool = False):
+                short_pauses_yield: bool = False,
+                pause_tail_sec: float = _PAUSE_TAIL_SEC):
     """``(result, pause block, engine result)`` for two aligned channels.
 
     The engine scores first. A silence it counted as a yield is then refused
-    when the agent only paused and went on (``pause.py``); the block is ``None``
-    and both results are the same object when nothing was refused.
-    ``short_pauses_yield`` keeps the engine's reading."""
+    when the agent only paused and went on (``pause.py``); a critical overlap
+    after a real stop is recorded separately.
+    ``short_pauses_yield`` keeps the engine's reading, ``pause_tail_sec=0`` that
+    of 2.11.1."""
     engine_result = score_channels(
         caller_samples, agent_samples, sample_rate, caller_onset_sec=onset_sec, cfg=cfg)
-    if short_pauses_yield:
-        return engine_result, None, engine_result
     result, pause = _apply_pause_rule(
         engine_result, caller_samples, agent_samples, sample_rate,
-        caller_onset_sec=onset_sec, cfg=cfg)
+        caller_onset_sec=onset_sec, cfg=cfg, tail_sec=pause_tail_sec,
+        short_pauses_yield=short_pauses_yield)
     return result, pause, engine_result
+
+
+def _noise_may_hide_stop(sides, rate, onset_sec, cfg, short_pauses_yield,
+                         pause_tail_sec=_PAUSE_TAIL_SEC) -> bool:
+    """May background noise on the agent's channel have kept a hold alive?
+
+    The scorer lowers its threshold for an agent that never stops talking, and
+    noise can then count as speech. So a hold is read a second time without
+    that allowance. If this reading finds a stop, the hold stands only when the
+    quieter part of the channel lies clear of the threshold, or is itself the
+    agent's voice (one who never pauses leaves no background to hear), or when
+    the sound right after that stop is no background: well above the channel's
+    quietest level, and rising and falling as speech does.
+    """
+    from . import signal_check as sig
+    from ._engine.vad import _percentile, energy_vad
+    from .scan import ScanConfig, sample_windows
+
+    strict = dataclasses.replace(
+        cfg, agent_vad=dataclasses.replace(cfg.agent_vad, dyn_margin_db=0.0))
+    caller, agent = sides
+    stop = _score_pair(caller, agent, rate, onset_sec, strict, short_pauses_yield,
+                       pause_tail_sec)[0]
+    if not stop.did_yield:
+        return False
+    rms, hop = _frame_rms(agent, rate, cfg.frame_ms, cfg.hop_ms)
+    db = _to_dbfs(rms)
+    levels = sorted(db)
+    threshold = energy_vad(rms, hop, cfg.agent_vad).threshold_db
+    (low, quiet), (_, quietest) = [
+        (_percentile(levels, lo), _percentile(levels, hi)) for lo, hi in sig.BACKGROUND_BANDS]
+    steady = sig.steady_floor_db(levels)
+    if (steady is not None and threshold >= steady + ScanConfig.steady_noise_margin_db
+            or threshold >= quietest + sig.MIN_SPEECH_OVER_NOISE_DB):
+        return False
+    at = stop.caller_onset_sec + cast(float, stop.time_to_yield_sec)
+    start, end = (round((at + sec) / hop) for sec in sig.AFTER_STOP_SEC)
+    after = sorted(db[start:end])
+    if len(after) == end - start:
+        soft, middle, loud = (_percentile(after, q) for q in (0.1, 0.5, 0.9))
+        if (middle >= _percentile(levels, 0.05) + sig.AFTER_STOP_OVER_QUIETEST_DB
+                and loud - soft >= sig.AFTER_STOP_SPREAD_DB):
+            return False
+    frames = [i for i, d in enumerate(db) if low <= d <= quiet]
+    windows = sample_windows(agent, frames[::max(1, len(frames) // sig._VOICED_FRAMES)], hop, rate)
+    return not sig.is_voice(windows, rate, sig.ONE_VOICE_SHARE)
+
+
+def _without_leak(sides, rate, onset_sec, cfg, short_pauses_yield, pause_tail_sec):
+    """The timing with the caller's leaked voice silenced on the agent's channel. What is
+    louder than the leak stays, the agent's quiet speech too. Under 0.1 s, and outside
+    the agent's own turns, it is the rest of an echo and goes as well."""
+    from .scan import ScanConfig, _runs, voice_tracks
+    from .signal_check import without_leak
+
+    scan = ScanConfig()
+    rms, hop = zip(*(_frame_rms(side, rate, cfg.frame_ms, cfg.hop_ms) for side in sides))
+    tracks = voice_tracks(*rms, hop[0], cfg, scan)
+    clean = without_leak(rms[1], rms[0], tracks.leaks["agent"],
+                         cast(float, scan.leak_margin_db))
+    step, width = int(rate * cfg.hop_ms / 1000), int(rate * cfg.frame_ms / 1000)
+    own = [0.0] * len(sides[1])
+    for i, j in _runs([level >= was for level, was in zip(clean, rms[1])], 1):
+        if (j - i) * hop[0] >= 0.1 or any(tracks.agent.active_trimmed[i:j]):
+            a, b = i * step, (j - 1) * step + width
+            own[a:b] = sides[1][a:b]
+    return _score_pair(sides[0], own, rate, onset_sec, cfg, short_pauses_yield, pause_tail_sec)[0]
 
 
 def _resume_block(agent_samples, sample_rate: int, result, cfg: ScoreConfig) -> Optional[dict]:
@@ -1279,6 +1367,7 @@ def run_single(
     transcribe_cache=None,
     transcribe_no_cache: bool = False,
     short_pauses_yield: bool = False,
+    pause_tail_sec: float = _PAUSE_TAIL_SEC,
 ) -> dict:
     """Score ONE recording and return the standard envelope.
 
@@ -1355,10 +1444,12 @@ def run_single(
     the caller nearby is a yield. By default a silence under 0.70 s that the
     agent speaks after, once the caller's turn is over, is reported in
     ``signals.pause`` and is not a yield. Contracts pinned before the rule are
-    re-scored with it off, so their verdicts do not move.
+    re-scored with it off, so their verdicts do not move. The caller's last sound
+    may still run for ``pause_tail_sec`` (0.20) when the agent comes back; 0 is
+    the reading of 2.11.1, kept for contracts pinned under it.
     """
     return _score_single(
-        short_pauses_yield=short_pauses_yield,
+        short_pauses_yield=short_pauses_yield, pause_tail_sec=pause_tail_sec,
         stereo=stereo, caller=caller, agent=agent, mono=mono,
         caller_channel=caller_channel, agent_channel=agent_channel,
         channel_map_confirmed=channel_map_confirmed, aligned=aligned,
@@ -1405,6 +1496,7 @@ def _score_single(
     transcribe_cache=None,
     transcribe_no_cache: bool = False,
     short_pauses_yield: bool = False,
+    pause_tail_sec: float = _PAUSE_TAIL_SEC,
 ) -> dict:
     """The CLI already gated separation in 2.7; SDK, report, export and
     pytest scored raw. This distinction affects only the frozen JSON bit."""
@@ -1472,7 +1564,7 @@ def _score_single(
         _check_onset_within_duration(onset_sec, signal.num_samples / signal.sample_rate)
         result, pause, engine_result = _score_pair(
             signal.get(caller_channel), signal.get(agent_channel), signal.sample_rate,
-            onset_sec, cfg, short_pauses_yield)
+            onset_sec, cfg, short_pauses_yield, pause_tail_sec)
         echo = _echo_block(
             signal.get(caller_channel), signal.get(agent_channel),
             signal.sample_rate, cfg,
@@ -1535,7 +1627,8 @@ def _score_single(
             if _channels_identical(c.get(0)[:n], a.get(0)[:n]):
                 verdict_ineligible_reason = "the two channels carry the same signal"
         result, pause, engine_result = _score_pair(
-            c.get(0)[:n], a.get(0)[:n], c.sample_rate, onset_sec, cfg, short_pauses_yield)
+            c.get(0)[:n], a.get(0)[:n], c.sample_rate, onset_sec, cfg, short_pauses_yield,
+            pause_tail_sec)
         echo = _echo_block(c.get(0)[:n], a.get(0)[:n], c.sample_rate, cfg)
         resume = _resume_block(a.get(0)[:n], c.sample_rate, result, cfg)
         source = f"{os.path.basename(caller)}+{os.path.basename(agent)}"
@@ -1606,12 +1699,37 @@ def _score_single(
         else:
             sides, rate = (c.get(0)[:n], a.get(0)[:n]), c.sample_rate
         verdict = cast(Dict[str, Any], event["verdict"])
-        check = samples_signal_check(*sides, rate, cfg, int(not verdict["passed"]))
+        message: Optional[str]
+        check = samples_signal_check(sides[0], sides[1], rate, cfg, int(not verdict["passed"]))
+        if (check["judged"] and verdict["passed"] and not want_yield
+                and cfg.agent_vad.backend == "energy"
+                and _noise_may_hide_stop(sides, rate, onset_sec, cfg, short_pauses_yield,
+                                         pause_tail_sec)):
+            message = ("not judged: the agent's quiet speech and the background on its "
+                       "channel are too close in level to rule out a stop. "
+                       "Record the agent louder, or with less noise")
+            check["judged"], check["message"] = False, message
+            check["faults"].append({"code": "too_quiet", "channel": "agent",
+                                    "level_db": None, "judged": False, "message": message})
         if check["faults"]:
             event["signal_check"] = check
-        if not check["judged"] and verdict["passed"]:
-            event["scorable"], event["not_scorable_reason"] = False, check["message"]
-            verdict["passed"], verdict["reasons"] = False, [check["message"]]
+        message = None if check["judged"] or not verdict["passed"] else check["message"]
+        # A leak can read as the agent talking on, so a passed hold may hide a stop.
+        # A failed yield stays a fail: silencing the leak can silence an agent that
+        # goes on as quietly, and that would hide an agent that did not stop.
+        leak = next((f for f in check["faults"]
+                     if f["code"] == "crosstalk" and f["channel"] == "agent"), None)
+        if leak and message is None and verdict["passed"] and not want_yield:
+            own = _without_leak(sides, rate, onset_sec, cfg, short_pauses_yield, pause_tail_sec)
+            if not evaluate(own, expected).passed:
+                message = ("not judged: crosstalk: the caller's voice is also on the agent's channel, "
+                           f"{abs(leak['level_db']):.0f} dB lower, and may be what was counted as "
+                           "the agent talking on. Export each voice on its own channel")
+                check["judged"] = leak["judged"] = False
+                check["message"] = leak["message"] = message
+        if message:
+            event["scorable"], event["not_scorable_reason"] = False, message
+            verdict["passed"], verdict["reasons"] = False, [message]
     # Additive SNR-estimate block, present ONLY when the gate ran, so a
     # default run's event stays byte-identical to before the gate existed.
     if snr_gate_db is not None and snr_caller_est is not None:

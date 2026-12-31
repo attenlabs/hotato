@@ -30,7 +30,7 @@ def test_pin_hint_prints_a_runnable_command(tmp_path, monkeypatch, capsys):
     argv = shlex.split(line.strip())
     assert argv[:2] == ["hotato", "prove"]
     target = argv[argv.index("--replay-agent") + 1]
-    assert target == demo_replay_target("--fixed")
+    assert target == "demo"  # the short form README and guide type
     assert cli.main(argv[1:]) == 0  # the stand-in yields: green
     assert "PASS" in capsys.readouterr().out
 

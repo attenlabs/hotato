@@ -39,6 +39,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from .. import errors as _errors
+from ..integrations import platform_transcript as _platform
 from . import db as m
 
 log = logging.getLogger(__name__)
@@ -55,12 +56,6 @@ def recording_rel(project_id: str, call_pk: str) -> str:
 
 # ------------------------------------------------------------- transcripts
 
-def _num(v: Any) -> Optional[float]:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v)
-
-
 def _clip(lines: List[dict]) -> List[dict]:
     from .comments import MAX_LINE_TEXT, MAX_LINES
     out = []
@@ -68,7 +63,7 @@ def _clip(lines: List[dict]) -> List[dict]:
         text = " ".join(str(ln.get("text") or "").split())[:MAX_LINE_TEXT]
         if not text:
             continue
-        item = {"role": ln["role"], "text": text, "t": round(max(0.0, ln["t"]), 3)}
+        item = {"role": ln["role"], "text": text, "t": round(max(0.0, ln["start"]), 3)}
         end = ln.get("end")
         if end is not None and end >= item["t"]:
             item["end"] = round(end, 3)
@@ -76,68 +71,25 @@ def _clip(lines: List[dict]) -> List[dict]:
     return out
 
 
-VAPI_ROLES = {"user": "caller", "customer": "caller", "bot": "agent", "assistant": "agent"}
-
-
 def vapi_transcript(doc: Any) -> List[dict]:
     """Transcript lines from a Vapi Call object or an end-of-call-report
-    message: ``artifact.messages`` (else the older top-level ``messages``),
-    each ``{role: user | bot, message, secondsFromStart, duration (ms)}``.
-    System prompts and tool calls are left out."""
-    if not isinstance(doc, dict):
-        return []
-    art = doc.get("artifact") if isinstance(doc.get("artifact"), dict) else {}
-    msgs = art.get("messages")
-    if not isinstance(msgs, list):
-        msgs = doc.get("messages")
-    lines = []
-    for msg in msgs if isinstance(msgs, list) else []:
-        if not isinstance(msg, dict):
-            continue
-        role = VAPI_ROLES.get(str(msg.get("role") or ""))
-        text = msg.get("message") if isinstance(msg.get("message"), str) else msg.get("content")
-        t = _num(msg.get("secondsFromStart"))
-        if role is None or not isinstance(text, str) or t is None:
-            continue
-        line = {"role": role, "text": text, "t": t}
-        start, stop, dur = _num(msg.get("time")), _num(msg.get("endTime")), _num(msg.get("duration"))
-        if start is not None and stop is not None and stop >= start:
-            line["end"] = t + (stop - start) / 1000.0
-        elif dur is not None and dur >= 0:
-            line["end"] = t + dur / 1000.0
-        lines.append(line)
-    return _clip(sorted(lines, key=lambda x: x["t"]))
-
-
-RETELL_ROLES = {"user": "caller", "agent": "agent"}
+    message (:func:`platform_transcript.vapi_segments`), in time order; a
+    message without a time is left out."""
+    lines = [ln for ln in _platform.vapi_segments(doc) if ln["start"] is not None]
+    return _clip(sorted(lines, key=lambda x: x["start"]))
 
 
 def retell_transcript(doc: Any) -> List[dict]:
     """Transcript lines from a Retell call object (``get-call``, list items and
-    the ``call_ended`` / ``call_analyzed`` webhook's ``call``):
-    ``transcript_object``, each ``{role: agent | user, content, words: [{word,
-    start, end}]}`` with seconds from the call start. An utterance without word
+    the ``call_ended`` / ``call_analyzed`` webhook's ``call``;
+    :func:`platform_transcript.retell_segments`). An utterance without word
     times takes the previous one's time, so the order is kept."""
-    if not isinstance(doc, dict):
-        return []
-    items = doc.get("transcript_object")
-    lines: List[dict] = []
+    lines = _platform.retell_segments(doc)
     last = 0.0
-    for u in items if isinstance(items, list) else []:
-        if not isinstance(u, dict):
-            continue
-        role = RETELL_ROLES.get(str(u.get("role") or ""))
-        text = u.get("content")
-        if role is None or not isinstance(text, str):
-            continue
-        words = [w for w in (u.get("words") or []) if isinstance(w, dict)]
-        t = _num(words[0].get("start")) if words else None
-        end = _num(words[-1].get("end")) if words else None
-        line = {"role": role, "text": text, "t": last if t is None else t}
-        if end is not None:
-            line["end"] = end
-        last = line["t"]
-        lines.append(line)
+    for line in lines:
+        if line["start"] is None:
+            line["start"] = last
+        last = line["start"]
     return _clip(lines)
 
 

@@ -14,6 +14,8 @@ from hotato import caller, caller_load
 from hotato.caller_session import PROTOCOL_SCHEMA, WebSocketCallerSession
 from hotato.websocket_transport import WebSocketMessage, WebSocketTimeout
 
+from ._one import only
+
 
 class Session:
     def __init__(self, *, context=None, gate=None, evidence="PRESENT", supported=True):
@@ -526,7 +528,7 @@ def test_target_boundary_custom_event_can_supply_delivery_receipt(tmp_path):
         event_delivery_session,
         tts_factory=tts_factory,
     )
-    child = next(Path(run.output_dir, "children").iterdir())
+    child = only(Path(run.output_dir, "children").iterdir())
     child_result = json.loads((child / "caller-result.json").read_text())
     assert child_result["events"][0]["custom_type"] == caller_load.DELIVERED_AUDIO_EVENT
     assert run.result["metrics"]["delivery_evidence"] == {

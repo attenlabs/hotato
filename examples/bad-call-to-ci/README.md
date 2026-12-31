@@ -71,8 +71,8 @@ jobs:
 ## 5. Plan the fix when it fails
 
 ```bash
-hotato prove --contracts tests/hotato \
-    --format json > result.json
+hotato check "$BAD" --onset 2.00 --expect yield --max-talk-over 0.8 \
+    --no-fail --format json > result.json
 hotato check --fix-plan result.json
 ```
 

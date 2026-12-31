@@ -1,7 +1,7 @@
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.11.3, offline. The rows
+Every block below is verbatim CLI output from hotato 2.12.0, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples
@@ -162,7 +162,7 @@ in for dual-channel. See [TRUST-MATRIX.md](TRUST-MATRIX.md) and
 
 ---
 
-## 7. Backchannel: not listed unless the agent stopped for it
+## 7. Backchannel: not listed, and a stop for one word is a note
 
 A scan of a call where the caller says "mhm" three times over an agent that
 keeps talking. A backchannel the agent talks through is not a problem, so
@@ -176,19 +176,23 @@ Candidates are timing events. You decide the expected behavior; label with: hota
 ```
 
 The same scan on a call where the agent stopped for a one-word backchannel
-lists that stop:
+shows that stop as a note, and lists the silence it left:
 
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
-hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 1 candidate moment)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: the agent stopped for one short word, not counted: right if it was a "stop", wrong if it was a "yes" or an "mm-hm"; listen at 2.00 s
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
+        not pinnable: dead air (silence timing)
 ```
 
-**Verdict:** zero candidates on the first call, two on the second, exit 0
-both times. Candidate 2 is the over-yield: whether the agent was right to stop
-is **your** call. `scan` reports the timing; you label `hold` or `yield` -- the
+**Verdict:** zero candidates on the first call, one on the second, exit 0
+both times. The note is the stop for "mhm": a "stop" would have measured the
+same, so whether the agent was right to stop is **your** call. `scan` reports
+the timing; you label `hold` or `yield` (`hotato pin --stereo
+fd-02-backchannel-yielded.example.wav --onset 2.00 --expect hold --id one-word
+--out contracts`) -- the
 intent behind a caller sound is always yours to decide.
 
 ---
@@ -203,7 +207,7 @@ $ hotato scan --stereo 07-echo-bleed.example.wav --top 5
 hotato scan: 07-echo-bleed.example.wav  (6.0s, 2 candidate moments)
 Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
   [ 1] t=0.32s  overlap_while_agent_talking  overlap=3.00s  agent did not go silent within 3.0s
-  [ 2] t=0.32s  echo_correlated_activity     WARNING likely agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
+  [ 2] t=0.32s  echo_correlated_activity     WARNING possible agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
 ```
 
 **Verdict:** two candidates, exit 0. Candidate 1 looks like a bad

@@ -375,7 +375,7 @@ publishing the recordings is a separate step after the database commit.
 
 The Issues page lists faults that keep happening, one line for each agent and
 fault: the agent talked over the caller, kept talking when the caller cut in,
-went silent for a long time, or answered late. Each line shows how many calls
+went silent for a long time, or kept the caller waiting for a reply. Each line shows how many calls
 had the fault out of how many were scored, when it was first and last seen, the
 last eight weeks as bars, and links to the calls with the second the fault
 happened.

@@ -13,7 +13,9 @@ Do not use an input file or recording as the destination.
 `--format json` changes stdout, **not** the report. HTML is the default;
 `--format html` explicitly requests it with `--out`. A folder produces a
 scan dashboard only. The local dashboard in `hotato-output` links to the
-individual pages; copies elsewhere omit those links. For one recording,
+individual pages; copies elsewhere omit those links. The dashboard names measured calls
+by id and recordings it could not read by file name: check those names before
+you share it. For one recording,
 `--format md` or a `.md`/`.markdown` file writes Markdown instead.
 `--format csv` is a separate scored export into a directory, not a dashboard.
 
@@ -174,6 +176,13 @@ uvx hotato check call.wav --format csv --out research/
 | `events.csv` | One row per scored event, every measured signal plus verdict |
 | `frames.csv` | One row per VAD frame, the evidence behind every number |
 | `envelope.json` | The standard machine envelope, unchanged |
+
+With `--fail-on critical` or `--fail-on warning` the exit code comes from the
+whole call, except that it is 2 when the one moment in the CSV cannot be judged,
+for example because the agent was silent then. Without `--format csv` that moment
+does not count. `events.csv` gives the number of incidents in the whole call in
+a comment line. `envelope.json` holds the findings under `whole_call`, and its
+`process_exit_code` is the exit code of the command.
 
 Column meanings live in comment lines at the top of each CSV, so the
 files are self-describing in a notebook or stats package months later. An

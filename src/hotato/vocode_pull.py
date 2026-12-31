@@ -36,7 +36,7 @@ def _headers(creds: dict) -> dict:
 def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str, Any]]:
     from . import capture as _cap
 
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     page = 1
     # One page size for every page: `page` counts in pages of this size, so a
     # smaller last page would re-read rows already listed.
@@ -50,11 +50,15 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
             raise _cap._bad_payload(STACK, "items[] array of calls")
         for c in rows:
             if isinstance(c, dict) and c.get("id"):
-                out.append({"id": str(c["id"]), "created": _cap._as_epoch(c.get("start_time"))})
-        if len(out) >= limit or not rows or not data.get("has_more"):
+                ident = str(c["id"])
+                created = _cap._as_epoch(c.get("start_time"))
+                by_id.setdefault(ident, {"id": ident, "created": created})
+        if len(by_id) >= limit or not rows or not data.get("has_more"):
             break
         page += 1
-    return out[: int(limit)]
+    else:
+        _cap._page_limit_note(STACK, 100, len(by_id))
+    return list(by_id.values())[: int(limit)]
 
 
 def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,

@@ -39,6 +39,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("HOTATO_STORE", str(tmp_path / "hotato.db"))
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     for k in (llm.URL_ENV, llm.MODEL_ENV, llm.TIMEOUT_ENV, llm.KEY_ENV, llm.ALLOW_REMOTE_ENV,
               "HOTATO_JUDGE", "HOTATO_JUDGE_EGRESS_OPT_IN"):
         monkeypatch.delenv(k, raising=False)

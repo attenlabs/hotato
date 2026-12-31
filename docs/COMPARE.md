@@ -6,8 +6,7 @@ lifecycle, three structural differences.
 
 ## Property by property
 
-The hosted platforms (LangSmith, Langfuse, Phoenix, LangWatch, and the
-voice-specific tools) are capable products: many support deterministic code
+Hosted platforms, including tracing and voice-specific tools, are capable products: many support deterministic code
 evaluators, datasets, experiments, human review, and self-hosting. This table
 compares default properties, not a caricature, and it is honest about where a
 managed platform is the stronger fit.
@@ -42,9 +41,9 @@ A hosted platform is often the faster path if you need mature multi-user
 collaboration, a persistent searchable trace explorer with saved views,
 built-in dataset and prompt management, or vendor-operated execution at high
 concurrency. hotato is deliberately local and CLI-first; those surfaces are
-limited today. The two compose: pass a hosted platform's OTel export to
-`hotato check call.wav --otel` and keep the deterministic test and release-evidence
-layer on your own machine.
+limited today. The two compose: pass a hosted platform's exported trace file to
+`hotato check call.wav --otel trace.json --out report.html` and keep the
+deterministic test and release-evidence layer on your own machine.
 
 ## The layer hotato is not
 
@@ -58,8 +57,7 @@ exactly what `hotato pin` pins and `hotato prove` re-verifies.
 
 ## Next to a platform's built-in testing
 
-Some voice platforms (Vapi, Retell, ElevenLabs Agents) offer their own
-test or simulation features. hotato does not replace them. It adds a second,
+Some voice platforms offer their own test or simulation features. hotato does not replace them. It adds a second,
 separate measurement.
 
 - It measures turn timing from the audio itself.
@@ -93,4 +91,4 @@ shows that one setting could not fix both calls, in that one run. Any stack, tun
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 
-The full loop, command by command: `docs/LIFECYCLE.md`.
+The full loop, command by command: [`docs/GETTING-STARTED.md`](GETTING-STARTED.md).

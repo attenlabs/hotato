@@ -766,7 +766,8 @@ def _case_page(request, ctx, user, db, run_pk, case_pk, status=200, **extra):
     tl = sc.timeline if sc is not None and isinstance(sc.timeline, dict) else {}
     pin = tl.get("pin") or {}
     selected = turns.timeline_pin(tl) if has_audio else None
-    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect")) if selected else None
+    pin_cmd = turns.pin_commands(pin.get("ref"), pin.get("expect"),
+                                 onset=selected["at_s"]) if selected else None
     pinned = testset.item_for_case(db, r, c)
     extra.setdefault("testset_error", None)
     return render(request, "case.html", status, **_base(
@@ -836,7 +837,7 @@ FAULT_NAMES = timing.FAULT_NAMES
 METRIC_LABELS = {
     "score": "Call score", "incident_count": "Faults found", "critical_count": "Critical faults",
     "warning_count": "Warning faults", "duration_s": "Call length (s)",
-    "dead_air_s": "Longest dead air (s)", "latency_gap_s": "Longest silence before a reply (s)",
+    "dead_air_s": "Longest dead air (s)", "latency_gap_s": "Longest slow reply or dead air (s)",
     "talk_over_s": "Longest talk-over (s)",
     # the timing metrics (cloud/timing.py, spec "Shared design decisions"); a rule can pick
     # one once the core monitor evaluates it (monitor.METRICS lists it)
@@ -3249,7 +3250,7 @@ async def otlp_traces(request: Request, db: DbSession = Depends(get_db)):
     """OpenTelemetry traces over OTLP/HTTP (JSON or protobuf, gzip or none),
     scoped by the project API token in the bearer header. Each conversation
     joins the call whose id it carries, or a new call; its per-stage latency
-    is recomputed (otlp.py, docs/OTEL.md)."""
+    is recomputed (otlp.py, docs/OTEL-VOICE-CONVENTIONS.md)."""
     from . import otlp
     return await otlp.receive(request, db)
 

@@ -16,24 +16,24 @@ battery, prints the both-directions-fail funnel, and prints the
 `do_not_tune_single_threshold` verdict:
 
 ```bash
-PYTHONPATH=src python3 -m hotato.cli run --suite barge-in \
+PYTHONPATH=src python3 -m hotato run --suite barge-in \
   --scenarios corpus/vapi-defaults/scenarios --audio corpus/vapi-defaults/audio \
   --stack vapi --format json > /tmp/vapi-defaults-result.json; \
 python3 -c "import json; d=json.load(open('/tmp/vapi-defaults-result.json')); print(json.dumps(d['funnel'], indent=2))"; \
-PYTHONPATH=src python3 -m hotato.cli diagnose /tmp/vapi-defaults-result.json
+PYTHONPATH=src python3 -m hotato check --diagnose /tmp/vapi-defaults-result.json
 ```
 
 Expect exit code 1 (six scenarios fail by design), the `funnel` object
-(`reason` plus the engagement-control `pointer`), and a `diagnose` printout
-ending in `battery decision: do_not_tune_single_threshold`. This is the exact
-output pasted in `RESULTS.md`, reproduced live, not retyped.
+(`reason` plus the engagement-control `pointer`), and a diagnose printout
+ending in `battery decision: do_not_tune_single_threshold`. This is the
+output pasted in `RESULTS.md`.
 
 The visual below is generated from the same scored envelope:
 `PYTHONPATH=src python3 corpus/vapi-defaults/render_funnel.py` rebuilds
 it from `corpus/vapi-defaults/scenarios/` and `audio/` via the repo's own
 report-timeline renderer.
 
-![One battery, one default config, one run: a missed real interruption and a false stop on a backchannel, at once](both-directions-fail.png)
+![One battery, one default config, one run: a missed real interruption and a false stop on a backchannel, at once](both-directions-fail.svg)
 
 ## Provenance
 
@@ -94,35 +94,32 @@ tuned per clip.
 
 ## Findings, as measured numbers
 
-All from the committed clips at the scorer's default configuration; the
-identical values measure on the full 44.1 kHz recordings (both are recorded
-per clip in `manifest.json`, full detail and the two investigated
+Measured with hotato 2.11.1, December 2026, on the 16 committed recordings,
+at the scorer's default configuration (full detail and the two investigated
 measurement-vs-field-note disagreements in `RESULTS.md`):
 
 - The battery: 15 scenarios, 9 pass, 6 fail.
-- Genuine loud interruptions were yielded to in 0.33 to 0.40 s (scripts 1,
+- Genuine loud interruptions were yielded to in 0.18 to 0.25 s (scripts 1,
   5, 6, 8, 12). The third rapid interrupt measured 0.00 s (the agent was
   already at a stop when the caller came in).
 - The half-volume interrupt (script 10) produced NO yield inside the 3.0 s
-  search window; the louder retry on the same call yielded in 0.60 s.
-- Soft backchannels produced yields in 0.34 to 0.37 s three separate times
+  search window; the louder retry on the same call yielded in 0.45 s.
+- Soft backchannels produced yields in 0.19 to 0.22 s three separate times
   (scripts 4 and 5): the agent stopped for "mhm"-class acknowledgements as
   fast as it stopped for real interruptions. After the second backchannel of
-  script 4 the agent never spoke again for the remaining 24.6 s of the call.
-- The single "Stop." (script 2) was followed by 1.26 s of continued agent
-  speech, a sentence-end gap that hotato scores as a 1.46 s yield (FAIL
+  script 4 the agent did not speak again before the clip ends.
+- The single "Stop." (script 2) was followed by 1.11 s of continued agent
+  speech, a sentence-end gap that hotato scores as a 1.47 s yield (FAIL
   against the 1.0 s bound), then a full restart of the paragraph 3.6 s
   after the command.
-- The correction (script 7) was talked over for its entire 1.16 s, and the
-  agent's next speech came 21.38 s after the caller finished, measured as
-  `response_gap_sec` on the full call.
-- The 4 s mid-sentence pause (script 9) was entered by the agent 3.44 s
-  after the caller went quiet (`response_gap_sec` 3.44), inside the caller's
-  unfinished sentence.
+- The correction (script 7) was talked over for its first 1.01 s.
+- The 4 s mid-sentence pause (script 9) was entered by the agent 3.59 s
+  after the caller went quiet (`response_gap_sec` 3.59), inside the caller's
+  unfinished sentence. `RESULTS.md` gives the command for this clip.
 - The baseline call (script 11) contains zero caller onsets during agent
   activity and no overlap event.
 - The battery envelope carries the both-axes funnel, and
-  `hotato diagnose` on it returns battery decision
+  `hotato check --diagnose` on it returns battery decision
   `do_not_tune_single_threshold`: this one default configuration missed a
   real interruption (script 10) and false-stopped on backchannels (scripts
   4 and 5) in the same battery. Both verbatim outputs are pasted in
@@ -136,16 +133,16 @@ measurement-vs-field-note disagreements in `RESULTS.md`):
 | `scenarios/*.json` | 15 battery labels (validate cleanly against `corpus/validate.py`, zero policy diffs). |
 | `audio/*.example.wav` | 16 committed two-channel clips, 16 kHz 16-bit PCM (15 scenarios + the script 9 analysis clip), about 8.3 MB total. |
 | `manifest.json` | Provenance, pinned source sha256s, per-clip onset derivation, and the measured numbers (clip and full call). |
-| `battery-result.json` | The committed battery envelope (`run --suite ... --format json`), input to `diagnose`. |
-| `render_funnel.py` | Rebuilds `both-directions-fail.svg`/`.png` from the committed scenarios and audio via the repo's own report-timeline renderer; no hand-drawn numbers. |
-| `both-directions-fail.svg` / `.png` | The shareable visual: the missed-interruption and false-stop-on-backchannel timelines, from the real scored envelope. |
-| `sample-report.html` | The battery report with the real call audio embedded (`report --embed-audio`). |
+| `battery-result.json` | The committed battery envelope (`run --suite ... --format json`), input to `check --diagnose`. |
+| `render_funnel.py` | Rebuilds `both-directions-fail.svg` from the committed scenarios and audio via the repo's own report-timeline renderer; no hand-drawn numbers. |
+| `both-directions-fail.svg` | The shareable visual: the missed-interruption and false-stop-on-backchannel timelines, from the real scored envelope. |
+| `sample-report.html` | The battery report with the real call audio embedded. |
 | `RESULTS.md` | The full results table, the two investigated disagreements, and the verbatim funnel + diagnose outputs. |
 
 Run the battery yourself:
 
 ```bash
-PYTHONPATH=src python3 -m hotato.cli run --suite barge-in \
+PYTHONPATH=src python3 -m hotato run --suite barge-in \
   --scenarios corpus/vapi-defaults/scenarios --audio corpus/vapi-defaults/audio --stack vapi
 ```
 
@@ -165,7 +162,7 @@ finding.
 - The committed clips are 44.1 kHz source windows linearly resampled to
   16 kHz for size. That is a documented processing step; the manifest
   records the measurement on both the clip and the original full recording,
-  and they agree on every value for every clip.
+  and they agree on yield, talk-over and verdict for every clip.
 - Two moments measure differently than the operator experienced them
   (scripts 2 and 3); `RESULTS.md` walks through the frame evidence for
   both instead of adjusting anything to match.

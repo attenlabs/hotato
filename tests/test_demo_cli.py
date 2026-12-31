@@ -67,6 +67,15 @@ def test_demo_fail_flag_exits_with_the_real_regression_code(tmp_path):
     assert cli._dispatch(["demo", "--no-open", "--fail", "--out", str(out)]) == 1
 
 
+@pytest.mark.parametrize("flags, ends_with", [([], 0), (["--fail"], 1)])
+def test_demo_output_names_the_exit_code_it_really_ends_with(tmp_path, capsys, flags, ends_with):
+    out = str(tmp_path / "demo.html")
+    assert cli._dispatch(["demo", "--no-open", "--out", out, *flags]) == ends_with
+    text = capsys.readouterr().out
+    said = "  (that is the score of the two calls, which fail on purpose; this demo command ends with exit code 0)"
+    assert ("  exit_code=1\n" + said + "\n" in text) is (ends_with == 0)
+
+
 def test_demo_format_json_emits_the_envelope(tmp_path, capsys):
     out = tmp_path / "demo.html"
     code = cli._dispatch(["demo", "--no-open", "--format", "json", "--out", str(out)])

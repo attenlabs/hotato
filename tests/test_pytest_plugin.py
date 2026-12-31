@@ -116,3 +116,24 @@ def test_hotato_suite_unknown_suite_fails_session(pytester):
     result = pytester.runpytest(*_PLUGIN, "--hotato-suite", "not-a-suite")
     assert result.ret == 1
     result.stdout.fnmatch_lines(["*could not run the suite*"])
+
+
+def test_empty_suite_name_never_disables_gate(pytester):
+    pytester.makepyfile('def test_trivial(): pass')
+    result = pytester.runpytest(*_PLUGIN, '--hotato-suite=')
+    assert result.ret == 4
+    assert '--hotato-suite' in result.stderr.str()
+
+
+def test_collect_only_does_not_run_gate(pytester):
+    pytester.makepyfile('def test_trivial(): pass')
+    result = pytester.runpytest(*_PLUGIN, '--collect-only', '--hotato-suite=not-a-suite')
+    assert result.ret == 0
+    assert 'hotato suite' not in result.stdout.str()
+
+
+def test_suite_directories_without_gate_are_named_in_the_header(pytester):
+    pytester.makepyfile('def test_trivial(): pass')
+    result = pytester.runpytest(*_PLUGIN, '--hotato-suite-audio=missing')
+    assert result.ret == 0
+    assert 'no suite runs without --hotato-suite' in result.stdout.str()

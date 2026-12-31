@@ -132,7 +132,7 @@ def test_a_recorder_shape_change_is_reported_not_swallowed(tmp_path):
             return True
 
     mod = types.SimpleNamespace(EvalClientRecorder=OtherRecorder)
-    with pytest.raises(AssertionError, match="1.17.0"):
+    with pytest.raises(AssertionError, match="1.19.0"):
         with hp.turn_taking(client_module=mod):
             rec = mod.EvalClientRecorder(SR)
             asyncio.run(rec.write(str(tmp_path / "x.wav")))

@@ -350,6 +350,23 @@ def test_demo_seeds_and_lands_on_the_demo_project(tmp_path):
     assert owner2.project_id == owner.project_id
 
 
+def test_a_second_demo_start_reopens_the_demo_workspace_as_it_was_left(tmp_path):
+    _app, owner = make(tmp_path, demo=True)
+    pid = owner.landing.strip("/").split("/")[1]
+    with _app.state.sessions() as db:
+        db.get(m.Project, pid).name = "renamed by the reader"
+        calls = db.scalar(select(func.count()).select_from(m.Call))
+        db.commit()
+    app, again = make(tmp_path, demo=True)
+    assert again == owner
+    c, r = signed_in(app)
+    assert r.headers["location"] == owner.landing
+    assert c.get(f"/p/{pid}/calls?since=30d").status_code == 200
+    with app.state.sessions() as db:
+        assert db.get(m.Project, pid).name == "renamed by the reader"
+        assert db.scalar(select(func.count()).select_from(m.Call)) == calls
+
+
 # ------------------------------------------------------------------------ CLI
 
 def test_ui_is_registered_with_its_flags():

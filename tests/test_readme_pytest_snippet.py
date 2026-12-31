@@ -9,18 +9,20 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _first_python_block():
+def _pytest_example():
+    """The block a reader saves as test_call.py: the only one that defines a test."""
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    return re.search(r"```python\n(.*?)```", text, re.S).group(1)
+    (code,) = [b for b in re.findall(r"```python\n(.*?)```", text, re.S) if "def test_" in b]
+    return code
 
 
-def test_readme_first_example_is_five_lines():
-    code = _first_python_block().strip().splitlines()
+def test_readme_pytest_example_is_five_lines():
+    code = _pytest_example().strip().splitlines()
     assert len(code) == 5, code
 
 
 def test_readme_snippet_runs_and_passes(tmp_path):
-    code = _first_python_block()
+    code = _pytest_example()
     test_file = tmp_path / "test_call.py"
     test_file.write_text(code, encoding="utf-8")
     env = dict(os.environ)

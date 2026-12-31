@@ -24,3 +24,15 @@ no framework installed:
 The checks themselves live in :mod:`hotato.turn_checks` (stdlib only).
 See docs/integrations-pipecat-livekit.md and docs/OTEL-EXPORT.md.
 """
+
+
+def _clear_verdict(run_dir: str) -> None:
+    """Remove an earlier session's verdict and recording from a folder about to be used
+    again: if this session ends early, no old PASS may stand beside its events."""
+    import os
+
+    for name in ("turn-taking.json", "summary.txt", "session.wav"):
+        try:
+            os.remove(os.path.join(run_dir, name))
+        except FileNotFoundError:
+            pass

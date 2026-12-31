@@ -26,6 +26,7 @@ def test_enabled_evaluator_commands_run_with_local_inputs(tmp_path, monkeypatch,
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOTATO_JUDGE", os.environ[LOCAL])
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     Path("call.json").write_text(json.dumps([{"role": "agent", "text": "You are booked for Friday."}]))
     Path("assertions.yaml").write_text(json.dumps({"version": 1, "assertions": [
         {"id": "reply", "kind": "phrase", "regex": "Friday"}]}))

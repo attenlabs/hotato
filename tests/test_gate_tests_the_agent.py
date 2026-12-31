@@ -17,6 +17,7 @@ import pytest
 from hotato import cli
 
 from ._hang import run_process
+from ._one import only
 from .test_contract_replay import FAKE_AGENT, ROOT, _write_stereo
 
 GATE = os.path.join(ROOT, "ci", "action", "gate.py")
@@ -33,7 +34,8 @@ def repo(tmp_path_factory):
     os.chdir(ws)
     try:
         assert cli._dispatch(["check", "call.wav"]) == 0
-        ref = re.search(r"(apx-[0-9a-f]{12})", " ".join(os.listdir("hotato-output"))).group(1)
+        ref = only({ref for name in os.listdir("hotato-output")
+                    for ref in re.findall(r"apx-[0-9a-f]{12}", name)})
         assert cli._dispatch(["pin", ref]) == 0
     finally:
         os.chdir(old)
@@ -62,7 +64,7 @@ def _gate(repo, tmp_path, replay=None):
 def test_pin_saved_timing_limits(repo):
     import json
     ws, _ = repo
-    bundle = next((ws / "contracts").glob("*.hotato"))
+    bundle = only((ws / "contracts").glob("*.hotato"))
     pol = json.loads((bundle / "contract.json").read_text())["policy"]
     text = json.dumps(pol)
     assert pol["pass_conditions"].get("max_time_to_yield_sec") is not None, text

@@ -181,8 +181,8 @@ def test_all_polls_every_saved_connection_with_its_own_cursor(tmp_path, monkeypa
     v.lists.clear()
     v.add("vapi", "v2", T0 + 100, "va", DEAD)
     assert mon.run_monitor(None, **kw) == 0
-    assert sorted((s, since) for s, since, _l in v.lists) == [("retell", T0 + 50),
-                                                              ("vapi", T0)]
+    assert sorted((s, since) for s, since, _l in v.lists) == [("retell", T0 + 50 - 3600),
+                                                              ("vapi", T0 - 3600)]
     assert sorted(os.listdir(os.path.join(store, "events"))) == ["r1.json", "v1.json",
                                                                  "v2.json"]
     assert v.by["vapi"].fetches == ["v1", "v2"] and v.by["retell"].fetches == ["r1"]
@@ -225,7 +225,7 @@ def test_first_pull_takes_the_history_limit_then_the_cycle_limit(tmp_path):
     assert v.lists[0][2] == 500 and s["scored"] == 4
     assert s["history"]["listed"] == 4 and s["history"]["since"].endswith("Z")
     m.run_cycle()
-    assert v.lists[1] == ("vapi", T0 + 3, 2)
+    assert v.lists[1] == ("vapi", T0 + 3 - 3600, 2)
 
 
 def test_an_empty_or_filtered_first_pull_does_not_repeat_the_history(tmp_path):
@@ -243,7 +243,7 @@ def test_an_empty_or_filtered_first_pull_does_not_repeat_the_history(tmp_path):
                     clock=Clock(T0 + 1000))
     m.run_cycle()
     m.run_cycle()
-    assert lists[0][2] == 500 and lists[1] == ("vapi", T0 + 1000, 2)
+    assert lists[0][2] == 500 and lists[1] == ("vapi", T0 + 1000 - 3600, 2)
     v2 = MultiVendor(tmp_path)
     v2.add("vapi", "theirs", T0 + 5, "other", BARGE)
     store2 = mon.Store(str(tmp_path / "filtered"))
@@ -252,7 +252,7 @@ def test_an_empty_or_filtered_first_pull_does_not_repeat_the_history(tmp_path):
                      clock=Clock(T0 + 1000), assistants=["mine"])
     assert m2.run_cycle()["scored"] == 0
     m2.run_cycle()
-    assert v2.lists[1] == ("vapi", T0 + 5, 2)
+    assert v2.lists[1] == ("vapi", T0 + 5 - 3600, 2)
 
 
 def test_since_skip_scores_no_history(tmp_path):

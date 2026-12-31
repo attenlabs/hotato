@@ -16,9 +16,9 @@ the small sample files in `tests/fixtures/import/`.
 
 `hotato import <tool> <file or folder>` takes a saved export, or `--api` to
 fetch with your own key. It writes one scenario (a scripted caller) and one test
-per source test, plus rubrics (model-judged checks) and a report. Every field
+per source test with a success condition, plus rubrics (model-judged checks) and a report. Every field
 with no hotato equivalent is listed in `import-report.json` with its value and
-the reason. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
+the reason. Tests without a success condition go under `incomplete/`. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
 
 The importers are built from each vendor's published formats, not run against
 live accounts.
@@ -107,7 +107,7 @@ mapped 20 source field(s):
   flow[].edgeCases[].prompt -> scenario goal.target + test caller.goal
   flow[].expectations -> test rubric lane + checks/*.rubrics.json
   flow[].folder -> test and scenario name (prefix)
-  flow[].graph -> scenario caller.script + success_criteria
+  flow[].graph -> scenario caller.script + test rubric lane + checks/*.rubrics.json
   flow[].happyPath.environment -> test caller.persona + personas/*.json
   flow[].happyPath.expectations -> test rubric lane + checks/*.rubrics.json
   flow[].happyPath.openingLine -> scenario caller.script
@@ -160,12 +160,11 @@ hotato import coval tests/fixtures/import/coval/test-set.csv --out hotato-tests/
 imported 3 test(s) from coval (tests/fixtures/import/coval/test-set.csv)
   2 scenario(s) in hotato-tests/coval/scenarios/ and test(s) in hotato-tests/coval/tests/, listed in hotato-tests/coval/suite.json
   1 incomplete, not in the suite (no success criterion hotato can judge): hotato-tests/coval/incomplete/; add one in the source and import again
-mapped 5 source field(s):
+mapped 4 source field(s):
   rows[].expected_behaviors -> test rubric lane + checks/*.rubrics.json
-  rows[].input -> scenario goal.target + test caller.goal
-  rows[].metadata -> scenario variables + test caller.facts
-  rows[].priority -> scenario variables + test caller.facts
-  rows[].type -> scenario goal.target + test caller.goal
+  rows[].input -> scenario goal.target + test caller.goal + scenario caller.script + incomplete/*.json (a draft, not a test yet)
+  rows[].metadata -> test caller.facts
+  rows[].priority -> test caller.facts
 NOT mapped (1 source field(s); values in import-report.json):
   rows[] (1x)
 report: hotato-tests/coval/import-report.json
@@ -195,22 +194,18 @@ hotato import vapi tests/fixtures/import/vapi --out hotato-tests/vapi
 imported 4 test(s) from vapi (tests/fixtures/import/vapi)
   4 scenario(s) in hotato-tests/vapi/scenarios/ and test(s) in hotato-tests/vapi/tests/, listed in hotato-tests/vapi/suite.json
   2 deterministic check(s) in hotato-tests/vapi/assertions.json
-mapped 22 source field(s):
-  eval[].messages -> scenario caller.script + checks
+mapped 18 source field(s):
   eval[].messages[].content -> scenario caller.script
-  eval[].messages[].judgePlan.content -> assertions[] (phrase) + case.success_criteria
+  eval[].messages[].judgePlan.content -> assertions[] (phrase) + test rubric lane + checks/*.rubrics.json
   eval[].messages[].judgePlan.model.messages -> test rubric lane + checks/*.rubrics.json
   eval[].messages[].judgePlan.toolCalls -> test tool_call checks + scenario agent_mock.tools
   eval[].name -> test and scenario name
   personality[].assistant.firstMessage -> scenario caller.script
-  personality[].assistant.model.messages -> test caller.persona + personas/*.json
-  personality[].name -> test caller.persona + personas/*.json
+  personality[].assistant.model.messages -> test caller.persona
+  personality[].name -> test caller.persona
   scenario[].evaluations[].comparator -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].required -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.description -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.name -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].structuredOutput.schema -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].structuredOutput.type -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].value -> test rubric lane + checks/*.rubrics.json
   scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].name -> test and scenario name
@@ -258,14 +253,14 @@ imported 4 test(s) from elevenlabs (tests/fixtures/import/elevenlabs)
   1 judge rubric(s) in hotato-tests/elevenlabs/rubrics.json
 mapped 11 source field(s):
   test[].chat_history -> scenario caller.script (user turns)
-  test[].dynamic_variables -> scenario variables + test caller.facts
+  test[].dynamic_variables -> test caller.facts
   test[].failure_examples -> rubrics[].examples.fail
   test[].name -> test and scenario name
   test[].simulation_scenario -> scenario goal.target + test caller.goal
-  test[].success_condition -> test rubric lane + checks/*.rubrics.json
+  test[].success_condition -> test rubric lane + checks/*.rubrics.json + rubrics[].criterion
   test[].success_conditions -> test rubric lane + checks/*.rubrics.json
   test[].success_examples -> rubrics[].examples.pass
-  test[].tool_call_parameters.parameters[] -> test tool_call checks + scenario agent_mock.tools[].arguments
+  test[].tool_call_parameters.parameters[] -> test tool_call checks + scenario agent_mock.tools[].arguments + test rubric lane + checks/*.rubrics.json
   test[].tool_call_parameters.referenced_tool -> test tool_call checks + scenario agent_mock.tools[].name
   test[].tool_call_parameters.verify_absence -> test rubric lane (never) + checks/*.rubrics.json
 NOT mapped (5 source field(s); values in import-report.json):
@@ -307,16 +302,16 @@ mapped 14 source field(s):
   metric[].eval_type -> rubrics[].criterion
   metric[].name -> rubrics[].id
   metric[].prompt -> rubrics[].criterion
-  scenario[].dynamic_variable_values -> scenario variables + test caller.facts
+  scenario[].dynamic_variable_values -> test caller.facts
   scenario[].expected_outcome_prompt -> test rubric lane + checks/*.rubrics.json
   scenario[].first_message -> scenario caller.script
   scenario[].folder_path -> test and scenario name (prefix)
   scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].metrics -> rubrics.json (by name)
-  scenario[].name -> test and scenario name
-  scenario[].personality -> test caller.persona + personas/*.json
-  scenario[].personality_name -> test caller.persona + personas/*.json
-  scenario[].scenario_language -> test caller.persona + personas/*.json
+  scenario[].name -> test and scenario name + incomplete/*.json (a draft, not a test yet)
+  scenario[].personality -> test caller.persona + incomplete/*.json (a draft, not a test yet)
+  scenario[].personality_name -> test caller.persona
+  scenario[].scenario_language -> test caller.persona
 NOT mapped (4 source field(s); values in import-report.json):
   metric[] (1x)
   metric[].simulation_enabled (1x)
@@ -367,26 +362,8 @@ hotato check calls/                        # one verdict line per call
 hotato check call.wav --fail-on critical   # exit 1 on a critical incident, for CI
 ```
 
-## 3. Comparison
+## 3. What you get with hotato
 
-Cells hold only what the linked page said when opened on 10 Dec 2026. An empty
-cell means the page did not say.
-
-| | hotato | Hamming | Coval | Cekura | Roark | Bluejay |
-|---|---|---|---|---|---|---|
-| Command-line tool | yes | | yes [2] | | yes [4] | |
-| Fails a CI build on a finding or a score drop | yes (`--fail-on`) | yes [1] | | | | |
-| Free way to start | free to install | | free trial [2] | | $50 credit [4] | free start [5] |
-| Runs offline on your machine | yes | | | | | |
-| MIT licence | yes | | | | | |
-
-Sources, each opened on 10 Dec 2026:
-
-1. Hamming home page, <https://hamming.ai>: "Run 50K+ concurrent calls in CI/CD and fail the build when scores drop."
-2. Coval home page, <https://www.coval.ai/> (redirected from coval.dev): offers a "Start Free Trial" and says "To first simulation via CLI".
-3. Cekura home page, <https://www.cekura.ai>: opened; it backs no cell in the table.
-4. Roark home page, <https://roark.ai>: shows `roark get-started`, `roark config apply` and `roark simulation run`; offers "$50 in credit with a work email".
-5. Bluejay home page, <https://getbluejay.ai>: offers "Start for Free".
-
-The hotato column comes from this repository: the MIT `LICENSE`, the
-`--fail-on` flag of `hotato check`, and the commands above.
+hotato is a command-line tool under the MIT licence. It is free to install and
+runs offline on your machine. In CI, `hotato check --fail-on critical` fails the
+build on a critical incident.

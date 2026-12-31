@@ -20,7 +20,7 @@
       }
     },
     "scan": {
-      "description": "A folder: scan-folder (like check on a folder). --stereo WAV: scan (candidate moments). --from STACK: analyze (the pulled calls).",
+      "description": "A folder: scan-folder (like check on a folder). --stereo WAV: scan (candidate moments). --from STACK: scan-folder plus pull. --demo: analyze.",
       "type": "object",
       "required": ["tool", "kind", "schema_version"],
       "properties": {

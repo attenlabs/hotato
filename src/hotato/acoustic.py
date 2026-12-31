@@ -24,7 +24,7 @@ or intent:
   duration_sec               the channel's decoded length in seconds.
 
 Everything reuses hotato's existing primitives, nothing reimplements one: the
-hardened WAV reader (``core._read_wav``, the same decode ``run``/``trust``/
+hardened WAV reader (``errors.wav_read``, the same decode ``run``/``trust``/
 ``scan`` use), the reference framing (``_engine.audio.frame_rms``), the
 reference energy VAD (``_engine.vad.energy_vad``), and the clipping counter
 (``trust._peak_and_clip`` with ``trust.CLIP_PEAK_LIN``). Pure stdlib math,
@@ -124,10 +124,17 @@ def channel_acoustics(samples, sample_rate: int, *, channel: int,
     params = vad_params if vad_params is not None else VADParams()
 
     rms, hop = frame_rms(samples, sample_rate, cfg.frame_ms, cfg.hop_ms)
+    _, clipped_fraction = _peak_and_clip(samples, CLIP_PEAK_LIN)
+    return _frame_summary(rms, hop, len(samples) / sample_rate, clipped_fraction,
+                          channel, role, params)
+
+
+def _frame_summary(rms, hop, duration, clipped_fraction, channel, role, params):
+    # Gate the entire track once, never individual blocks. The noise floor,
+    # hangover and sustained runs all depend on frames across block edges.
     vad = energy_vad(rms, hop, params)
     active = vad.active
     n = len(active)
-    duration = len(samples) / sample_rate
 
     speech = [r for r, a in zip(rms, active) if a]
     noise = [r for r, a in zip(rms, active) if not a]
@@ -145,8 +152,6 @@ def channel_acoustics(samples, sample_rate: int, *, channel: int,
     percent_silence = round(100.0 * len(noise) / n, 1) if n else 100.0
     bursts = _burst_count(active, hop, SPEECH_MIN_RUN_SEC)
     rate = round(bursts / (duration / 60.0), 1) if duration > 0 else None
-
-    _, clipped_fraction = _peak_and_clip(samples, CLIP_PEAK_LIN)
 
     return {
         "channel": channel,
@@ -173,13 +178,48 @@ def _envelope(source: str, sample_rate: int, channels: List[dict]) -> dict:
     }
 
 
+def _frame_tracks(path, cfg):
+    """Bounded reads on the reference hop grid, for any channel count."""
+    from .errors import wav_read
+    from .scan import _decode
+
+    with wav_read(path) as wf:
+        rate, count = wf.getframerate(), wf.getnframes()
+        channels, width = wf.getnchannels(), wf.getsampwidth()
+        frame = max(1, round(rate * cfg.frame_ms / 1000.0))
+        hop = max(1, round(rate * cfg.hop_ms / 1000.0))
+        # Include the right context of the last frame but don't keep frame
+        # starts in that context or count those samples twice for clipping.
+        block = max(1, 32768 // hop) * hop
+        context = max(0, frame - hop)
+        tracks = [[] for _ in range(channels)]
+        clipped = [0] * channels
+        for start in range(0, count, block):
+            wf.setpos(start)
+            size = min(block + context, count - start)
+            raw = wf.readframes(size)
+            if len(raw) != size * channels * width:
+                raise ValueError(f"{path!r} is truncated or corrupt")
+            samples = _decode(raw, width)
+            for i, track in enumerate(tracks):
+                ch = samples[i::channels]
+                rms, _ = frame_rms(ch, rate, cfg.frame_ms, cfg.hop_ms)
+                track.extend(rms[:block // hop])
+                owned = ch[:block]
+                _, fraction = _peak_and_clip(owned, CLIP_PEAK_LIN)
+                # Recover the integer count, not an average of fractions.
+                clipped[i] += round(fraction * len(owned))
+    return rate, count / rate, hop / rate, tracks, [n / count for n in clipped]
+
+
 def acoustic_report(path: str, *, caller_channel: int = 0,
                     agent_channel: int = 1,
-                    cfg: Optional[ScoreConfig] = None) -> dict:
+                    cfg: Optional[ScoreConfig] = None,
+                    _shared: Optional[dict] = None) -> dict:
     """The acoustic-health block for one recording: every channel measured
     with :func:`channel_acoustics`, in channel order.
 
-    Reads the WAV through ``core._read_wav`` -- the SAME hardened decode
+    Reads the WAV through ``errors.wav_read`` -- the SAME hardened decode
     ``run``/``trust``/``scan`` use -- so a corrupt/empty/non-WAV file raises
     the same clean ``ValueError`` those do. Roles are attached only when the
     recording actually has separated channels (2 or more): the mapped caller
@@ -188,24 +228,30 @@ def acoustic_report(path: str, *, caller_channel: int = 0,
     uses), so the frame pools match the scorer's own gate. A mono file still
     measures (its mix's signal health is still a fact) but carries no role:
     a mixed channel is nobody's channel, and labeling it would overclaim."""
-    from .core import _read_wav  # deferred: the hardened reader, reused
-
     cfg = cfg or ScoreConfig()
-    signal = _read_wav(path)
-    multi = signal.num_channels >= 2
+    if _shared is not None and "stereo_clipping" in _shared:
+        # Trust already walked both channels. Restore file order, including
+        # a swapped mapping, and use unrounded fractions (not report JSON).
+        caller, agent, hop, rate, duration = _shared["frames"]
+        tracks = [caller, agent]
+        clipping = list(_shared["stereo_clipping"])
+        if caller_channel == 1:
+            tracks.reverse()
+            clipping.reverse()
+    else:
+        rate, duration, hop, tracks, clipping = _frame_tracks(path, cfg)
+    multi = len(tracks) >= 2
     channels = []
-    for idx in range(signal.num_channels):
+    for idx, rms in enumerate(tracks):
         role: Optional[str] = None
         params = VADParams()
         if multi and idx == caller_channel:
             role, params = "caller", cfg.caller_vad
         elif multi and idx == agent_channel:
             role, params = "agent", cfg.agent_vad
-        channels.append(channel_acoustics(
-            signal.get(idx), signal.sample_rate, channel=idx, role=role,
-            vad_params=params, cfg=cfg,
-        ))
-    return _envelope(os.path.basename(path), signal.sample_rate, channels)
+        channels.append(_frame_summary(
+            rms, hop, duration, clipping[idx], idx, role, params))
+    return _envelope(os.path.basename(path), rate, channels)
 
 
 def acoustic_report_split(caller_path: str, agent_path: str, *,

@@ -50,6 +50,10 @@ with the version set to `"2"`; do not coerce nulls or bypass validation.
   "funnel": {...} | None,        # systemic pointer, fires only when both axes fail
   "exit_code": 0 | 1,            # 2.7 score bit, NOT the process status
                                  # (see Exit codes and errors below)
+  "process_exit_code": 0 | 1 | 2,  # printed JSON and envelope.json only:
+                                 # 0 pass, 1 fail, 2 not judged; the same
+                                 # with --no-fail, and for --demo, which
+                                 # itself exits 0
   "suite": "barge-in",           # run_suite only
 }
 ```
@@ -96,7 +100,7 @@ Each measured event:
   "fix": None | {                # set on failing events
     "fix_class": "config" | "engagement-control",
     "title": str, "detail": str,
-    "knob": str | None, "pointer": str | None,
+    "knob": dict | None, "pointer": str | None,
   },
 }
 ```
@@ -230,8 +234,10 @@ cfg = ScoreConfig(
 
 One threshold sits outside it: `hotato.pause.PAUSE_MAX_SEC` (0.70 s). An agent
 silence shorter than that is not a yield when the agent talks on after it and the
-caller's turn is already over. `run_single(short_pauses_yield=True)` turns that
-off and gives the reading of release 2.10 and earlier.
+caller's turn is already over, or is within `PAUSE_TAIL_SEC` (0.20 s) of its end.
+`run_single(short_pauses_yield=True)` turns that
+off and gives the reading of release 2.10 and earlier. A talk-over of more than
+0.815 s after the stop fails a yield test either way.
 
 `VADParams.backend` is `"energy"` (the deterministic reference behind every
 published number) or `"neural"` (an optional Silero VAD cross-check via
@@ -499,6 +505,9 @@ The `output.v1` required fields stay put: `tool`, `kind`, `schema_version`,
 MCP sets `report_path` to `""` (location withheld), omits `json_path` and
 returns `command: "hotato check"`, not the arguments, raw stderr or file
 links. Handoffs add `schema: "hotato.handoff.v1"` and `audio_included: false`.
+Their `not_counted` holds the moments that were heard and not counted as
+incidents (times and lengths, and the sentences to show): listen to them. With
+`--words`, a moment that the transcript settled is in `words.notes` instead.
 CLI `--handoff --format json` also gives the two output locations; send the
 files, not captured terminal output.
 
@@ -532,7 +541,7 @@ scoring path would have counted any failure under 2.7.0, otherwise 0. It is
 not a coverage check.
 For example, a labelled yield with a silent caller can keep a 1 even though
 it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
-A hold where the agent paused for under 0.70 s and went on keeps a 1: 2.7
+A hold where the agent paused for under 0.70 s and went on after the caller had finished keeps a 1: 2.7
 counted that pause as a yield and failed the hold. It now passes. A yield
 expectation on the same call now fails and gives a 1.
 The old bit depends on the scoring path **and the expectation**. For
@@ -544,8 +553,8 @@ if that evaluation failed and 0 if it passed. All now report the refusal.
 Use `summary.failed` for measured failures and `summary.not_scorable`
 (absent when zero) for coverage. A refusal never gets a fix or a regression.
 
-For a verdict use the CLI without `--no-fail`, the SDK's `result.passed`,
-or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
+For a verdict use the CLI without `--no-fail`, `process_exit_code` in its
+JSON, the SDK's `result.passed`, or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
 1 for a measured failure, otherwise 2 for incomplete or empty coverage,
 otherwise 0. `--no-fail` returns 0 for completed scores without changing the
 field. The package-level `hotato.run_single` and `hotato.run_suite` are raw

@@ -27,6 +27,8 @@ from __future__ import annotations
 import copy
 from typing import Callable, Dict, List, Optional, Tuple
 
+from .scan import no_reply_seen
+
 PLATFORMS = ("vapi", "retell", "livekit", "pipecat")
 LIVE_PLATFORMS = ("vapi", "retell")
 
@@ -237,11 +239,16 @@ _YIELD_OK_SEC = 0.75
 def fix_kind(inc: dict) -> Optional[str]:
     """The fix kind for one incident, from its scan kind and the agent's
     measured reaction; None for a mono finding (who owed the turn is not
-    measured) or an unknown kind."""
+    measured), an unknown kind, or a wait with no reply in the recording (what
+    held it up, or whether the caller hung up, is not in the audio)."""
     sk = inc.get("scan_kind")
+    if no_reply_seen(inc):
+        return None
     if sk == "agent_start_during_caller":
         return TALK_OVER
     if sk == "overlap_while_agent_talking":
+        if inc.get("reason") == "stopped_for_agreement":
+            return BACKCHANNEL
         r = inc.get("agent_reaction") or {}
         after = r.get("after_sec")
         if (r.get("went_silent_within_search") and after is not None
@@ -271,6 +278,11 @@ def _why(kind: str, inc: dict) -> str:
             return (f"talked over the caller for {o:.2f} s before stopping; "
                     "the audio shows when it stopped, not why, so this is "
                     "the first setting to check")
+        if r.get("paused_and_went_on_sec") is not None:
+            return (f"talked over the caller for {o:.2f} s, went silent for "
+                    f"{float(r['paused_and_went_on_sec']):.2f} s and talked on; "
+                    "the audio shows when, not why, so this is the first "
+                    "setting to check")
         return (f"talked over the caller for {o:.2f} s without stopping; "
                 "the audio shows that it kept going, not why, so this is "
                 "the first setting to check")
@@ -281,6 +293,9 @@ def _why(kind: str, inc: dict) -> str:
                 "short \"mhm\" may stop it")
     if kind == SLOW_REPLY:
         g = float(m.get("gap_sec") or 0)
+        if r.get("wait_ended_by") == "caller":
+            return (f"had not replied {g:.2f} s after the caller finished, so "
+                    "the end-of-turn wait may be too long")
         return (f"took {g:.2f} s to reply after the caller finished, so the "
                 "end-of-turn wait may be too long")
     if kind == DEAD_AIR:

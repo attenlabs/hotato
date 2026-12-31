@@ -192,8 +192,8 @@ def _mark_not_scored(entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _rel(path: str, base_dir: str) -> str:
-    """``path`` as seen from the suite file's folder: the result travels into PR
-    comments, where this machine's absolute path helps nobody."""
+    """``path`` as seen from the suite file's folder. It can still climb out of
+    that folder; ``pr_report.unscored_reason`` cuts it for shared files."""
     return os.path.relpath(path, base_dir or ".").replace(os.sep, "/")
 
 
@@ -796,12 +796,7 @@ def _esc(x: Any) -> str:
     return html.escape(str(x), quote=False)
 
 
-_JUNIT_ESCAPE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;",
-                               '"': "&quot;"})
-
-
-def _jesc(s) -> str:
-    return str(s if s is not None else "").translate(_JUNIT_ESCAPE)
+_jesc = _md.xml
 
 
 _JUNIT_INCONCLUSIVE_REASON = (
@@ -816,7 +811,7 @@ def render_report_junit(result: Dict[str, Any]) -> str:
     the ``<testsuites>`` root, one ``<testsuite>`` per dimension (the
     existing per-dimension grouping, never blended), one ``<testcase>`` per
     test inside it. A FAILed dimension is a ``<failure>`` carrying the
-    measured reason; an INCONCLUSIVE one is an ``<error>`` -- never a
+    share-safe reason; an INCONCLUSIVE one is an ``<error>`` -- never a
     ``<failure>`` and never a silent pass, so a CI dashboard shows red for
     "could not tell". SIMULATOR_INVALID runs (broken fixtures, never an
     agent PASS/FAIL) land in their own ``<testsuite>`` as ``<error>``
@@ -825,21 +820,23 @@ def render_report_junit(result: Dict[str, Any]) -> str:
     green while the exit code gates. No timestamp attribute anywhere, so
     the same envelope always renders the same bytes."""
     suites: List[Tuple[str, List[str], int, int]] = []
-    for d in _DIMS:
+    for d in (*_DIMS, "ungrouped"):
         cases: List[str] = []
         failures = errors = 0
         for t in result["tests"]:
-            status = t["dimensions"].get(d)
+            # An assertion without a dimension fails its test all the same.
+            counts = (t.get("ungrouped") if d == "ungrouped" else t["dim_counts"].get(d)) or {}
+            status = (_dim_rollup({_DIMS[0]: counts})[_DIMS[0]] if d == "ungrouped"
+                      else t["dimensions"].get(d))
             if status is None:
                 continue
-            counts_body = _jesc(json.dumps(t["dim_counts"].get(d) or {},
-                                           sort_keys=True))
+            counts_body = _jesc(json.dumps(counts, sort_keys=True))
             case = (f'    <testcase classname="hotato.suite.{d}" '
                     f'name="{_jesc(t["test_id"])}">')
             if status == "FAIL":
                 failures += 1
-                reason = (t.get("dim_reason", {}).get(d)
-                          or t.get("dim_public_reason", {}).get(d)
+                # never dim_reason: it can quote a pattern or a filter value
+                reason = ((t.get("dim_public_reason") or {}).get(d)
                           or "a deterministic assertion in this dimension "
                              "FAILed; see suite-run.json")
                 case += (f'\n      <failure message="{_jesc(reason)}">'
@@ -851,7 +848,8 @@ def render_report_junit(result: Dict[str, Any]) -> str:
                          f"{counts_body}</error>\n    ")
             case += "</testcase>"
             cases.append(case)
-        suites.append((d, cases, failures, errors))
+        if cases or d != "ungrouped":
+            suites.append((d, cases, failures, errors))
     if result["simulator_invalid"]:
         inv_cases = []
         for inv in result["simulator_invalid"]:
@@ -864,12 +862,13 @@ def render_report_junit(result: Dict[str, Any]) -> str:
             )
         suites.append(("simulator-invalid", inv_cases, 0, len(inv_cases)))
     not_run = [t for t in result["tests"] if t.get("reason")
-               and not any(t["dimensions"].values())]
+               and not any(t["dimensions"].values()) and not t.get("ungrouped")]
     if not_run:
+        from .pr_report import unscored_reason
         # <skipped>, never an empty <testcase>: a dashboard reads that as green.
         suites.append(("not-scored", [
             f'    <testcase classname="hotato.suite.not-scored" name="{_jesc(t["test_id"])}">\n'
-            f'      <skipped message="{_jesc(t["reason"])}"/>\n    </testcase>'
+            f'      <skipped message="{_jesc(unscored_reason(t["reason"]))}"/>\n    </testcase>'
             for t in not_run], 0, 0))
     if result["exit_code"] != 0 and not any(f or e for _, _, f, e in suites):
         reason = (

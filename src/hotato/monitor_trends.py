@@ -428,6 +428,8 @@ def render_alerts_text(m: Dict[str, Any]) -> str:
     for r in m["transitions"]:
         call = f" call {r['call_id']}" if r.get("call_id") else ""
         detail = f": {r['detail']}" if r.get("detail") else ""
+        if r.get("state") in ("RETRIED", "GAVE_UP"):
+            detail = f": {r.get('channel')}, {r.get('reason')}"
         lines.append(f"  {r.get('at') or '?'}  {r['state']:<8} {r['rule_id']}"
                      f" ({r.get('agent_id') or 'all agents'}){call}{detail}")
     return "\n".join(lines)

@@ -5,6 +5,7 @@ recompute on read; backfill; pooled per-period and per-agent figures."""
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import json
 import os
@@ -124,9 +125,10 @@ def test_known_demo_calls(tmp_path):
     [row] = [r for r in timing.fact_rows(lat) if r["fault"] == "slow reply"]
     assert "slowest 5.30 s" in row["value"] and "slowest 5.14" not in row["value"]
     fd2 = timing.measure(str(FILES["fd-02-backchannel-yielded"]))
-    # the 0.15 s cut-in the agent went quiet for is no fault, but it is overlap
-    assert fd2["missed_interruption_count"] == 0 and fd2["yielded_interruption_count"] == 1
-    assert fd2["overlap_s"] == 0.15
+    # the 0.15 s word the agent went quiet for is a note, not an interruption,
+    # and only listed interruptions are added up
+    assert fd2["missed_interruption_count"] == 0 and fd2["yielded_interruption_count"] == 0
+    assert fd2["overlap_s"] == 0.0
 
 
 def _tone_call(path: Path, turns, sr=16000, dur=None):
@@ -279,6 +281,45 @@ def test_one_source_per_fact_on_a_call_with_only_an_interruption():
     assert rows["talk-over"]["state"] == "pass" and t["talk_over_s"] == 0.0
     assert rows["missed interruption"]["state"] == "fail"
     assert rows["missed interruption"]["value"] == "1, 2.48 s in all, longest 2.48 s"
+
+
+def test_a_wait_nobody_answered_is_no_slow_reply_in_the_rate():
+    """Nine quick replies, one slow reply, and a last wait the recording ends:
+    two slow replies on the call, one of the ten measured replies was slow."""
+    b = timing.build(incidents=[
+        {"type": "latency-spike", "severity": "warning", "at_s": 0.85,
+         "detail": "gap=3.15s  next agent onset 4.00s"},
+        {"type": "latency-spike", "severity": "warning", "at_s": 57.0,
+         "detail": "gap=3.00s  no agent onset before the end of the recording"}],
+        duration_s=60.0, replies=[{"end_s": 1, "onset_s": 4, "reply_s": 3.0}]
+        + [{"end_s": 10, "onset_s": 10.5, "reply_s": 0.5}] * 9)
+    s = timing.summarize([b])
+    assert s["slow_reply_count"] == 2 and s["slow_reply_rate"] == 0.1
+    # a call where nobody answered at all: no reply, so no rate
+    none = timing.build(incidents=[{"type": "latency-spike", "severity": "warning", "at_s": 2.0,
+                                    "detail": "gap=2.70s  no agent onset before the end of the "
+                                              "recording"}], duration_s=4.7, replies=[])
+    s = timing.summarize([none])
+    assert s["slow_reply_count"] == 1 and s["slow_reply_rate"] is None
+    s = timing.summarize([none, b])
+    assert s["slow_reply_count"] == 3 and s["slow_reply_rate"] == 0.1
+
+
+def _web_metric_labels():
+    """``hotato.cloud.web.METRIC_LABELS``, read from the source: importing the
+    module needs the [cloud] extra, which an install without extras does not have."""
+    source = (ROOT / "src/hotato/cloud/web.py").read_text(encoding="utf-8")
+    found = [node.value for node in ast.parse(source).body if isinstance(node, ast.Assign)
+             and [getattr(t, "id", None) for t in node.targets] == ["METRIC_LABELS"]]
+    assert len(found) == 1
+    return ast.literal_eval(found[0])
+
+
+def test_no_label_claims_a_reply_the_recording_may_not_hold():
+    labels = _web_metric_labels()
+    assert labels["latency_gap_s"] == schemas.METRIC_LABELS["latency_gap_s"]
+    for words in (timing.FAULT_WORDS["slow-reply"], labels["latency_gap_s"]):
+        assert "before a reply" not in words and "waited" not in words
 
 
 def test_summarize_pools_turns_not_call_figures():

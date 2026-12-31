@@ -72,8 +72,8 @@ indicative-only, automatically on `scan --from`. One entry per stack, verified
   - Mono basis (verbatim): docs state the audio "does not include separate caller/agent channels, only a combined full conversation MP3"
 - **Synthflow**
   - List recent calls: `GET https://api.synthflow.ai/v2/calls?model_id=…` (params `limit`, `from_date` epoch-ms) → `response.response.calls[].call_id`
-  - Fetch recording: `GET /v2/calls/{id}` → `response.response.calls[0].recording_url` (a Twilio Recordings URL)
-  - Mono basis (verbatim): Synthflow documents no dual-channel option; `recording_url` is a bare Twilio URL
+  - Fetch recording: `GET /v2/calls/{id}/recording?format=json` → `url`, a signed link; saved as `.mp3` when the bytes are MP3
+  - Mono basis (verbatim): Synthflow documents no dual-channel option
 - **Millis AI**
   - List recent calls: `GET {base}/call-logs` (US `api-west`, EU `api-eu-west`; param `limit`) → `histories[].session_id`
   - Fetch recording: `GET /call-logs/{session_id}` → `recording.recording_url`
@@ -152,10 +152,11 @@ All of it is listed here so the supported set stays exact.
 - **Twilio dual-channel edge behaviour**: the exact 400-on-unavailable and
   conference channel-ordering guarantees stand on prior notes, carried forward
   rather than re-read from the spec this pass.
-- **Synthflow / Regal Twilio-URL dual-channel trick**: because their
-  `recording_url` is a Twilio URL, `?RequestedChannels=2` *might* yield stereo,
-  but neither vendor documents or guarantees it; unconfirmed until tested against
-  a live account.
+- **Regal Twilio-URL dual-channel trick**: because its `recording_url` is a
+  Twilio URL, `?RequestedChannels=2` *might* yield stereo, but Regal does not
+  document or guarantee it; unconfirmed until tested against a live account.
+- **Synthflow recording endpoint**: written from Synthflow's documentation
+  (December 2026), which names no audio format; not tested against a live account.
 
 Also researched, login-gated or SPA-only docs or transcript-only APIs:
 Hume EVI, Infobip, Parloa, Sierra, Decagon, PolyAI, Voiceflow, Cognigy,

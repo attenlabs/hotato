@@ -28,14 +28,14 @@ bundled call is read from disk and nothing is uploaded.
 ```bash
 export VAPI_API_KEY=your-private-key
 hotato scan --from vapi                         # recent calls and the health report
-hotato scan --from vapi --limit 10        # recordings into hotato-pull-vapi/
-hotato check hotato-pull-vapi/CALL.wav     # incidents for one call
+hotato scan --from vapi --limit 10        # recordings into hotato-output/vapi-calls/
+hotato check hotato-output/vapi-calls/vapi__CALL_ID.wav     # incidents for one call
 ```
 
 A single call by id:
 
 ```bash
-hotato scan --from vapi --call-id CALL_ID --expect yield
+hotato scan --from vapi --call-id CALL_ID
 ```
 
 Scoring is offline once the recording is on disk. `scan` uses the network only to

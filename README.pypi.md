@@ -34,7 +34,8 @@ report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
 
-`uvx` comes with [uv](https://docs.astral.sh/uv/). Scoring runs on your machine, without an LLM.
+`uvx` comes with [uv](https://docs.astral.sh/uv/) and runs hotato without installing it.
+Without uv, start at [Quickstart](https://github.com/attenlabs/hotato#quickstart) step 1. Scoring runs on your machine, without an LLM.
 
 ## What it finds
 
@@ -79,7 +80,7 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
    hotato expects the caller on the left; if not, add `--caller-channel right`.
    MP3, M4A, FLAC and Ogg need `ffmpeg`. [Formats and limits](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md#recording-formats-and-limits)
 
-4. **Pin.** Save the moment as a test. Use the ID on the `pin:` line.
+4. **Pin.** Save the moment as a test. Use the ID on the `pin:` line, without the words in brackets.
 
    ```bash
    hotato pin apx-6b6440627a76
@@ -96,12 +97,13 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
    ```
 
    ```text
-   PASS: pinned caller replayed against the agent.
+   PASS: ran hotato's demo agent, not yours (use cmd:... for yours)
    ```
 
    **Your agent goes here:** replace `demo` with your own, for example
    `--replay-agent 'cmd:python your_agent.py'`. LiveKit, Pipecat and Vapi have
-   [their own targets](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md#agent-targets).
+   [their own targets](https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md#agent-targets). Replay on Vapi and ElevenLabs
+   was tested against local stand-ins, not live accounts.
 
    Without `--replay-agent`, hotato scores the saved recording again. The demo stays red, because
    changing your agent can't change an old recording:
@@ -113,7 +115,7 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
 [The full walkthrough](https://github.com/attenlabs/hotato/blob/main/docs/GETTING-STARTED.md)
 
 **Keep customer audio private.** Pinned tests in `contracts/` and reports in `hotato-output/local/` contain audio.
-To share a call without its audio, run `hotato check call.wav --handoff`. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling)
+Ignore `hotato-output/`, `.hotato/` and `hotato-replay/` in git. To share a call without its audio, run `hotato check call.wav --handoff`. [Audio handling](https://github.com/attenlabs/hotato/blob/main/SECURITY.md#audio-handling)
 
 ### Run it on every pull request
 
@@ -126,10 +128,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.0
         with:
           contracts: contracts/
-          hotato-version: 2.11.3
+          hotato-version: 2.12.0
           replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
 
@@ -191,7 +193,7 @@ On one clip it was [1.43 seconds](https://github.com/attenlabs/hotato/blob/main/
 
 That is about when speech starts, not about the verdict. Two limits on the verdict:
 
-- On 4 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md).
+- On 3 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](https://github.com/attenlabs/hotato/blob/main/corpus/real/README.md).
 - In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](https://github.com/attenlabs/hotato/blob/main/docs/BENCHMARK.md).
 
 [Run the benchmark yourself](https://github.com/attenlabs/hotato/blob/main/docs/BENCHMARK.md) · [Method](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md) · [Evidence rules](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md)

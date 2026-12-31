@@ -404,6 +404,7 @@ class WebSocketClient:
         self._max_message_bytes = max_message_bytes
         self._send_lock = threading.Lock()
         self._recv_lock = threading.Lock()
+        self._ahead = bytearray()
         self._closed = False
         self._close_sent = False
         self._deadline = deadline
@@ -478,8 +479,49 @@ class WebSocketClient:
             raise ValueError("WebSocket binary message exceeds configured message limit")
         self._send_frame(0x2, raw)
 
+    def pending_data_kind(self) -> Optional[str]:
+        """Look for the start of a data message without waiting for more bytes.
+
+        Between receives only. Leave everything, including partial controls,
+        for receive() to validate and answer. Read through TLS, not the raw fd.
+        The socket does not block meanwhile, so no other thread may send.
+        """
+        with self._recv_lock, self._send_lock:
+            buf = self._ahead
+            pos = 0
+            timeout = self._sock.gettimeout()
+            self._sock.setblocking(False)
+            try:
+                while True:
+                    while pos < len(buf):
+                        first = buf[pos]
+                        if first in (0x02, 0x82):
+                            return "binary"
+                        if first in (0x01, 0x81):
+                            return "text"
+                        if first not in (0x89, 0x8A):  # close or invalid
+                            return None
+                        if pos + 1 == len(buf):
+                            break
+                        size = buf[pos + 1]
+                        if size > 125:
+                            return None
+                        pos += 2 + size
+                    # Bound the work even if the peer sends controls nonstop.
+                    if len(buf) >= 65536:
+                        return None
+                    part = self._sock.recv(4096)
+                    if not part:
+                        return None
+                    buf.extend(part)
+            except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                return None
+            finally:
+                self._sock.settimeout(timeout)
+
     def _read_exact(self, count: int) -> bytes:
-        chunks = bytearray()
+        chunks = self._ahead[:count]
+        del self._ahead[:count]
         while len(chunks) < count:
             self._apply_deadline("WebSocket read")
             try:

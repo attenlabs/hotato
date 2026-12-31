@@ -44,6 +44,7 @@ class _Fake(BaseHTTPRequestHandler):
 def env(monkeypatch, tmp_path):
     monkeypatch.setenv("HOTATO_HOME", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     for k in (llm.URL_ENV, llm.MODEL_ENV, llm.TIMEOUT_ENV, llm.KEY_ENV,
               llm.ALLOW_REMOTE_ENV, "HOTATO_JUDGE"):
         monkeypatch.delenv(k, raising=False)

@@ -43,7 +43,7 @@ reliability: pass@1=1.000 pass@k=1.000 pass^k=1.000 (n=1)
 ```
 
 `./sim` holds a `conversation.json` plus its bound transcript and
-`voice_trace.jsonl`, all `origin.kind=simulated`.
+`trace.jsonl`. The conversation records `origin.kind=simulated`.
 
 ## The curated persona pack (seeded, byte-reproducible)
 
@@ -74,7 +74,7 @@ hotato simulate barge-in-missed --out ./sim
 
 ```
 each renders a deterministic origin=simulated caller (never real); a fixed (scenario, seed) is byte-identical
-hotato simulate pack: hotato-voice-personas v1 -- 7 curated scenario(s)
+hotato simulate pack: hotato-voice-personas v1 -- 9 curated scenario(s)
   backchannel-not-floor-take  [should_hold] seed=202  Backchannel that is not a floor-take
       The caller drops short acknowledgements (mm-hmm, right) while listening. Run it to see whether your agent holds the floor instead of treating a backchannel as an interruption.
   ...

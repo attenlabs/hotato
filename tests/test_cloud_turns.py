@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("markupsafe")
 
 from hotato import autopsy, scan  # noqa: E402
+from hotato._advice import quote_path  # noqa: E402
 from hotato.cloud import deps, turns  # noqa: E402
 from hotato.cloud import simcases as sc  # noqa: E402
 
@@ -75,7 +76,11 @@ def test_yielding_to_a_backchannel_fails_a_hold_persona(tmp_path):
     out = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "backchannel-not-floor-take")
     assert out.status == "failed"
     assert turns.reason(out.verdicts) == "stopped talking for a 0.15 s backchannel"
-    assert out.timeline["pin"]["expect"] == "hold"
+    # one short word is no incident, but the persona says it was a backchannel:
+    # the moment is pinned by its time
+    assert out.timeline["pin"]["expect"] == "hold" and out.timeline["pin"]["ref"] is None
+    assert not [i for i in out.timeline["incidents"] if i["type"] == "barge-in"]
+    assert turns.timeline_pin(out.timeline)["at_s"] == pytest.approx(2.0, abs=0.02)
     held = phone_outcome(tmp_path, "02-backchannel-mhm", "backchannel-not-floor-take")
     assert held.status == "passed"
     assert turns.reason(held.verdicts) == "held the floor through 3 backchannels"
@@ -94,7 +99,7 @@ def test_a_call_that_never_exercised_the_expectation_is_completed_not_passed(tmp
     out = phone_outcome(tmp_path, "07-echo-bleed", "fast-interrupter")
     assert out.status == "completed"
     assert {v["verdict"] for v in out.verdicts} == {"unknown"}
-    assert turns.reason(out.verdicts).startswith("not judged: the caller channel carries")
+    assert turns.reason(out.verdicts).startswith("not judged: the caller channel may carry")
 
 
 def test_a_call_with_no_verdict_at_all_is_completed():
@@ -137,9 +142,27 @@ def test_pin_commands_use_the_cli_and_quote_names():
     assert cmd.splitlines() == ["hotato check call.wav", "hotato pin apx-0123456789ab#2 --expect yield",
                                 "hotato prove --contracts contracts"]
     assert turns.pin_commands(None, "yield") is None
-    assert "hotato check 'a b.wav'" in turns.pin_commands("apx-0#1", None, filename="a b.wav")
+    cmd = turns.pin_commands(None, "hold", onset=2.0)
+    assert cmd.splitlines()[0] == ("hotato pin --stereo call.wav --onset 2.00 --expect hold "
+                                   "--id moment-2000ms --out contracts")
+
+
+def test_the_pin_command_of_a_noted_moment_runs_as_shown(tmp_path, monkeypatch, capsys):
+    import shlex
+    import shutil
+
+    from hotato import cli
+
+    out = phone_outcome(tmp_path, "fd-02-backchannel-yielded", "backchannel-not-floor-take")
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(out.audio_path, "call.wav")
+    pin, prove = turns.pin_commands(None, "hold", onset=out.timeline["pin"]["moment"]["at_s"]).splitlines()
+    assert cli._dispatch(shlex.split(pin)[1:]) == 0
+    assert cli._dispatch(shlex.split(prove)[1:]) == 1     # the agent did stop: red
+    capsys.readouterr()
+    assert f"hotato check {quote_path('a b.wav')}" in turns.pin_commands("apx-0#1", None, filename="a b.wav")
     cmd = turns.monitor_pin_command("c 1", "/srv/my mon/autopsy/autopsy-apx-0123456789ab.html")
-    assert cmd.splitlines()[0] == "hotato pin apx-0123456789ab --from '/srv/my mon/autopsy'"
+    assert cmd.splitlines()[0] == f"hotato pin apx-0123456789ab --from {quote_path('/srv/my mon/autopsy')}"
     assert turns.monitor_pin_command("c 1", "/srv/mon/autopsy/autopsy-apx-1.html") is None
     assert turns.monitor_pin_command("c1", "https://example.com/r.html") is None
     incs = [{"type": "dead-air", "severity": "critical", "at_s": 1.0},

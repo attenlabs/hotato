@@ -10,10 +10,10 @@ the timeline spans the console stores; nothing here re-measures audio.
 from __future__ import annotations
 
 import os
-import shlex
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .. import incident_actions as _rule
+from .._advice import onset_text, quote_path
 from ..theme import REPORT as _C
 
 # The scanner's own bars: a reportable silence starts at its 2.0 s gap minimum,
@@ -116,7 +116,7 @@ def _verdict(ok: Optional[bool], explanation: str, category: str) -> Dict[str, A
 
 
 def _not_exercised(category: str, echo: bool) -> List[Dict[str, Any]]:
-    why = ("not judged: the caller channel carries the agent's own echo" if echo
+    why = ("not judged: the caller channel may carry the agent's own echo" if echo
            else "not judged: the caller never spoke while the agent was talking")
     return [_verdict(None, why, category)]
 
@@ -205,6 +205,18 @@ def turn_verdicts(category: str, candidates: Sequence[Dict[str, Any]],
     return [_verdict(True, "never started while the caller was talking", category)], {}
 
 
+def without_unclear_passes(verdicts: List[Dict[str, Any]],
+                           signal: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """``verdicts`` with every pass turned into "not judged" when the recording
+    was too unclear (``signal`` is the scan's ``signal_check``): what the agent
+    did wrong can be what nobody could hear. A failure was heard and stays."""
+    if signal.get("judged", True):
+        return verdicts
+    why = "not judged: " + str(signal.get("message") or "").partition("judged: ")[2]
+    return [dict(v, verdict="unknown", explanation=why) if v["verdict"] == "pass" else v
+            for v in verdicts]
+
+
 def reason(verdicts: Sequence[Dict[str, Any]], limit: int = 90) -> str:
     """The one line a status chip carries: the first failed verdict's reason,
     else the first unchecked rule, then the turn-taking result."""
@@ -230,22 +242,27 @@ def moments(candidates: Sequence[Dict[str, Any]], apx: Optional[str]) -> List[Di
     for rank, inc in enumerate(
             incidents_from_candidates([dict(c) for c in candidates]), 1):
         source = candidates[rank - 1]
-        out.append({**{k: source[k] for k in ("two_channel", "verdict_eligible") if k in source},
+        out.append({**{k: source[k] for k in _rule.PIN_FLAGS if k in source},
                     "type": inc["kind_key"], "severity": inc["severity"].lower(),
                     "at_s": float(inc["t_sec"]), "detail": str(inc.get("detail") or ""),
                     "ref": f"{apx}#{rank}" if apx else None})
     return out
 
 
-def pin_commands(ref: Optional[str], expect: Optional[str], *, filename: str = "call.wav"
-                 ) -> Optional[str]:
+def pin_commands(ref: Optional[str], expect: Optional[str], *, filename: str = "call.wav",
+                 onset: Optional[float] = None) -> Optional[str]:
     """The open-source CLI steps that turn one incident into a CI regression
     test: autopsy the recording (writes the envelope ``pin`` resolves), pin the
-    incident as a contract, and the CI gate over the contracts."""
-    if not ref:
-        return None
+    incident as a contract, and the CI gate over the contracts. A moment that is
+    no listed incident has no ``ref`` and is pinned by its time, ``onset``."""
     flag = f" --expect {expect}" if expect in ("yield", "hold") else ""
-    return (f"hotato check {shlex.quote(filename)}\n"
+    if not ref:
+        if onset is None:
+            return None
+        return (f"hotato pin --stereo {quote_path(filename)} --onset {onset_text(onset)}{flag} "
+                f"--id moment-{round(onset * 1000)}ms --out contracts\n"
+                f"hotato prove --contracts contracts")
+    return (f"hotato check {quote_path(filename)}\n"
             f"hotato pin {ref}{flag}\n"
             f"hotato prove --contracts contracts")
 
@@ -263,13 +280,16 @@ def monitor_pin_command(call_id: str, report_path: Optional[str]) -> Optional[st
     except ValueError:
         return None
     directory = os.path.dirname(report_path) or "."
-    return (f"hotato pin {apx} --from {shlex.quote(directory)}\n"
+    return (f"hotato pin {apx} --from {quote_path(directory)}\n"
             "hotato prove --contracts contracts")
 
 
 def timeline_pin(timeline: dict) -> Optional[dict]:
     """Only offer the saved ref if it still identifies the selected moment."""
-    ref = (timeline.get("pin") or {}).get("ref")
+    pin = timeline.get("pin") or {}
+    ref = pin.get("ref")
+    if not ref and pin.get("moment"):
+        return pin["moment"] if is_pinnable(pin["moment"]) else None
     rows = timeline.get("incidents") or []
     matches = [i for i in rows if ref and i.get("ref") == ref]
     if len(matches) != 1 or not is_pinnable(matches[0]):

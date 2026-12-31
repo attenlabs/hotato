@@ -14,6 +14,7 @@ import stat
 
 from . import __version__
 from . import errors as _errors
+from ._advice import quote_path
 
 try:  # stdlib on 3.11+; the >=3.9 floor keeps a text fallback for 3.9/3.10.
     import tomllib as _tomllib
@@ -213,6 +214,9 @@ def _starter_workflow_yaml(stack: str) -> str:
         "#",
         "#   contracts/*.hotato   -- `hotato pin`, re-scored by "
         "`hotato prove --contracts contracts`",
+        "# A pinned contract contains the call's audio: commit it only if "
+        "everyone who",
+        "# can read this repository may hear that call.",
         "",
         "name: hotato",
         "",
@@ -467,8 +471,9 @@ def _starter_hotato_md(stack: str) -> str:
             "    # point hotato at a two-channel WAV your pipeline already "
             "records\n"
             "    # (caller on one channel, agent on the other):\n"
-            "    hotato pin --stereo call.wav --onset 42.18 "
-            "--expect yield --id refund-cutoff-001 --out contracts\n"
+            "    hotato check call.wav\n"
+            "    # Replace REF with a barge-in or talk-over from the pin line:\n"
+            "    hotato pin REF --expect yield --out contracts\n"
         )
         capture_note = (
             "\n"
@@ -613,7 +618,7 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
 
     files = sorted(_as_posix(os.path.relpath(p, out_dir)) for p in dests.values())
     auto_pull = stack in _STARTER_AUTO_PULL
-    cd = f"cd {shlex.quote(out_dir)}" if out_dir != "." else None
+    cd = f"cd {quote_path(out_dir)}" if out_dir != "." else None
     if auto_pull:
         next_steps = [
             cd,
@@ -624,11 +629,13 @@ def scaffold_starter(stack: str, out_dir: str, *, force: bool = False) -> dict:
             "--id refund-cutoff-001 --out contracts",
         ]
     elif stack in _STARTER_GENERIC:
+        recordings = locate_recordings(out_dir)["files"]
         next_steps = [
             cd,
-            "hotato pin --stereo call.wav --onset 42.18 "
-            "--expect yield --id refund-cutoff-001 --out contracts",
-            "hotato prove --contracts contracts",
+            (f"hotato check {quote_path(recordings[0])} --rank" if recordings else
+             "# Add a two-channel call.wav, then run: hotato check call.wav --rank"),
+            "# For an interruption you want to test, run the printed pin command.",
+            "# Once pinned, re-score it with: hotato prove --contracts contracts",
         ]
     else:
         next_steps = [
@@ -722,6 +729,9 @@ def _ci_header_lines(system: str, comment: str) -> list:
         f" {system}` on hotato",
         f"{comment} {__version__}. See docs/CI.md in the hotato repo, or"
         " https://hotato.dev.",
+        f"{comment} A pinned contract contains the call's audio: commit it"
+        " only if everyone",
+        f"{comment} who can read this repository may hear that call.",
     ]
 
 
@@ -1630,7 +1640,7 @@ def scaffold_auto(root: str, out_dir: str, *, force: bool = False) -> dict:
 
     first_wav = recordings["files"][0] if recordings["files"] else None
     baseline = (
-        f"hotato check {shlex.quote(first_wav)}" if first_wav
+        f"hotato check {quote_path(first_wav)}" if first_wav
         else "hotato check --demo"
     )
     # The gate command, GUARDED exactly like the CI job this scaffold generates
@@ -1649,7 +1659,7 @@ def scaffold_auto(root: str, out_dir: str, *, force: bool = False) -> dict:
         "above, then this gate runs\"; fi'"
     )
     if out_dir != ".":
-        verify = f"cd {shlex.quote(out_dir)} && {verify}"
+        verify = f"cd {quote_path(out_dir)} && {verify}"
     next_steps = [baseline, verify]
 
     return {
