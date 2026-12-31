@@ -112,16 +112,16 @@ def sitemap_urls(site=SITE, get=fetch):
         status, body = get(m)
         if status != 200:
             raise RuntimeError(f"sitemap {m} answered {status}")
-        urls += [u for u in LOC_RE.findall(body.decode("utf-8", "replace")) if u not in urls]
-    return urls
+        urls.extend(LOC_RE.findall(body.decode("utf-8", "replace")))
+    return list(dict.fromkeys(urls))
 
 
-def page_commands(text):
-    """The commands a page prints in its command spans, in page order, unescaped."""
+def page_commands(text, *, unique=True):
+    """List distinct commands in page order, or every occurrence for replay."""
     out = []
     for m in CMD_RE.finditer(text):
         cmd = html.unescape(TAG_RE.sub("", m.group(1))).strip()
-        if cmd and cmd not in out:
+        if cmd and (not unique or cmd not in out):
             out.append(cmd)
     return out
 
@@ -247,6 +247,12 @@ def classify(name, rest, workdir):
     for t in rest:
         if prev in OUTPUT_FLAGS and not safe_relative(t):
             return "skip", f"writes outside its working directory ({t})"
+        if t.startswith("-") and "=" in t:
+            flag, value = t.split("=", 1)
+            if flag in OUTPUT_FLAGS and not safe_relative(value):
+                return "skip", f"writes outside its working directory ({value})"
+            prev = ""  # an inline value does not consume the following positional
+            continue
         if prev not in OUTPUT_FLAGS and not t.startswith("-"):
             positional = not prev.startswith("-")
             if (PLACEHOLDER_RE.search(t) if positional else FLAG_PLACEHOLDER_RE.search(t)):
@@ -255,7 +261,7 @@ def classify(name, rest, workdir):
             pathish = PATHISH_RE.search(t) if positional else FLAG_PATHISH_RE.search(t)
             if pathish and not os.path.exists(os.path.join(workdir, path)):
                 return "parse", f"needs {path}"
-        prev = t.partition("=")[0] if t.startswith("-") else ""
+        prev = t if t.startswith("-") else ""
     return "run", None
 
 
@@ -265,7 +271,10 @@ def safe_relative(path):
         ".." not in re.split(r"[\\/]", path)
 
 
-def expected_exits(name):
+def expected_exits(name, rest=()):
+    # Plain demo analysis has no --fail-on threshold or score to gate on.
+    if name == "check" and tuple(rest) == ("--demo",):
+        return {0}
     # prove is fail-closed: 0 pass, 1 fail, 2 could not tell (inconclusive or refused, for example
     # a contracts folder the run does not have), documented in docs/CLI.md.
     if name == "prove":
@@ -311,15 +320,17 @@ def needs_key(returncode, message, env):
 
 
 def check_commands(commands, venv_bin, index, workroot):
-    """commands: [(page, printed)] in crawl order -> (failures, lines)."""
+    """Replay [(page, printed)] in order -> (failures, lines, counts)."""
     hotato = os.path.join(venv_bin, "hotato")
-    env = clean_env(venv_bin, workroot)
-    fails, ran, parsed, skipped, keyed, seen = [], [], [], [], [], set()
+    fails, ran, parsed, skipped, keyed = [], [], [], [], []
+    # Commands can produce or consume files. Reuse the directory, not the
+    # result of an earlier invocation, even for identical command lines.
+    workdirs = {}
+    os.makedirs(workroot, exist_ok=True)
     for page, printed in commands:
         cmd = normalize(printed)
-        if cmd is None or cmd in seen:
+        if cmd is None:
             continue
-        seen.add(cmd)
         where = urllib.parse.urlparse(page).path or "/"
         line, out_file = split_redirect(cmd)
         if line is None:
@@ -339,8 +350,10 @@ def check_commands(commands, venv_bin, index, workroot):
         if problems:
             fails.append(f"{where}: `{cmd}`: {'; '.join(problems)}")
             continue
-        workdir = os.path.join(workroot, re.sub(r"[^\w]+", "_", where).strip("_") or "home")
-        os.makedirs(workdir, exist_ok=True)
+        if page not in workdirs:
+            workdirs[page] = tempfile.mkdtemp(prefix="page-", dir=workroot)
+        workdir = workdirs[page]
+        env = clean_env(venv_bin, workdir)
         kind, why = classify(name, rest, workdir)
         if kind == "skip":
             skipped.append(f"{where}: `{cmd}` ({why})")
@@ -358,14 +371,19 @@ def check_commands(commands, venv_bin, index, workroot):
         if out_file:
             with open(os.path.join(workdir, out_file), "wb") as fh:
                 fh.write(cp.stdout)
-        want = expected_exits(name)
+        want = expected_exits(name, rest)
         tail = (cp.stderr or cp.stdout).decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
         crashed = b"Traceback (most recent call last)" in cp.stderr
+        # A literal pin ref is a claim about a finding, not a file to supply.
+        literal_pin = name == "pin" and any(t.startswith("apx-") for t in rest)
         if crashed:
             fails.append(f"{where}: `{cmd}`: crashed (exit {cp.returncode}): {tail[0][:200]}")
+        elif name == "prove" and cp.returncode == 2 and b"usage: hotato prove " in cp.stderr \
+                and ": error:" in tail[0]:
+            fails.append(f"{where}: `{cmd}`: usage error (exit 2): {tail[0][:200]}")
         elif needs_key(cp.returncode, tail[0], env):
             keyed.append(f"{where}: `{cmd}` (ran; needs {needs_key(cp.returncode, tail[0], env)}, not set here)")
-        elif cp.returncode == 2 and MISSING_INPUT_RE.search(tail[0]) and \
+        elif cp.returncode == 2 and not literal_pin and MISSING_INPUT_RE.search(tail[0]) and \
                 any(tok.split("#")[0] in tail[0] for tok in rest if not tok.startswith("-")):
             parsed.append(f"{where}: `{cmd}` (ran; stopped on a missing input: {tail[0][:120]})")
         elif cp.returncode not in want:
@@ -403,7 +421,7 @@ class Crawl:
         out = []
         for url in self.urls:
             if "/atlas/" not in url and url in self.pages:
-                out += [(url, c) for c in page_commands(self.pages[url])]
+                out += [(url, c) for c in page_commands(self.pages[url], unique=False)]
         return out
 
 
@@ -425,11 +443,13 @@ def check_install(crawl, latest, keep):
     ver = subprocess.run([os.path.join(vbin, "hotato"), "--version"], capture_output=True, text=True,
                          timeout=120, env=clean_env(vbin, keep))
     shown = (ver.stdout + ver.stderr).strip()
-    if ver.returncode or latest not in shown:
+    if ver.returncode or latest not in shown.split():
         return Result("install", "FAIL", f"`hotato --version` after installing {latest} said "
                       f"{shown[:120]!r} (exit {ver.returncode})"), vbin
     d = subprocess.run([os.path.join(vbin, "hotato"), "describe", "--format", "json"],
                        capture_output=True, text=True, timeout=180, env=clean_env(vbin, keep))
+    if d.returncode:
+        return Result("install", "FAIL", f"`hotato describe --format json` exited {d.returncode}"), vbin
     try:
         index = command_index(json.loads(d.stdout))
     except ValueError:
@@ -438,6 +458,8 @@ def check_install(crawl, latest, keep):
     commands = crawl.commands()
     fails, lines, (n_run, n_parse, n_skip, n_key) = check_commands(
         commands, vbin, index, os.path.join(keep, "work"))
+    if not fails and not lines:
+        return Result("install", "FAIL", "found no hotato commands on the product pages"), vbin
     summary = (f"hotato {latest} installed clean; {n_run} site commands ran, {n_parse} parsed "
                f"only (need the reader's own inputs), {n_key} need a vendor key, {n_skip} skipped "
                f"(network, audio device, shell)")
