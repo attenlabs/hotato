@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -72,6 +73,31 @@ def test_empty_result_is_red():
 def test_unknown_kind_refused():
     with pytest.raises(ValueError):
         badge.badge_json({"kind": "nope", "exit_code": 0})
+
+
+def test_unknown_kind_names_commands_that_exist(tmp_path, capsys):
+    src = tmp_path / "other.json"
+    src.write_text(json.dumps({"kind": "nope", "exit_code": 0}))
+    assert cli._dispatch(["badge", str(src)]) == 2
+    err = " ".join(capsys.readouterr().err.split())
+    assert "not a hotato result this command reads (kind='nope')" in err
+    commands = [c.split() for c in re.findall(r"`hotato ([^`]+)`", err)]
+    assert ["suite", "run"] in commands
+    for words in commands:
+        flags = [w for w in words if w.startswith("--")]
+        name = words[:words.index(flags[0])] if flags else words
+        with pytest.raises(SystemExit) as e:
+            cli._dispatch([*name, "--help"])
+        assert e.value.code == 0, name
+        shown = capsys.readouterr().out
+        assert [f for f in flags if f not in shown] == [], name
+
+
+def test_suite_run_without_exit_code_refused(tmp_path, capsys):
+    src = tmp_path / "suite.json"
+    src.write_text(json.dumps({"kind": "hotato.suite-run", "counts": {"tests": 1, "passed_tests": 1}}))
+    assert cli._dispatch(["badge", str(src)]) == 2
+    assert "the result carries no integer exit_code" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("remote", [
