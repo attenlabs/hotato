@@ -451,7 +451,10 @@ IMPROVE = AgentTool(
         "version; it writes improve.patch and the best file, and never edits config or your voice platform. "
         "agent_a and agent_b are written as for prove replay_agent: cmd:<command> or ws://127.0.0.1:PORT/PATH; "
         "agent (mode=tune) is a cmd:<command>, since the loop starts the agent with each candidate config. "
-        "Exit codes: 0 compared or the loop ran, 1 with fail_on_worse, B is worse, 2 refused or bad input."),
+        "Exit codes: 0 compared or the loop ran (also when the verdict is not_judged or no_trials "
+        "without missing results that could change the answer, so read the verdict as well), 1 with "
+        "fail_on_worse, B is worse, 2 refused or bad input, or not_judged/no_trials when missing "
+        "results could change the answer (not_judged results, or excluded trials with fail_on_worse)."),
     annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
     routes={
         "ab": Route(("ab",), {
