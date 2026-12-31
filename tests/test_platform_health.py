@@ -435,14 +435,21 @@ def test_empty_window_refuses_with_reason(monkeypatch, capsys):
     assert cli._dispatch(["vapi", "health"]) == 2
     err = capsys.readouterr().err
     assert "no vapi calls found in the last 7d" in err
-    assert "--last 30d" in err
+    assert "--since 30d" in err
     assert "Voice Stability Score" not in capsys.readouterr().out
 
 
 def test_malformed_last_window_is_a_usage_error(monkeypatch, capsys):
     monkeypatch.setenv("VAPI_API_KEY", "k")
     assert cli._dispatch(["vapi", "health", "--last", "banana"]) == 2
-    assert "--last 'banana' is not a duration" in capsys.readouterr().err
+    assert "--since 'banana' is not a duration" in capsys.readouterr().err
+
+
+def test_scan_rejects_invalid_since_duration(monkeypatch, capsys):
+    monkeypatch.setenv("ULTRAVOX_API_KEY", "k")
+    args = ["scan", "--from", "ultravox", "--since", "banana"]
+    assert cli._dispatch(args) == 2
+    assert "--since 'banana' is not a duration" in capsys.readouterr().err
 
 
 def test_every_fetch_failed_refuses(monkeypatch, capsys):
