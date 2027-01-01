@@ -1050,3 +1050,12 @@ def test_mcp_session_and_batch_limits(monkeypatch):
     batch, ok, end = _rpc_stream(server, data)
     assert batch['error']['code'] == end['error']['code'] == rpc.INVALID_REQUEST
     assert ok['result'] == {}
+
+
+def test_improve_exit_code_sentence_names_both_missing_trial_verdicts():
+    text = mcp_tools.tool_description(mcp_tools.get_tool("improve"))
+    sentence = text[text.index("Exit codes:"):]
+    assert "not_judged" in sentence
+    assert "no_trials" in sentence
+    assert "read the verdict" in sentence
+    assert "2 refused or bad input" in sentence
