@@ -7325,6 +7325,8 @@ running hotato.
 | --- | --- | --- | --- |
 | `HOTATO_LLM_API_KEY` | The API key sent to the configured OpenAI-compatible model server, if that server requires authentication. Explicit `api_key` arguments take precedence; this variable takes precedence over `api_key` in `llm.json`. | The `api_key` in `$HOTATO_HOME/llm.json` (`~/.hotato/llm.json` by default), or no key if none is configured. | Commands using `hotato.llm`, including `judge` without an explicit judge specification, model-backed scenario generation, `redteam`, and `improve`. |
 | `HOTATO_JUDGE_MODEL` | The model used when the rubric evaluator constructs its default `OllamaJudge`. An explicitly supplied model, including one pinned in a rubric, takes precedence. | `qwen3:4b-instruct-2507-q4_K_M`. | Rubric evaluation using the default `OllamaJudge`. `hotato judge` normally uses `hotato.llm` instead; configure that path with `HOTATO_LLM_MODEL` or an explicit `--judge` specification. |
+| `HOTATO_JUDGE_ENDPOINT` | The base URL of the local Ollama server used by the default `OllamaJudge` for rubric evaluation, and the base URL for simulated-caller tests when no explicit endpoint is supplied. Explicit endpoint arguments and `--judge` values take precedence. | `http://localhost:11434` for `OllamaJudge`; simulated tests fall back to the provider's default URL (`http://localhost:11434` for Ollama). | Rubric evaluation using the default `OllamaJudge`; simulated agent tests. |
+| `HOTATO_JUDGE_API_KEY` | The API key sent as an `Authorization: Bearer` header by `OpenAICompatJudge` when a compatible server asks for one. Simulated-caller tests also use it for an OpenAI-compatible judge, falling back to `OPENAI_API_KEY`. | No `Authorization` header is sent by `OpenAICompatJudge`; a simulated test judge without a key and a non-local endpoint refuses with a missing-key error. | OpenAI-compatible rubric evaluation (`--judge openai-compat:<url>#<model>` or `$HOTATO_JUDGE`); simulated agent tests using an OpenAI-compatible provider. |
 | `HOTATO_CLOUD_SCENARIO_JUDGE` | A model on the same machine that judges the plain-language lines of a saved scenario in the self-hosted app, as `ollama:http://127.0.0.1:PORT#MODEL` or `openai-compat:http://127.0.0.1:PORT/v1#MODEL`. Set it for the app and the worker. Only a loopback address is accepted, and that server gets the call's transcript. Unset, those lines are shown as not judged; `says:` lines and tool checks work without it. |
 | `HOTATO_CLOUD_SCENARIO_JUDGE_KEY` | The key sent to an `openai-compat` scenario judge, if that server asks for one. |
 | `HOTATO_REVIEWER` | The reviewer display name recorded in a newly created contract when no reviewer is supplied explicitly. It supplies a display name only; it does not count as an explicit reviewer for signing or human review attestation. | `unsigned`. | Contract creation, including `hotato pin` and the compatibility command `hotato contract create`; an explicit `--reviewer` takes precedence. |
@@ -9152,6 +9154,27 @@ The transcript is a JSON array of `{"role", "text"}` turns. Exit codes: 0 ran (a
 ## The model
 
 The judge is a local model server with an OpenAI-compatible API (Ollama, llama.cpp, vLLM, LM Studio), found through `HOTATO_LLM_URL` and `HOTATO_LLM_MODEL` (see `docs/CONTRIBUTING-PACKAGES.md`). `--judge openai-compat:URL#MODEL` or `$HOTATO_JUDGE` names one directly. A host off this machine is refused unless `--judge-egress-opt-in`. No hosted per-call service is used.
+
+### Pointing the judge at your own server
+
+Both open judge clients accept a server on this machine without extra flags. Explicit endpoint arguments and `--judge` values take precedence over these environment variables.
+
+For the default `OllamaJudge`, `HOTATO_JUDGE_ENDPOINT` changes the server; when unset it is `http://localhost:11434`:
+
+```sh
+HOTATO_JUDGE_ENDPOINT=http://127.0.0.1:11434 \
+  hotato judge run --rubrics rubrics.yaml --transcript call.json --judge ollama:qwen3:4b-instruct-2507-q4_K_M
+```
+
+For an OpenAI-compatible server, `HOTATO_JUDGE_API_KEY` is sent as an `Authorization: Bearer` header when set; when unset no `Authorization` header is sent:
+
+```sh
+HOTATO_JUDGE_API_KEY=local-judge-key \
+  hotato judge run --rubrics rubrics.yaml --transcript call.json \
+  --judge openai-compat:http://127.0.0.1:8000/v1#qwen3-4b
+```
+
+A server on another machine is off-box egress and is refused by default. Give `hotato judge run` `--judge-egress-opt-in`, or set `HOTATO_JUDGE_EGRESS_OPT_IN=1` when Python code calls `judge_from_env` (with `$HOTATO_JUDGE` naming the judge).
 
 Verdicts are cached by content; a cache hit replays byte for byte. `--no-cache` asks the model again and shows any difference. `--no-store` skips the cache.
 
