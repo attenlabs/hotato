@@ -184,10 +184,10 @@ jobs:
         with:
           contracts: contracts/
           hotato-version: 2.12.1
-          replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
+          replay-agent: "cmd:python -m hotato.demo_agent --fixed"  # bundled stand-in, NOT your agent: put your command here
 ```
 
-With `demo` left in, a pass says nothing about your agent. Delete the
+With the stand-in left in, a pass says nothing about your agent. Delete the
 `replay-agent` line to run the frozen check instead; it stays red on the demo.
 Before the check blocks merges, run hotato on a few calls from your own agent
 where you know what happened, and set the limits from those: the

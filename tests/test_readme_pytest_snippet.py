@@ -1,6 +1,7 @@
 """The README quickstart is the five-step first run: install, the bundled-sample
 check, then Find / Pin / Prove (check -> pin -> prove on it); its pytest example follows. Both run exactly as printed, from the repo
 root, against the sample recording the repo ships."""
+import importlib.util
 import os
 import re
 import subprocess
@@ -127,6 +128,24 @@ def test_readme_states_the_verdict_limits_next_to_the_onset_figure():
 
 def test_readme_workflow_labels_the_stand_in_agent():
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    line = next(x for x in text.splitlines() if "replay-agent: demo" in x)
-    assert "NOT your agent" in line
+    line = next(x for x in text.splitlines() if x.strip().startswith("replay-agent:"))
+    assert "NOT your agent" in line and "hotato.demo_agent --fixed" in line
     assert "**Your agent goes here:**" in text
+
+
+def test_the_action_takes_the_agent_of_the_copied_workflows(tmp_path, monkeypatch):
+    # `replay-agent: demo` stood in both workflows while the Action refused it
+    spec = importlib.util.spec_from_file_location(
+        "gate_readme", os.path.join(ROOT, "ci", "action", "gate.py"))
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    (tmp_path / "contracts").mkdir()
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("HOTATO_ACTION_CONTRACTS", "contracts")
+    for name in ("README.md", os.path.join("docs", "GETTING-STARTED.md")):
+        text = open(os.path.join(ROOT, name), encoding="utf-8").read()
+        values = re.findall(r'^ +replay-agent: (?:"([^"]+)"|(\S+))', text, re.M)
+        assert values, name
+        for quoted, plain in values:
+            monkeypatch.setenv("HOTATO_ACTION_REPLAY_AGENT", quoted or plain)
+            assert gate.validate_inputs()["replay_agent"] == (quoted or plain)
