@@ -216,3 +216,58 @@ def test_cli_otel_without_the_extra_is_a_clean_exit_2(monkeypatch, tmp_path, cap
     assert cli._dispatch(["check", p, "--otel"]) == 2
     assert "hotato[otel]" in capsys.readouterr().err
     assert not os.path.exists(tmp_path / "hotato-output")  # refused before analysis
+
+
+def test_example_export_otel_main(memory, monkeypatch, tmp_path, capsys):
+    import importlib.util
+    import shutil
+    import socket
+
+    provider, exporter = memory
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = os.path.join(root, "examples", "otel-export", "export_otel.py")
+    spec = importlib.util.spec_from_file_location("export_otel_example", script)
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+
+    def offline_export_many(reports, **kwargs):
+        return hotel.export_many(reports, tracer_provider=provider, env={}, **kwargs)
+
+    monkeypatch.setattr(example, "export_many", offline_export_many)
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("offline example must not connect to a network")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", no_network)
+
+    good = os.path.join(root, "src", "hotato", "data", "audio", "01-hard-interruption.example.wav")
+    bad = os.path.join(root, "src", "hotato", "data", "demo", "failing", "audio",
+                       "fd-01-missed-interruption.example.wav")
+    folder = tmp_path / "recordings"
+    folder.mkdir()
+    shutil.copy(good, folder / "01-hard-interruption.example.wav")
+    shutil.copy(bad, folder / "fd-01-missed-interruption.example.wav")
+    assert example.main(str(folder)) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("PASS 01-hard-interruption.example.wav  trace ")
+    assert lines[1].startswith("FAIL fd-01-missed-interruption.example.wav  trace ")
+    assert len(lines[0].rsplit(" ", 1)[1]) == 32
+    assert len(lines[1].rsplit(" ", 1)[1]) == 32
+    assert exporter.get_finished_spans()
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert example.main(str(empty)) == 0
+    assert capsys.readouterr().out == ""
+
+    one_channel = os.path.join(root, "examples", "funnel-demo", "audio",
+                               "fd-01-missed-interruption.caller.wav")
+    single = tmp_path / "single"
+    single.mkdir()
+    shutil.copy(one_channel, single / "caller.wav")
+    exporter.clear()
+    with pytest.raises(ValueError, match="1 channel"):
+        example.main(str(single))
+    assert not exporter.get_finished_spans()
