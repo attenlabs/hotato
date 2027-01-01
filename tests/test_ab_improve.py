@@ -699,3 +699,15 @@ def test_a_cmd_proposer_keeps_windows_backslashes(monkeypatch):
     monkeypatch.setattr(replay.os, "name", "nt")
     improve.cmd_proposer(r'"C:\Py 3\python.exe" C:\a\prop.py')({"config": "{}"})
     assert seen == [[r"C:\Py 3\python.exe", r"C:\a\prop.py"]]
+
+
+def test_ab_help_explains_exit_codes(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["ab", "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Without --fail-on-worse, 0 only means the comparison ran" in help_text
+    assert "read the verdict" in help_text
+    assert "2 = unusable input" in help_text
+    assert "unjudged recordings could change the answer" in help_text
+    assert "with --fail-on-worse, an agent did not complete its calls" in help_text
