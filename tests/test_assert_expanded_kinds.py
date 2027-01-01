@@ -28,6 +28,7 @@ from importlib import resources
 import pytest
 
 from hotato import assert_ as A
+from hotato import trace
 from hotato.state_adapter import MockStateAdapter
 
 # --- fixtures / helpers -----------------------------------------------------
@@ -484,6 +485,53 @@ def test_entity_accuracy_fail_and_require_any():
 def test_entity_accuracy_inconclusive_without_a_trace():
     a = {"id": "a", "kind": "entity_accuracy", "reference": {"name": "x"}}
     assert _ev(a, A.build_context())["status"] == "INCONCLUSIVE"
+
+
+def _entity(spans, reference, **fields):
+    return _ev({"id": "a", "kind": "entity_accuracy", "reference": reference, **fields},
+               A.build_context(spans=spans))
+
+
+@pytest.mark.parametrize("include_text,status", [(True, "PASS"), (False, "INCONCLUSIVE")])
+def test_entity_accuracy_on_an_ingested_trace(tmp_path, include_text, status):
+    # Ingest drops tool arguments unless text is asked for: that is not a wrong booking.
+    src, out = tmp_path / "otel.json", tmp_path / "trace.jsonl"
+    attrs = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "book",
+             "gen_ai.tool.call.arguments": json.dumps({"name": "Ada", "order_id": "ORD-7"})}
+    src.write_text(json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": [{
+        "traceId": "0af7651916cd43dd8448eb211c80319c", "spanId": "b7ad6b7169203331",
+        "name": "execute_tool book", "startTimeUnixNano": "1000000000000000000",
+        "endTimeUnixNano": "1000000000900000000",
+        "attributes": [{"key": k, "value": {"stringValue": v}} for k, v in attrs.items()],
+    }]}]}]}), encoding="utf-8")
+    trace.ingest_otel(str(src), out_path=str(out), include_text=include_text)
+    spans = A.load_spans_file(str(out))
+    assert _entity(spans, {"order_id": "ORD-7"})["status"] == status
+    wrong = _entity(spans, {"order_id": "ORD-8"})["status"]
+    assert wrong == ("FAIL" if include_text else "INCONCLUSIVE")
+
+
+def test_entity_accuracy_reads_arguments_stored_as_json_text():
+    span = _tool_span(0, "book", args=json.dumps({"name": "Ada", "seats": 2}))
+    assert _entity([span], {"name": "ada", "seats": 2})["status"] == "PASS"
+    assert _entity([span], {"name": "Grace"})["status"] == "FAIL"
+
+
+def test_entity_accuracy_hidden_arguments_clear_a_miss_but_not_a_match():
+    booked, wrong = _tool_span(0, "book", args={"name": "Ada"}), _tool_span(0, "book", args={"name": "Bob"})
+    hidden = dict(_tool_span(1, "update"), attributes={"hotato.content.redacted": True})
+    masked = _tool_span(1, "update", args={"name": "[REDACTED]"})
+    for span in (hidden, masked):
+        assert _entity([booked, span], {"name": "Ada"})["status"] == "PASS"
+        assert _entity([wrong, span], {"name": "Ada"})["status"] == "INCONCLUSIVE"
+        assert _entity([span, wrong], {"name": "Ada"})["status"] == "FAIL"   # the last value decides
+    # One entity is known to be wrong, whatever the hidden call holds.
+    last = _tool_span(2, "pay", args={"amount": 5})
+    both = [hidden, last], {"name": "Ada", "amount": 9}
+    assert _entity(*both)["status"] == "FAIL"
+    assert _entity(*both, require="any")["status"] == "INCONCLUSIVE"
+    # A call with no recorded arguments hides nothing.
+    assert _entity([wrong, _tool_span(1, "end_call")], {"name": "Ada"})["status"] == "FAIL"
 
 
 # =========================================================================
