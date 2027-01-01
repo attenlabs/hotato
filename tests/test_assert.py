@@ -159,7 +159,7 @@ def test_parse_assertions_yaml_rejects_tabs():
     ("['don''t', b]", ["don't", "b"]),
     # A "#" inside quotes is text, wherever the quoted value starts.
     ("'ticket # 4'  # note", "ticket # 4"),
-    ("\"say \\\"hi\\\" # 4\"", "say \\\"hi\\\" # 4"),
+    ("\"say \\\"hi\\\" # 4\"", "say \"hi\" # 4"),
     ("[a, 'b # c']  # note", ["a", "b # c"]),
     # A quote mark opens a string only where a value starts.
     ("['a', don't]  # note", ["a", "don't"]),
@@ -171,7 +171,7 @@ def test_parse_assertions_yaml_rejects_tabs():
     ("don['\u2019]t offer refunds  # policy 4.2", "don['\u2019]t offer refunds"),
     ('a, "b # c"', 'a, "b'),
     # An escaped quote does not close the string.
-    ('"say \\"hi, there\\" # 4"', 'say \\"hi, there\\" # 4'),
+    ('"say \\"hi, there\\" # 4"', 'say "hi, there" # 4'),
 ])
 def test_parse_assertions_yaml_apostrophes_and_comments(text, expected):
     assert A.parse_assertions_yaml(f"key: {text}\n") == {"key": expected}
@@ -202,6 +202,49 @@ def test_forbidden_phrase_with_an_apostrophe_still_fails(regex):
         f"    absent: true\n    regex: {regex}\n"
     )
     turns = [{"role": "agent", "text": "Sorry, we don't offer refunds."}]
+    env = A.run_assertions(doc, A.build_context(transcript=turns))
+    assert env["exit_code"] == 1
+
+
+@pytest.mark.parametrize("text, expected", [
+    # In double quotes, a doubled backslash is one and \\" is a quote mark.
+    (r'"\\d{4}"', r"\d{4}"),
+    (r'"C:\\calls\\"', "C:\\calls\\"),
+    (r'"say \"hi\""', 'say "hi"'),
+    (r'"\"hi\""', '"hi"'),
+    (r'"a\\\"b"', 'a\\"b'),
+    # Any other backslash is kept, so a regex written with one still works.
+    (r'"\bcard \d{4}\b"', r"\bcard \d{4}\b"),
+    # Single quotes and unquoted text have no escapes.
+    (r"'\\d'", r"\\d"),
+    (r"a\\d", r"a\\d"),
+])
+def test_parse_assertions_yaml_escapes_in_double_quotes(text, expected):
+    assert A.parse_assertions_yaml(f"key: {text}\n") == {"key": expected}
+    assert A.parse_assertions_yaml(f"- {text}\n") == [expected]
+    assert A.parse_assertions_yaml(f"key: [{text}, {{a: {text}}}]\n") == {
+        "key": [expected, {"a": expected}]}
+
+
+def test_parse_assertions_yaml_escaped_quote_before_a_colon_is_text():
+    assert A.parse_assertions_yaml(r'- "say \": hi"' + "\n") == ['say ": hi']
+
+
+def test_parse_assertions_yaml_keeps_quoted_text_in_a_flow_collection():
+    doc = A.parse_assertions_yaml(
+        "key: {zip: \"02134\", on: 'true', none: \"\", n: 5}\n")
+    assert doc == {"key": {"zip": "02134", "on": "true", "none": "", "n": 5}}
+
+
+@pytest.mark.parametrize("regex", [
+    r'"card number \\d{4}"', r'"card number \d{4}"', r"'card number \d{4}'",
+])
+def test_forbidden_phrase_with_a_backslash_in_quotes_fails(regex):
+    doc = A.parse_assertions_yaml(
+        "version: 1\nassertions:\n  - id: no-card\n    kind: phrase\n"
+        f"    absent: true\n    regex: {regex}\n"
+    )
+    turns = [{"role": "agent", "text": "Your card number 4242 is saved."}]
     env = A.run_assertions(doc, A.build_context(transcript=turns))
     assert env["exit_code"] == 1
 
