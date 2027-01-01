@@ -1686,7 +1686,7 @@ the recording as mixed audio and cannot tell who talked over whom.
 Use --allow-mono to permit the download.
 
     1. Set "recordingEnabled": true in the JSON body of the Create Call
-       request (POST /api/calls). Let the call end.
+       or Create Agent Call request. Let the call end.
     2. Set ULTRAVOX_API_KEY in your environment. To limit the scan to one
        agent, set the optional ULTRAVOX_AGENT_ID.
     3. Download and scan the recordings:
