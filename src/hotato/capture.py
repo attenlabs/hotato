@@ -111,12 +111,12 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 # capture stacks plus Telnyx, which records dual-channel WAV on request, Bland,
 # which records mono on request, Cartesia, whose saved call recordings are
 # pulled as mono (channel layout unconfirmed, see MONO_STACKS above),
-# ElevenLabs, whose conversation audio is one mono mix, Synthflow, which
-# documents no dual-channel option, and Plivo, whose stereo channel order is
-# undocumented, so it is read as mixed audio; all six are pulled with
+# ElevenLabs, whose conversation audio is one mono mix, and Synthflow, which
+# documents no dual-channel option. Plivo and Ultravox do not document
+# which channel carries the caller. All seven are pulled with
 # `hotato scan --from STACK`, not `hotato capture`.
 SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs",
-                         "synthflow", "plivo")
+                         "synthflow", "plivo", "ultravox")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1680,6 +1680,19 @@ plivo.com/docs/voice/xml/record/record-complete-session.
          hotato scan --from plivo --allow-mono
 '''
 
+_ULTRAVOX_SETUP_TEMPLATE = '''\
+Ultravox does not document which channel carries the caller. Hotato treats
+the recording as mixed audio and cannot tell who talked over whom.
+Use --allow-mono to permit the download.
+
+    1. Set "recordingEnabled": true in the JSON body of the Create Call
+       request (POST /api/calls). Let the call end.
+    2. Set ULTRAVOX_API_KEY in your environment. To limit the scan to one
+       agent, set the optional ULTRAVOX_AGENT_ID.
+    3. Download and scan the recordings:
+         hotato scan --from ultravox --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1692,6 +1705,7 @@ _SETUP = {
     "elevenlabs": _ELEVENLABS_SETUP_TEMPLATE,
     "synthflow": _SYNTHFLOW_SETUP_TEMPLATE,
     "plivo": _PLIVO_SETUP_TEMPLATE,
+    "ultravox": _ULTRAVOX_SETUP_TEMPLATE,
 }
 
 
