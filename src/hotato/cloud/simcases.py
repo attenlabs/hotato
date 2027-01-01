@@ -535,6 +535,7 @@ class EngineCaseRunner:
         # incidents and the unlisted evidence (prompt yields, held backchannels).
         moments = sorted(found["candidates"] + found["unlisted"], key=lambda c: c["t_sec"])
         verdicts, focus = turns.turn_verdicts(category or "", moments, timeline)
+        verdicts = turns.without_unclear_passes(verdicts, found["signal_check"])
         quiet = turns.silences(timeline)
         metrics = {"call_seconds": round(dur, 3),
                    "talk_over_seconds": round(sum(b - a for a, b in spans["talkover_spans"]), 3),
@@ -544,9 +545,14 @@ class EngineCaseRunner:
         from .. import autopsy as _autopsy
         incidents = turns.moments(found["candidates"], _autopsy.autopsy_id(path))
         target = turns.pin_target(incidents, focus.get("onset")) if focus.get("expect") else None
+        # A stop for one short word is no incident of the listing, but here the
+        # persona says which word it was, so its moment is pinned by its time.
+        noted = None if target or not focus.get("expect") else turns.pin_target(
+            turns.moments(found["unlisted"], None), focus["onset"])
         timeline.update(onset=focus.get("onset"), yield_abs=focus.get("yield_abs"),
                         incidents=incidents,
-                        pin={"ref": target["ref"], "expect": focus["expect"]} if target else None)
+                        pin={"ref": target["ref"], "expect": focus["expect"]} if target else
+                        {"ref": None, "expect": focus["expect"], "moment": noted} if noted else None)
         return CaseOutcome(
             seconds=float(dur), metrics=metrics, audio_path=path,
             verdicts=verdicts + assertion_verdicts(job.assert_pack, None),

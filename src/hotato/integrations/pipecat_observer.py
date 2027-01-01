@@ -47,7 +47,7 @@ logged and kept on ``observer.error``; it never breaks the pipeline.
 ``finish()`` called directly raises it.
 
 Run end to end on a real pipeline (tests/test_pipecat_observer_real_pipeline.py)
-with pipecat-ai 1.18.0; the failure this fixed was also seen on 1.17.0. API
+with pipecat-ai 1.19.0; the failure this fixed was also seen on 1.17.0. API
 shapes read from 1.17.0 (``pipecat.observers.base_observer``
 ``BaseObserver`` / ``FramePushed``; ``pipecat.transports.base_output``
 ``BaseOutputTransport`` pushing each written audio frame downstream;
@@ -69,7 +69,8 @@ import sys
 import time
 from typing import Any, Callable, Dict, FrozenSet, List, Optional
 
-from ..turn_checks import TurnTakingReport, check_recording, write_stereo_wav
+from ..turn_checks import NotJudgedError, TurnTakingReport, check_recording, write_stereo_wav
+from . import _clear_verdict
 
 __all__ = ["HotatoObserver", "observer_class"]
 
@@ -295,6 +296,7 @@ class _HotatoObserverMixin:
     async def _finish_once(self) -> TurnTakingReport:
         run_dir = os.path.join(self.out_dir, self._run_name())
         os.makedirs(run_dir, exist_ok=True)
+        _clear_verdict(run_dir)
         self.run_dir = run_dir
         self._write_events(run_dir)
         if not self._user.samples or not self._bot.samples:
@@ -311,7 +313,10 @@ class _HotatoObserverMixin:
         # inside Pipecat's observer proxy task, which Pipecat cancels as the
         # pipeline shuts down. An awaited thread hop is cancelled with it and no
         # report is written. The scan is CPU work on a finished recording.
-        report = check_recording(wav, label=self.label, **self.limits)
+        try:
+            report = check_recording(wav, label=self.label, **self.limits)
+        except NotJudgedError as exc:
+            report = exc.report  # written down like any call that did not pass
         with open(os.path.join(run_dir, "turn-taking.json"), "w", encoding="utf-8") as fh:
             json.dump(report.to_dict(), fh, indent=2, sort_keys=True)
             fh.write("\n")

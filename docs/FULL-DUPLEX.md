@@ -95,7 +95,7 @@ hotato check --rank [run 1]: fdx-02-barge-in-talk-over.example.wav
   most likely failure (top-ranked candidate):
     [1] t=2.01s overlap_while_agent_talking  overlap=2.59s  agent went silent after 2.74s
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato pin '.hotato/investigate-state.json#1' --expect yield
+    hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
   state remembered at: .hotato/investigate-state.json
 ```
 

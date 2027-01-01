@@ -19,7 +19,8 @@ Your voice agent talks over people. hotato has the timestamps. It finds where on
 
 WAV needs no converter. MP3, M4A, FLAC and Ogg require `ffmpeg`.
 Record caller and agent separately for talk-over and missed barge-in.
-Mono can show gaps but can't support a yield or hold contract.
+Mono can show gaps. A mono file as recorded can't support a yield or hold test;
+see [CONTRACTS.md](CONTRACTS.md) for the speaker-separation route.
 
 - [Four timing failures](WHY.md) and [what each kind of evidence supports](EVIDENCE-CONTRACT.md)
 - [Check audio quality](TRUST.md), [look up refusal rules](TRUST-MATRIX.md) or [compare example verdicts](TRUST-GALLERY.md)

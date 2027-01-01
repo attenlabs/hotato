@@ -252,11 +252,10 @@ def test_echo_candidate_ranks_below_a_short_real_overlap(tmp_path):
     folder = tmp_path / "mixed"
     folder.mkdir()
 
-    # short_overlap.wav: agent talks 0..2.3s; caller has a single 0.4s burst at
-    # 2.0s that overlaps the agent for 0.3s and the agent stops for it -> a
-    # genuine, SHORT overlap candidate (a one-word over-yield, which the default
-    # scan listing keeps; a 0.15 s blip the agent talks through is not listed).
-    agent = tone(2.3, 180, 0.35, 1) + [0.0] * int(3.7 * sr)
+    # short_overlap.wav: agent talks 0..3.0s; caller has a single 0.4s burst at
+    # 2.0s and the agent stops for it 1.0 s after it began -> a genuine, SHORT
+    # overlap candidate (a slow yield, listed whatever the burst length).
+    agent = tone(3.0, 180, 0.35, 1) + [0.0] * int(3.0 * sr)
     caller = [0.0] * len(agent)
     b0, blen = int(2.0 * sr), int(0.4 * sr)
     burst = tone(0.4, 300, 0.35, 2)
@@ -316,5 +315,5 @@ def test_bad_path_exits_2(tmp_path):
 
 
 def test_not_a_directory_exits_2(corpus_folder):
-    a_file = os.path.join(corpus_folder, os.listdir(corpus_folder)[0])
+    a_file = os.path.join(corpus_folder, sorted(os.listdir(corpus_folder))[0])
     assert cli.main(["analyze", a_file]) == 2

@@ -18,6 +18,8 @@ Prove loop.
 import pathlib
 import re
 
+from hotato.scan import DEFAULT_MIN_GAP_SEC
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # (surface path, the text region to check). Each region MUST carry the promise
@@ -152,3 +154,14 @@ def test_readme_leads_with_the_five_step_first_run():
         assert f"- **{area}" not in text, f"README still sells {area!r}"
 
 
+
+
+def test_package_summary_names_the_limit_for_a_slow_reply():
+    # A reply is reported as slow from about DEFAULT_MIN_GAP_SEC of silence
+    # ("about": a reply just past it can go unreported), so the package
+    # summary names that limit and follows it when the default changes.
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    summary = next(line for line in text.splitlines()
+                   if line.startswith("description = "))
+    agreed = f"replies slower than about {DEFAULT_MIN_GAP_SEC:g} seconds"
+    assert agreed in summary, summary

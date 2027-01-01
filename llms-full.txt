@@ -38,7 +38,8 @@ report: hotato-output/local/listen-apx-6b6440627a76.html
 pin: apx-6b6440627a76
 ```
 
-`uvx` comes with [uv](https://docs.astral.sh/uv/). Scoring runs on your machine, without an LLM.
+`uvx` comes with [uv](https://docs.astral.sh/uv/) and runs hotato without installing it.
+Without uv, start at [Quickstart](#quickstart) step 1. Scoring runs on your machine, without an LLM.
 
 ## What it finds
 
@@ -83,7 +84,7 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
    hotato expects the caller on the left; if not, add `--caller-channel right`.
    MP3, M4A, FLAC and Ogg need `ffmpeg`. [Formats and limits](docs/GETTING-STARTED.md#recording-formats-and-limits)
 
-4. **Pin.** Save the moment as a test. Use the ID on the `pin:` line.
+4. **Pin.** Save the moment as a test. Use the ID on the `pin:` line, without the words in brackets.
 
    ```bash
    hotato pin apx-6b6440627a76
@@ -100,12 +101,13 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
    ```
 
    ```text
-   PASS: pinned caller replayed against the agent.
+   PASS: ran hotato's demo agent, not yours (use cmd:... for yours)
    ```
 
    **Your agent goes here:** replace `demo` with your own, for example
    `--replay-agent 'cmd:python your_agent.py'`. LiveKit, Pipecat and Vapi have
-   [their own targets](docs/REPLAY.md#agent-targets).
+   [their own targets](docs/REPLAY.md#agent-targets). Replay on Vapi and ElevenLabs
+   was tested against local stand-ins, not live accounts.
 
    Without `--replay-agent`, hotato scores the saved recording again. The demo stays red, because
    changing your agent can't change an old recording:
@@ -117,7 +119,7 @@ Your first finding takes under a minute. Start in an empty directory, so the dem
 [The full walkthrough](docs/GETTING-STARTED.md)
 
 **Keep customer audio private.** Pinned tests in `contracts/` and reports in `hotato-output/local/` contain audio.
-To share a call without its audio, run `hotato check call.wav --handoff`. [Audio handling](SECURITY.md#audio-handling)
+Ignore `hotato-output/`, `.hotato/` and `hotato-replay/` in git. To share a call without its audio, run `hotato check call.wav --handoff`. [Audio handling](SECURITY.md#audio-handling)
 
 ### Run it on every pull request
 
@@ -130,10 +132,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.1
         with:
           contracts: contracts/
-          hotato-version: 2.11.3
+          hotato-version: 2.12.1
           replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
 
@@ -195,7 +197,7 @@ On one clip it was [1.43 seconds](docs/BENCHMARK.md).
 
 That is about when speech starts, not about the verdict. Two limits on the verdict:
 
-- On 4 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
+- On 3 of 7 real clips where the speaker rightly kept the floor, a natural pause [measures as a yield](corpus/real/README.md).
 - In a synthetic noise test, at 15 dB signal-to-noise and below, the [yield measurement disappears](docs/BENCHMARK.md).
 
 [Run the benchmark yourself](docs/BENCHMARK.md) · [Method](METHODOLOGY.md) · [Evidence rules](docs/EVIDENCE-CONTRACT.md)
@@ -285,7 +287,7 @@ The same steps with the flags an agent wants:
 hotato check --demo --platform vapi --format json        # see a finding; note its "id"
 hotato check ./call.wav --platform vapi --format json    # your call (or a folder of calls)
 hotato scan --from vapi --since 7d --format json         # or pull recent calls (key from VAPI_API_KEY)
-hotato pin apx-<id> --format json                        # writes contracts/<id>.hotato/
+hotato pin apx-6b6440627a76 --format json                # the demo's "id"; use the one your check printed
 hotato prove --contracts contracts --format json         # exit 1 while the failure holds
 hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'   # test the agent: replay the pinned caller
 hotato init --ci github                                  # CI workflow + a hotato section here
@@ -302,7 +304,8 @@ refreshes only that section, `--no-agents-md` skips it. Other CI systems:
 `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor`, `ui`. A tool is listed only when its command is
 installed. Each takes the command's main flags as JSON (plus `extra_args`; tools that span several commands take an
 `action` or `mode`), runs it locally with `--format json` and returns `{ok, exit_code, command, result, stderr}`;
-`ok` is false only on exit 2. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
+`ok` is false only on exit 2. For `check` and `scan`, `ok` and exit 0 mean that the check ran, not that the call is
+fine: read the incidents, and take a refused or unjudged recording as unknown. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
 (`HOTATO_MCP_ALLOW_TELEPHONY=1`) and alerts (`send_alerts`) stay off until the operator turns them on.
 Commands with no tool: `persona`, `mock`, `judge calibrate`, `monitor test-alert`, `ingest`, `release compare`, `cloud`.
 
@@ -314,7 +317,8 @@ in `src/hotato/schema/output.v1.json`:
 - `check`: `kind` `autopsy` (a folder: `scan-folder`), `id` (the `apx-` id
   `pin` takes), `incidents[]` (kind, `t_sec`, severity, measurements, `fix`),
   `report_path` (a self-contained HTML report).
-- `scan`: `kind` `scan-folder`, `scan` (`--stereo`) or `analyze` (`--from`).
+- `scan`: `kind` `scan-folder` (a folder; `--from` adds `pull`), `scan` (`--stereo`) or `analyze` (`--demo`).
+  A folder has an `scn-` id and `calls[]`, each call with its own `apx-` id.
 - `pin`: `kind` `pin`, `id`, `dir` (the contract bundle), `prove` (the command).
 - `prove`: `schema_version` `hotato.proof.v1`, `overall`, `lanes[]` (each with
   `verdict`, `counts`, and `refusal` when refused).
@@ -322,6 +326,8 @@ in `src/hotato/schema/output.v1.json`:
 
 Exit 2 prints the error shape instead (`src/hotato/schema/error.v1.json`):
 `ok: false`, a stable `error_code` and a `message` that names the next command.
+One exception: when `prove` ran but a lane was refused (for example no usable
+contracts), exit 2 prints the proof itself: `overall` is `inconclusive` and the lane says why.
 
 ## Exit codes
 
@@ -391,17 +397,24 @@ hotato check: fd-01-missed-interruption.example.wav  (6.5s, 2 channels, stereo)
       first setting to check (vapi): lower stopSpeakingPlan.voiceSeconds to 0.1 s if the caller was interrupting, not saying "mm-hm" (listen at 2.00 s); talked over the caller for 2.48 s without stopping; the audio shows that it kept going, not why, so this is the first setting to check
   1 incident: 1 critical, 0 warning
   report: hotato-output/local/listen-apx-6b6440627a76.html
-  pin: apx-6b6440627a76  (incidents apx-6b6440627a76#1..#1)
+  pin: apx-6b6440627a76  (incident apx-6b6440627a76#1)
+  local view: contains audio, not for sharing
 ```
 
-The block shows stdout. A notice on stderr also gives the installed demo path.
+The last line of stdout is omitted: a `--handoff` command, with the local path,
+that sends this call to engineering. A notice on stderr also gives the installed
+demo path.
 A bundled call where the caller cuts in at 2.00 s and the agent talks over them
 for 2.48 s. The check prints the finding, writes the HTML report, and prints the
 id step 4 pins. It exits 0: the demo is setup, not a gate.
 Open the `report:` file in a browser to see both tracks and the talk-over.
+The setting shown is for agents on Vapi; `--platform` picks another platform.
 `check` writes `hotato-output/` into the current folder.
 
 ### 3. Find: check your own call, or pull one
+
+No recording? Skip to step 4. Otherwise replace `path/to/your-call.wav` and
+`call.wav` below with your recording's path.
 
 ```bash
 hotato check path/to/your-call.wav --platform vapi
@@ -431,8 +444,9 @@ hotato scan --from vapi      # or --from retell, --from twilio
 ```
 
 Export the platform's API key first (`VAPI_API_KEY`, `RETELL_API_KEY`, or
-`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`), or store it once with
-`hotato connect`. Every talk-over, missed barge-in, dead-air gap and latency
+`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`). To store it once, name the
+platform: `hotato connect vapi` (or `retell`, `twilio`; see
+[other platforms](CONNECT.md)). Every talk-over, missed barge-in, dead-air gap and latency
 spike is listed with its timestamp and an id.
 
 ### 4. Pin: turn the finding into a contract
@@ -456,19 +470,25 @@ created hotato contract: pin-6b6440627a76-1-barge-in
 To test your agent, replay: hotato prove --contracts contracts --replay-agent 'cmd:<your agent>'
 (plain `hotato prove --contracts ...` only re-scores this stored clip; it does not run your agent)
 try it with the bundled stand-in agent (it yields):
-  hotato prove --contracts contracts --replay-agent 'cmd:/usr/bin/python3 -m hotato.demo_agent --fixed'
-for your own agent, replace the cmd: part with the command that runs it (docs/REPLAY.md).
+  hotato prove --contracts contracts --replay-agent demo
+for your own agent, use the cmd: form above: https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md
 ```
 
-The interpreter path in the replay command depends on the installation.
-`stored clip within limits: False` is expected: the contract records a call that failed. No
+On your own call the line can read `pin: apx-…#1 (barge-in)`. The ID is `apx-…#1`,
+without the words in brackets.
+
+`stored clip within limits: False` is expected: the contract records a call that failed.
+`check` lists moments to look at; the test fails only past its limits. So a `[WARNING]`
+moment can save as a test that already passes (`stored clip within limits: True`). No
 signing key is needed; without one the label is marked `asserted`. The two
 talk-over figures differ because they are two measurements: `check` counts the
 overlap inside the caller's burst (2.48 s); the contract counts from the
 caller's onset to the agent's yield, and that is the number `prove` re-checks.
 
 **A contract contains call audio.** Only commit recordings you have permission
-to share with everyone who can read the repository. Stage just the demo contract:
+to share with everyone who can read the repository. Skip the next two commands
+if you're outside a Git repository or it ignores `contracts/` (as the hotato
+checkout does at its root). Otherwise stage just the demo contract:
 
 ```bash
 git add contracts/pin-6b6440627a76-1-barge-in.hotato
@@ -486,25 +506,32 @@ FAIL (FROZEN CLIP): this re-scored the frozen clip; it did not test your agent.
   lane       verdict  counts
   contracts  fail     contracts=1 passed=0 failed=1 tampered=0 refused=0 assertions_failed=0
 proof: .hotato/proofs/proof/proof.json
-To test your agent, add --replay-agent (docs/REPLAY.md)
+To test your agent, add --replay-agent 'cmd:<your agent>': https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md
 ```
+
+In that table, `lane` is the kind of check that ran, `tampered` counts contracts whose files
+changed after saving, and `refused` counts those whose two channels look swapped or mixed.
+If a saved clip is already within its limits, the line starts `RE-SCORED (FROZEN CLIP)` and the
+command exits 0; your agent is still not tested.
 
 On its own this re-scores the frozen recording, so it stays red. To see it go
 green, replay the pinned caller against the bundled stand-in agent, which
 yields to the caller ([`REPLAY.md`](REPLAY.md)):
 
 ```bash
-hotato prove --contracts contracts --replay-agent 'cmd:python -m hotato.demo_agent --fixed'
+hotato prove --contracts contracts --replay-agent demo
 ```
 
-If `python` is not found, use `python3` or the interpreter hotato was
-installed with; `hotato pin` prints the exact command. Use `--buggy` instead
-of `--fixed` for a stand-in that keeps talking: the contract stays red. To test your own agent, put the command that runs it in
-place of the stand-in. `check` writes `hotato-output/` and `prove` writes
-`.hotato/`; add both to `.gitignore`.
+Its proof goes to `.hotato/proofs/proof-replay/`, beside the frozen one.
+
+`demo` runs `python -m hotato.demo_agent --fixed` with hotato's own interpreter.
+Use `demo:buggy` instead of `demo` for a stand-in that keeps talking: the contract stays red.
+To test your own agent, replace `demo` with `'cmd:<the command that runs it>'`.
+`check` writes `hotato-output/`, `prove` writes `.hotato/`, and a replay writes
+`hotato-replay/`, with both voices in it; add all three to `.gitignore`.
 
 Without replay, this re-measures the stored evidence: exit 0 within limits, exit 1
-while the failure reproduces. Run the same check on every pull request with the
+while the failure reproduces. Run the replay on every pull request with the
 GitHub Action:
 
 ```yaml
@@ -515,11 +542,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.1
         with:
           contracts: contracts/
-          hotato-version: 2.11.3
+          hotato-version: 2.12.1
+          replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
+
+With `demo` left in, a pass says nothing about your agent. Delete the
+`replay-agent` line to run the frozen check instead; it stays red on the demo.
+Before the check blocks merges, run hotato on a few calls from your own agent
+where you know what happened, and set the limits from those: the
+[published accuracy figures](../README.md#measured-not-guessed) come from
+meeting recordings, not from voice agent calls.
 
 Add `comment-pr: true` (with `pull-requests: write`) for one pull request
 comment, updated in place. The commit-SHA pin and the other inputs are in
@@ -533,7 +568,8 @@ audio is frozen, so the gate turns green once you fix the agent and recapture th
 call. Until then the red names one moment on one call, waiting for review.
 
 To get to green, fix the agent, then replay the pinned caller against it, in CI
-on every push:
+on every push. Replace `python agent.py --replay` with the command that runs
+your agent; this example assumes you have written that program.
 
 ```bash
 hotato prove --contracts contracts/ --replay-agent 'cmd:python agent.py --replay'
@@ -571,6 +607,7 @@ score a prefix of a file that exceeds a limit.
 | Channels | 1 to 32 | Refused. Two distinct tracks are needed to attribute talk-over. |
 | Sample format | PCM 8/16/24/32 bits, float 32/64 bits, G.711 8 bits; these also work in supported extensible WAVs | Unsupported widths/codecs, incorrect bytes per frame, NaN and infinities are refused. |
 | Structure and lengths | One `fmt ` before one `data`, at least one complete audio frame, chunks inside the recording | Missing or repeated audio chunks, partial frames and lengths past the container or file are refused. See the placeholder rules below. |
+| Bytes behind the stated end (`_MAX_UNSTATED_SEC`) | Up to 1,024 whole chunks or ID3 tags, and less than 0.5 s worth of other bytes, are ignored. A second `data` chunk or recording counts as sound | Refused: the header ends before the file does, so part of the call would go unjudged. When only sound follows, `ffmpeg -ignore_length 1 -i input.wav -acodec pcm_s16le output.wav` exports all of it. |
 | Top-level chunk count (`_MAX_WAV_CHUNKS`) | 1,024 per file, including `fmt `, `data`, `ds64` and empty tags | Refused before reading the next chunk header. |
 | Metadata (`_MAX_METADATA_BYTES`) | 16 MiB total of all non-`data` payloads, including `fmt `, `ds64` and odd-byte padding; headers count separately above | Refused before reading or skipping the payload that crosses the budget. Audio does not use this budget. |
 | RF64 size table | One leading `ds64`, at least 28 bytes, at most 1,024 optional 12-byte entries, all within that chunk | Missing, truncated, repeated or inconsistent size information is refused. A nonzero sample count must match the complete frames. |
@@ -580,7 +617,8 @@ actual file length. Either marker in the `data` size means that audio runs
 to the end of the recording. A recorder that left the RIFF length at the
 end of the header is also supported. Otherwise a concrete RIFF boundary
 still applies. With an open-ended `data` chunk every remaining byte inside
-that boundary is audio, so finalize the lengths before appending metadata.
+that boundary is audio, except `LIST` (`INFO` or `adtl`) and `bext` chunks
+that end exactly there: they are read as tags.
 An empty body is still refused. **RF64** uses the 64-bit sizes in `ds64`
 instead of guessing from the end of the file.
 
@@ -610,23 +648,14 @@ For a truncated recording, retrieve the complete original instead.
 The five steps are the whole loop. The pages below go deeper on it; take them
 one at a time, in whatever order the work calls for.
 
-- `START.md`: the guided demo, both acts (timing and say-do), in detail.
+- [`AUTOPSY.md`](AUTOPSY.md): everything `hotato check` and a folder scan report, and adding a trace of your agent's own steps.
 - [`INVESTIGATE.md`](INVESTIGATE.md): capture-origin authentication and candidate ranking.
 - [`CONTRACTS.md`](CONTRACTS.md): what a contract bundle holds and what `verify` proves.
 - [`CI.md`](CI.md): the copy-paste GitHub Action with a commit-SHA pin and a PR results comment.
 - [`RECAPTURE.md`](RECAPTURE.md): the path from a red gate to a green one.
-- `ASSERTIONS.md` and `TRACE.md`: the say-do check from traces you already log.
-- `MCP.md`: drive the loop from Claude Code, Cursor, or any MCP client.
+- [`hotato-mcp`](../packages/hotato-mcp/README.md): drive the loop from Claude Code, Cursor, or any MCP client.
 - [`../AGENTS.md`](../AGENTS.md): the same loop, written for a coding agent, plus the machine contract.
-
-Symptom-first walkthroughs, each opening with the direct answer and running on
-what ships in the repo:
-
-- `scenarios/browser-vs-pstn.md`: passes in the browser, fails on the phone; score the same moment clean and codec-degraded.
 - [`latency-waterfall.md`](latency-waterfall.md): perceived latency worse than the dashboard; the per-hop waterfall from your traces.
-- `scenarios/dtmf-verification.md`: verifying DTMF from the evidence your pipeline logs.
-- `scenarios/echo-self-interruption.md`: the agent interrupts itself; TTS bleed measured and gated.
-- `scenarios/false-interruption-replay.md`: stops talking on "mhm"; pin the false yield as a CI contract.
 
 
 ================================================================================
@@ -640,19 +669,22 @@ each moment -- barge-in, talk-over, dead air, a latency spike -- with its
 timestamp and magnitude, one HTML report, and an `apx-` id from its bytes.
 
 ```bash
-hotato check call.wav
+hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav
 ```
 
 ```
-hotato check: call.wav  (12.0s, 2 channels, stereo)
-  [WARNING]  DEAD AIR       t=6.65s  trailing silence=1.94s  no caller energy within 0.50s
-      the agent went quiet for 1.94 s with no caller energy nearby
-  [CRITICAL] BARGE-IN       t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
+hotato check: autopsy-01-barge-in-say-do.example.wav  (12.0s, 2 channels, stereo)
+  [CRITICAL] Did not stop when interrupted (barge-in)  t=2.99s  overlap=1.80s  agent did not go silent within 3.0s
       the caller took the floor and the agent kept talking over them for 1.80 s without going quiet within 3.0 s
-  2 incidents: 1 critical, 1 warning
-  report: hotato-output/local/listen-apx-cc33f46fad58.html
-  pin: apx-cc33f46fad58  (incidents apx-cc33f46fad58#1..#2)
+  1 incident: 1 critical, 0 warning
+  report: hotato-output/local/listen-apx-8f8488837a95.html
+  pin: apx-8f8488837a95  (incident apx-8f8488837a95#1)
+  local view: contains audio, not for sharing
+  to send this call to engineering: hotato check examples/autopsy/audio/autopsy-01-barge-in-say-do.example.wav --handoff
 ```
+
+That recording ships in the repository. Give your own file the same way:
+`hotato check call.wav`. Its id and numbers will be its own.
 
 WAV and RF64 read natively (PCM, mu-law, A-law, 24-bit and float included); FLAC, Ogg, Opus, MP3 and M4A convert through `ffmpeg` when it is on PATH
 (when it is not, the one-line message names the install command).
@@ -672,10 +704,12 @@ export VAPI_API_KEY=YOUR_KEY          # or: hotato connect vapi
 hotato scan --from vapi
 ```
 
+The first line says how many calls were pulled and where they are saved. The
+report follows (the numbers depend on your calls):
+
 ```
-Vapi: pulled 38 of 38 listed calls (0 skipped, last 7d) -> hotato-output/vapi-calls
 hotato scan: vapi-calls  (38 recordings: 38 analyzed, 0 refused)
-  Voice Stability Score: 74/100  (38 dual-channel calls; policy 9412d82c1328)
+  Voice Stability Score: 74/100  (38 dual-channel calls; policy 4eae27842bb7)
   health: 28 of 38 dual-channel calls had no critical incidents (74%)
   ...
 ```
@@ -753,18 +787,32 @@ The scanner's candidate kinds map to the incident vocabulary:
 
 | Incident | From | CRITICAL when |
 | :-- | :-- | :-- |
-| `BARGE-IN` | the caller became active while the agent was talking (`overlap_while_agent_talking`) | the agent kept talking over the caller past the 0.815 s prompt-yield ceiling, or never went quiet in the search window |
+| `BARGE-IN` | the caller became active while the agent was talking (`overlap_while_agent_talking`) | the agent kept talking over the caller for more than the 0.815 s prompt-yield ceiling and never went quiet in the search window (3 s); both are needed, so one that stopped late is a warning |
 | `TALK-OVER` | the agent started a fresh utterance over the caller (`agent_start_during_caller`) | the overlap exceeds the same 0.815 s ceiling |
-| `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more |
+| `DEAD AIR` | a response gap of 5 s or more (`long_response_gap`), or the agent stopping with no caller energy nearby (`agent_stop_no_caller`) | the gap is 5 s or more; when the agent stops and silence runs to the end of the recording, it is a warning, listed only from 15 s |
 | `LATENCY SPIKE` | a response gap between 2 s and 5 s (`long_response_gap`) | never (a warning) |
-| `ECHO SUSPECTED` | the caller channel tracks the agent's own audio (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
+| `ECHO SUSPECTED` | the caller channel rises and falls with the agent's audio, as an echo would (`echo_correlated_activity`), or a barge-in or talk-over whose onset falls inside a caller run the echo check flags | never (a caveat) |
 
-An overlap inside an echo-flagged caller run is the agent hearing itself, not
-a caller it talked over, so it is never scored as a BARGE-IN or TALK-OVER. It
-is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
+When the caller speaks last and nobody answers, the silence up to the end of the
+recording is listed, and it is `CRITICAL` from 5 s. By sound alone a goodbye and an
+agent that died are the same. So the finding stays, its text says that the call may
+have been over, and it suggests no agent setting to change. If your recorder keeps
+running after calls, cut the end off before you use `--fail-on critical`.
+
+An overlap inside an echo-flagged caller run may be the agent hearing itself.
+Timing alone cannot tell that from a caller who speaks in the same rhythm, so
+listen to the moment. It is not scored as a BARGE-IN or TALK-OVER. It is listed as an `ECHO SUSPECTED` warning at the same rank, keeps its measured
 overlap, and carries `downgraded_from` (what the timing walk alone would have
 called it). It cannot be pinned as a yield/hold contract, and the
 turn-taking checks do not gate on it.
+
+A barge-in or talk-over cannot be pinned either when the noise on a channel is
+so loud that it is counted as talking, or when hotato notices other voices or a hum
+behind the speaker (`background_sound`): the moment may not be the caller. The same goes
+for a call in which noise as loud as talking was left out, because a saved test
+counts it. That holds for every moment of the call, however little was left out.
+A moment you name yourself with `--onset` can be, if the two start to talk over each
+other within 0.02 s of it, whether `hotato check` lists that moment or not.
 
 Each incident block carries the severity, the timestamp, the measured
 magnitudes (`candidate_detail`), and the scanner's plain-English sentence
@@ -785,7 +833,7 @@ a two-channel recording, where the caller and the agent are physically
 separated; that scope is stated once, on one line, in the output. A mono
 gap says everything stopped, not who stopped.
 
-The stricter commands keep their bar: `run`, `scan`, `trust`, and the
+The stricter commands keep their bar: `run`, `scan --stereo`, `trust`, and the
 contract path still refuse mono as NOT SCORABLE. Autopsy is discovery;
 the CI gate stays deterministic and dual-channel. The full four-tier
 policy behind this split -- dual-channel deterministic, mono with
@@ -807,9 +855,10 @@ note.
 One private listening file under `./hotato-output/local/`, in the
 [report](REPORTS.md) house style: the per-channel energy
 waveform with one labeled marker per incident, then a card per incident
-with the same measured numbers the CLI printed. Zero external requests
-and zero scripts; the page renders the same bytes for the same recording
-on every run.
+with the same measured numbers the CLI printed. It makes no
+external request. The audio and one small inline script that plays it are inside
+the page, which is the same bytes for the same recording on every run. The
+report written by `--handoff` holds no audio.
 
 ## With a voice trace: `--trace voice_trace.jsonl`
 
@@ -848,18 +897,118 @@ recording's id, so a run with `--trace` replaces the stored files of an
 earlier run on the same recording, and the later run without it replaces
 them back.
 
+## With the caller's words: `--words FILE`
+
+```bash
+hotato check call.wav --words call.json
+```
+
+Sound alone cannot tell a "yes" that agrees from a "stop" that interrupts. Voice
+platforms export what was said, with times. Give that file to `check` and it reads
+the caller's words beside the sound.
+
+FILE is one of these, recognised by its content:
+
+* a Vapi call (`artifact.messages`), a Retell call (`transcript_object`) or an
+  ElevenLabs conversation, as the platform's API returns it or its end-of-call
+  webhook sends it;
+* the `<recording>.call.json` that hotato writes beside a pulled recording;
+* a JSON list. Times are seconds from the start of the recording, and `end` is
+  optional:
+
+```json
+[{"role": "agent", "text": "Your order has shipped and", "start": 1.0},
+ {"role": "caller", "text": "Yes.", "start": 5.0, "end": 5.4}]
+```
+
+What the words change:
+
+| The caller said | The agent | Result |
+|---|---|---|
+| only a short agreement, and did not go on | stopped within 1.5 s | counted as a warning, "Stopped for an agreement", with the words |
+| only a short agreement | talked on | not counted |
+| a short agreement, and the agent has asked something since the caller last spoke | stopped | not flagged: it may be the answer |
+| anything else | stopped within 0.75 s, or before the sound of a single word was over | not flagged, and the words are shown |
+| a clear "stop", "wait", "hold on", "hang on" or "excuse me", and nothing else | talked on | counted, "Did not stop when interrupted" |
+| words that end on "a", "the", "my", "and" or another word no sentence ends on, then a pause, then more | began to answer in the pause and broke off | counted, "Started before the caller finished" |
+
+* **The agreements** are at most four words, all from this list: yes, yeah, yep,
+  yup, yea, right, correct, exactly, okay, ok, k, sure, alright, all right, mm,
+  mmm, mhm, hm, hmm, mm-hm, mm-hmm, uh-huh, aha, got it, i see, great, good,
+  perfect, cool, understood, gotcha, i understand, that's right, sounds good. One
+  word repeated faster than 8 times a second is read as said once: a recogniser
+  writes "Yes. Yes. Yes. Yes. Yes. Yes." for one short sound. With a question
+  mark ("right?") it is not an agreement. "Mm-mm" and "uh-uh" mean no. The lists
+  are English: other words are shown and never counted, but "ok" and "mhm" count in
+  any language.
+* **A clear stop** can have "okay", "please" or "a second" with it. After "yes" or
+  "no" it needs a comma or full stop: "No, stop" asks the agent to stop, "No stop"
+  may answer how many stops a flight has.
+* **The agent has asked something** when any of its lines since the caller last
+  spoke holds a question mark, "please confirm", "please say", "please tell",
+  "let me know" or "say yes". A question without any of these is missed, and a
+  "yes" that answers it is counted. So is every such "yes" when the file has no
+  agent line with a time, and the output then says so.
+* **Stopped** means that the agent went quiet for at least 0.7 s, 0.2 to 1.5 s after
+  the caller's word began. An agent in a shorter pause between two sentences is
+  still talking: when the caller says "yes" in that pause and the agent stops soon
+  after it goes on, that is counted too. Such a finding cannot be pinned, because the
+  agent is silent when the caller begins.
+* **Did not go on** means that the caller makes no new sound for 2 s, or until
+  the agent speaks. When the words in a sound last longer than 0.5 s plus 0.5 s a
+  word it is not judged as an agreement, because the caller said more than the file
+  holds. They last from the first loud sound with a voice's pitch to the last, so
+  breath and room noise around a word do not count.
+* **Matching.** A caller line belongs to the caller's nearest sound, at most 1.5 s
+  away. That covers times in whole seconds and times that are about a second off.
+  When two sounds are about as near, neither gets the words.
+* **No clear words** for a moment: the output names it and sound alone decides.
+* **A file that is not this call's** is not used, and the output starts with a
+  warning that says why. That takes positive evidence: the platform states a call
+  length more than 10 s and more than 5% away from the recording's, more than a
+  tenth of the lines start after the recording ends, more than half of the
+  caller lines are not near a caller sound, or it holds more than 100 timed lines
+  and more than five for each second. A file without any caller line that has
+  a time is not used either.
+* **A file that could not be confirmed** is used, and the output says so. It is
+  confirmed when at least five lines, on a recording longer than 20 s, clearly line
+  up with the voices. When the platform states the recording's length to within
+  1 s, less is enough. An unconfirmed file can add findings and never takes one
+  out: every finding of the sound stays as it is, and a line beside it says when the
+  words would take it out. Its notes ("listen") stay too, unless an added finding takes their place. So `--fail-on` counts every finding of the sound, and an
+  unconfirmed file cannot turn a failing check into a passing one. A file of another
+  call with similar timing can still be confirmed.
+* **What the platform reported** about a turn (`interrupted`,
+  `ignored_as_backchannel`, `original_message`) is shown under a finding as
+  "reported by the platform". It decides nothing.
+
+An agent that finishes its sentence just as the caller says "okay" sounds the same
+as one that stopped for it, and is counted. A caller who pauses in mid-sentence is
+seldom recognised from the words: transcripts often put a full stop at the pause.
+
+In the JSON, `words` says whether the file was used and confirmed, lists each moment
+that was judged, and in `removed` each finding the words took out of the count; a finding has `reason` and `words`. A handoff says that a
+transcript was read and which findings it took out. The `--handoff` files, an `--out` copy
+and the stored finding hold no words of the call, except a page written with
+`--include-audio`, which holds the call itself. The local report and the terminal
+show them. `pin` on "Stopped for an agreement" defaults to `--expect hold`. The
+option takes one two-channel recording and changes nothing in `--onset`, `pin`
+and `prove`, which measure sound only. Without it the output is the same as before.
+
 ## The autopsy id
 
 `apx-` + the first 12 hex chars of the sha256 of the input file's bytes:
 content-derived, so the same recording gets the same id on any machine,
 whatever the file is named (an mp3 hashes its own bytes, so the id is
-independent of the local ffmpeg build). Incidents are addressed as
+independent of the local ffmpeg build). Read with the caller on another channel
+(`--caller-channel right`), it is a different measurement and gets its own id. Incidents are addressed as
 `<autopsy-id>#<rank>` -- the `pin:` line prints both -- and the report is
 `hotato-output/local/listen-<id>.html` (private; may contain audio).
 
 ## The persisted envelope
 
-Every check writes `hotato-output/autopsy-<id>.json`. Only the local sidecar
+Every check of a whole call writes `hotato-output/autopsy-<id>.json`;
+`--trust-only`, `--onset`, `--rank` and a refused run write none. Only the local sidecar
 `hotato-output/local/autopsy-<id>.json` holds `source_path`. Keep the pair
 on the machine where you pin; `--from DIR` looks under `DIR/local/` too.
 Older envelopes with an inline locator still work. The recording must
@@ -875,33 +1024,43 @@ resolves an `apx-...#N` ref from without re-running the analysis.
 ## `hotato scan <directory>`: the folder health report
 
 Point `hotato scan` at a folder and it runs the autopsy engine over every
-recording in it -- stereo through the deterministic scanner, mono
+recording in it (`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`) -- stereo through the deterministic scanner, mono
 best-effort, exactly the rules above; an unreadable file is listed as
-refused with the reason, never skipped silently:
+refused with the reason, never skipped silently. A subfolder that cannot be read
+stops the run and is named (exit 2), because nobody knows how many calls are in it.
+Only folders that a system keeps for itself on a drive, such as `lost+found` or its
+trash, are passed over when they cannot be read. A linked subfolder (symlink) is not
+followed; a note says so:
 
 ```bash
 hotato scan ./calls
 ```
 
+For the repository's `examples/autopsy/audio` folder plus one broken file, it
+prints (shortened):
+
 ```
-hotato scan: calls  (5 recordings: 4 analyzed, 1 refused)
-  Voice Stability Score: 25/100  (4 dual-channel calls; policy 9412d82c1328)
-  SMALL SAMPLE: 4 dual-channel calls, under the 20-call bar
-  health: 1 of 4 dual-channel calls had no critical incidents (25%)
+hotato scan: calls  (7 recordings: 6 analyzed, 1 refused)
+  Voice Stability Score: 0/100  (3 dual-channel calls; policy 4eae27842bb7)
+  SMALL SAMPLE: 3 dual-channel calls, under the 20-call bar
+  health: 0 of 3 dual-channel calls had no critical incidents (0%)
   ...
   evidence coverage (measured from this run):
-    dual-channel timing: 4 calls -- deterministic two-channel timing walk
-    refused: 1 file -- unreadable as call audio; every file listed with its reason, never scored
+    dual-channel timing: 3 calls -- deterministic two-channel timing walk
+    mono best-effort: 3 calls -- measured-confidence silence timing from one mixed channel
+    refused: 1 file -- unreadable as call audio, or refused by the input-health gate; every file listed with its reason, never scored
   ...
   worst calls (critical count, then worst measured magnitude):
-     1. late-followup.wav  apx-6836885bd877  1 critical, 0 warning  worst 5.15s gap
+     1. autopsy-02-latency-dead-air.caller.wav  apx-77fd1982f8e9  1 critical, 0 warning  worst 9.65s silence
   ...
-  report:   hotato-output/scan-scn-46a5af300d6b.html
-  envelope: hotato-output/scan-scn-46a5af300d6b.json
+  report:   hotato-output/scan-scn-370872c68c0a.html
+  envelope: hotato-output/scan-scn-370872c68c0a.json
 ```
 
 The HEALTH headline is a measured share -- **dual-channel calls** with
-zero critical incidents over dual-channel calls analyzed. The **Voice
+zero critical incidents over dual-channel calls that could be judged (a call
+too unclear to judge is listed with its reason and left out, unless it holds a
+critical). The **Voice
 Stability Score** is that same share, times 100: `round(share x 100)` and
 no second arithmetic (the machine field is `critical_free_call_rate`).
 The share line prints directly beneath the score as its formula, the
@@ -953,7 +1112,8 @@ the kind across this run plus the stored prior runs), `RECURRING` (3+),
 under 20 calls), and `ELEVATED` (this run and the most recent comparable
 prior run -- same analysis policy, same evidence lanes, 20+ eligible
 dual-channel calls in both -- have Wilson 95% intervals on the kind's
-per-call rate that do not overlap, this run higher). Every count and
+per-call rate that do not overlap, this run higher; only calls in the
+score count for it). Every count and
 date is a measured aggregate or a stored envelope's `recorded_at`
 provenance -- never extrapolation -- so the same directory and the same
 prior-run store always print the same lines. The platform health
@@ -973,7 +1133,7 @@ call got worse:
 
 ```bash
 hotato scan ./build-b-calls --against ./build-a-calls --fail-on-worse
-hotato scan ./build-b-calls --against hotato-output/scan-<id>.json --tolerance 0.25
+hotato scan ./build-b-calls --against hotato-output/scan-scn-370872c68c0a.json --tolerance 0.25   # the envelope: path a scan printed
 ```
 
 `PREVIOUS` is the earlier build's folder of recordings (scanned the same
@@ -992,6 +1152,10 @@ incident kind, only CRITICAL incidents decide:
 | better | the critical count fell; or, with the count unchanged, the worst critical magnitude fell by more than the tolerance |
 | same | neither |
 
+A matched call that could not be judged in one of the runs is listed as
+`not_judged` and gets no verdict, even when a critical incident was heard in it.
+The result of the whole comparison is then `not_judged` too.
+
 The magnitude is the incident's primary measurement: `overlap_sec` for
 talk-over and barge-in, `gap_sec` for dead air. The tolerance is
 `--tolerance SEC` (default 0.15); a change of exactly the tolerance is
@@ -1001,7 +1165,7 @@ listed on their own and never change a verdict or the exit code. A call in
 only one of the two runs is listed as unmatched and never fails the gate.
 
 Text output is the usual folder report, then a tally line and a table of the
-calls that changed (every matched call is in the JSON):
+calls that changed (every matched call is in the JSON, under `calls` or `not_judged`):
 
 ```
   build gate vs build-a (folder): 1 worse, 0 better, 2 same of 3 matched calls; 0 with warning changes (reported, never gating); 1 unmatched; tolerance 0.15s
@@ -1037,9 +1201,11 @@ through the same contract machinery (`hotato contract create` on the
 recording at the incident's onset):
 
 ```bash
-hotato pin apx-cc33f46fad58        # the first eligible critical incident
-hotato pin apx-cc33f46fad58#2      # one specific incident
+hotato pin apx-8f8488837a95        # the first eligible critical incident
 ```
+
+Add `#N` for one specific incident: `apx-8f8488837a95#1` is incident 1. A moment
+that is pinned already is refused (exit 2, "contract already exists").
 
 Resolution is offline, from the persisted envelope under
 `./hotato-output/` (or `--from DIR`). Before delegating, pin re-hashes
@@ -1100,7 +1266,7 @@ hotato check examples/autopsy/audio/autopsy-03-talk-over.example.wav
 Turn one incident into a standing CI gate:
 
 ```bash
-hotato pin apx-cc33f46fad58#2                # incident -> portable contract
+hotato pin apx-8f8488837a95                  # incident -> portable contract
 hotato prove --contracts contracts           # the CI gate
 ```
 
@@ -1126,16 +1292,30 @@ timing, not an accuracy score. See [METHODOLOGY.md](../METHODOLOGY.md).
 When a voice is too quiet against the noise, or is also heard on the other
 channel loudly enough to hide the other voice, the report says "not judged" with the reason
 and what to change in the recording, and `hotato check` exits 2 if nothing was
-found. Read it as "unknown", never as "clean". A caller sound of up to 1.0 s
+found. Read it as "unknown", never as "clean".
+
+Traffic behind the caller is left out when it is near the background level and has
+no voice's pitch. The report then says "11.4 s of noise on the caller's channel is
+as loud as talking and was left out, so a whisper or a quiet word can be missed".
+Such a call is no pass. A finding that counts still fails it. Without one,
+`hotato check CALL.wav --fail-on critical` exits 2 and the turn-taking checks do not pass.
+`hotato scan DIR --against PREVIOUS` counts it as not judged with or without a finding, so
+one such call makes the whole comparison `not_judged`.
+It is not done where the background is voices, as in a cafe.
+
+A caller sound of up to 1.0 s
 that the agent talked through is shown as a short overlap to listen to and is
-not counted. The limits are in
+not counted. Neither is a stop for one short word (up to 0.5 s): it is right for
+a "stop" and wrong for a "yes", and the timing is the same (`--words` reads the
+caller's words to tell them apart). Nor is an answer the
+agent began in a caller's pause and broke off when the caller went on. The limits are in
 [METHODOLOGY.md](../METHODOLOGY.md#when-a-recording-is-not-judged).
 
 ## Which channel is the caller
 
-Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: a `channels:` line in the terminal, `channel_mapping` in the JSON, a "channel map" row in the HTML. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
+Autopsy reads the caller on the left channel (channel 0) and the agent on the right (channel 1) unless told otherwise: `hotato check call.wav --caller-channel right` reads the other way round. Channel order can vary by recording type. Every report says which side it took as the caller and why: `channel_mapping` in the JSON and a "channel map" row in the HTML. The terminal prints a `channels:` line with `--verbose`, with `--caller-channel`, or when the channels look swapped. Folder reports (`hotato scan DIR`) say it once and count the calls that look swapped.
 
-Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall (at least 1.5 times as long once each side has 2 turns, since about equal talk time is an ordinary call the caller opened). It only warns; it never swaps for you.
+Reading a swapped recording the wrong way turns a missed interruption into a talk-over and a warning into a critical, with no error. So the report warns when the recording looks swapped: the channel taken as the caller speaks first, at least 1.0 s before the other channel, and speaks for longer overall (at least 1.5 times as long once each side has 2 turns, since about equal talk time is an ordinary call the caller opened). Once each side has 2 turns it also warns, whoever spoke first, when the caller side talks at least 1.5 times as long in total and its longest turn is at least 1.5 times as long. It only warns; it never swaps for you.
 
 Measured on 196 two-channel recordings (the repository's fixture sets, bundled calls and the 12 real Vapi probe calls), in their right order and with the channels swapped: 0 false warnings in the right order; the warning fired on 161 swapped copies (82.1%; 69% to 100% per set). The 1.5 margin came later: on 300 labelled calls where the caller often opens, false warnings fell from 82 to 21 and swaps caught from 141 to 119; on 186 recordings of this repository it stays at 0 false warnings and catches 135 swaps instead of 152. The fixture sets are agent-first by design, so an outbound call that the human answers first falls outside that measurement and can trigger a false warning; a call the warning misses reads as a normal recording, so check the mapping once per platform.
 
@@ -1305,7 +1485,7 @@ kind and time again on the source recording.
 The scan stores the recording’s basename and local folder. If you move the
 recording, pass `--folder DIR` to `pin`.
 
-From a raw two-channel recording you already have:
+Or start from a raw two-channel recording (use one of the two ways per contract ID):
 
 ```bash
 hotato contract create --stereo bad-call.wav --onset 42.18 \
@@ -1366,11 +1546,20 @@ threshold change, or a re-captured recording swapped into
 `audio/event.wav` -- and reports pass/fail per contract and overall.
 
 A contract also keeps the pause rule it was pinned under. One pinned by release
-2.10 or earlier still counts a short agent pause as a yield, so its verdict does
-not move. A new one carries `scorer.config_marker`
-`default-score-config+pause-rule-0.70`: an agent that pauses for under 0.70 s and
-goes on once the caller is done has not yielded. A diarized mono contract keeps
+2.10 or earlier still counts a short agent pause as a yield. A new contract carries `scorer.config_marker`
+`default-score-config+pause-rule-0.70+caller-tail-0.20`: an agent that pauses for
+under 0.70 s and goes on once the caller is done has not yielded, also when the
+last 0.20 s of the caller's word is still heard. One pinned by 2.11.1
+up to 2.11.3 lacks the last part and can fail an agent that talked on. A diarized mono contract keeps
 the earlier reading. Pin the call again to move an old contract to the rule.
+Hotato 2.11.3 and earlier do not know the new marker and count every short pause in
+such a contract as a stop, without a warning: update hotato everywhere your tests
+run before you pin new ones.
+
+One rule holds for every contract, whenever it was pinned: a yield test fails when
+the agent stops and then talks over the same caller turn again for more than
+0.815 s. A pause of up to 0.25 s of either side does not end that talk-over; only the
+time when both are heard is counted. Pinning again does not change this.
 
 Exit codes are the CI contract:
 
@@ -1430,7 +1619,7 @@ hotato pin --pack contracts/refund-cutoff-001.hotato
 #    of every member travels inside it)
 
 hotato pin --unpack contracts/refund-cutoff-001.hotato.pack \
-    --out contracts/refund-cutoff-001.hotato
+    --out restored/refund-cutoff-001.hotato
 # every member is verified against the packed sha256 manifest; any mismatch
 # (a corrupt or tampered archive) is refused (exit 2) and nothing partial is
 # left behind
@@ -1472,8 +1661,7 @@ matching the packed manifest.
 
 ## CI
 
-The minimal wiring (the workflow `hotato init starter` writes runs it; the
-drop-in [`ci/github_action.yml`](../ci/github_action.yml) runs the same
+The minimal wiring (`hotato init starter` and the drop-in [`ci/github_action.yml`](../ci/github_action.yml) run the same
 check through `hotato prove --contracts`):
 
 ```bash
@@ -1503,8 +1691,8 @@ coincides with the change, distinct from a controlled experiment. See
   [`docs/TRUST-MATRIX.md`](TRUST-MATRIX.md)
 - Diarized-mono scoring: [`docs/DIARIZE.md`](DIARIZE.md)
 - PR cards (one measured moment as an image): [`docs/CARDS.md`](retired/CARDS.md)
-- Attaching a voice trace (observability bridge): `docs/TRACE.md` ·
-  `docs/OTEL.md`
+- Voice traces over OpenTelemetry: [`docs/OTEL-VOICE-CONVENTIONS.md`](OTEL-VOICE-CONVENTIONS.md) ·
+  [`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md)
 - Audio-handling rules (what raw audio may contain, redaction limits,
   distribution): [`SECURITY.md`](../SECURITY.md#audio-handling)
 
@@ -1520,10 +1708,11 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
-`hotato pin` saves timing limits in every yield contract (a yield later than
+`hotato pin apx-<id>` saves timing limits in yield contracts (a yield later than
 1.5 s, or talk-over longer than 1.5 s, fails), so a very late yield is a
 failure, not a pass. Override per pin with `--max-time-to-yield` and
-`--max-talk-over`.
+`--max-talk-over`. `pin --stereo` and `pin --promote` save only the limits you
+pass; without them any yield passes, however late.
 
 Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
 CI run also writes `proof.json`, and its text says which one it was ("pinned caller replayed
@@ -1587,11 +1776,15 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.11.3), pinned
+**A contract contains call audio** (`audio/event.wav`). Commit it only if everyone
+who can read the repository may hear that call. Keep customer calls in a private
+repository.
+
+Composite Action since v1.4.0. Adopt the current release (v2.12.1), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.11.3
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.12.1
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -1613,7 +1806,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.3
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.12.1
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -1658,8 +1851,8 @@ selects what runs. Everything else is optional:
 
 | Value | Effect |
 |---|---|
-| `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.11.3` | `pip install --no-deps hotato==2.11.3` |
+| `action` (default) | Runs the pinned Action checkout directly (no pip step, no package-index egress) -- exactly the revision your workflow pinned |
+| an exact version, e.g. `2.12.1` | `pip install --no-deps hotato==2.12.1` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -1752,7 +1945,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.1
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -1776,7 +1969,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.3
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.12.1
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -1798,7 +1991,8 @@ which fails closed).
 
 For each contract, hotato streams the pinned caller channel into the agent in
 20 ms frames, takes one frame of agent audio back per caller frame, writes the
-new two-channel call under the output's `replay/` directory, and scores it with
+new two-channel call to `hotato-replay/` (the Action: `replay/` in its output
+directory; `--replay-out DIR` changes it), and scores it with
 the contract's own onset, label and policy. Exit codes are the same as the
 frozen run: 0 every replayed call passed, 1 a replayed call failed or could not
 be completed, 2 a usage error. `cmd:` runs a local agent process over
@@ -1832,7 +2026,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.11.3"
+        run: python -m pip install "hotato==2.12.1"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
@@ -1890,8 +2084,9 @@ If you use `--no-fail` to save a completed score first, still fail the job
 on command errors or missing/invalid output. The JSON `exit_code` is the
 frozen 2.7 bit, not the process status. It may be 0 even if nothing was
 judged, or 1 for a former failure that now passes or is reported as unjudged.
-For a parsed score envelope `env`, reject either a measured fault or incomplete
-coverage (including an empty set):
+Read `process_exit_code` instead: 0 is a pass, 1 a fail, 2 not judged, with
+`--no-fail` too. Files saved by 2.11.1 or older do not have it; for those,
+reject either a measured fault or incomplete coverage (including an empty set):
 
 ```python
 ok = env["summary"]["failed"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
@@ -1938,7 +2133,7 @@ verify --junit`. Exit codes: 0 within tolerance, 1 drift beyond tolerance,
 ## Feed the CI test widget: `--junit`
 
 `hotato prove --suite SUITE.yaml --agent ID --junit suite.xml` and
-`hotato prove --junit proof.xml` write the same JUnit XML the contract and baseline gates emit, so one
+`hotato prove --contracts contracts/ --junit proof.xml` write the same JUnit XML the contract and baseline gates emit, so one
 upload feeds GitLab's `artifacts.reports.junit`, Jenkins `junit`, Azure
 `PublishTestResults@2`, or CircleCI `store_test_results`:
 
@@ -1947,10 +2142,9 @@ hotato prove --suite ci.suite.yaml --agent support-v3 --junit suite.xml
 hotato prove --contracts contracts/ --gauntlet --junit proof.xml
 ```
 
-The file mirrors each command's grouping: one `<testsuite>` per dimension
-(suite run) or per evidence lane (prove), one `<testcase>` per test or
-lane. A scored FAIL is a `<failure>` carrying the measured reason; an
-INCONCLUSIVE dimension, a `SIMULATOR_INVALID` run, or a refused lane is an
+Each evidence lane is one `<testsuite>` with one `<testcase>`: the whole suite is
+one lane, the contracts are another, `--gauntlet` a third. A lane that fails is a
+`<failure>` carrying its measured counts; a refused or inconclusive lane is an
 `<error>` with the refusal reason preserved -- never a `<failure>` and
 never a silent pass, so the dashboard shows red exactly when the exit code
 gates. The XML carries no timestamp and renders byte-identically on a
@@ -2048,6 +2242,16 @@ same command goes green. Exit codes are unchanged: `0` every replayed call
 passed, `1` a replayed call failed, was not scorable, or could not be
 completed, `2` a usage error (a bad `--agent`, a flag without `--replay`).
 
+Two runs at the same time write the same file names. Each scores its own
+recording, but the folder keeps the one of the run that finishes last: give each
+run a folder of its own (`--replay-out`) to keep both. A run that is killed can
+leave a hidden `.hotato-replay-*.wav`; the recording beside it is then still the
+one of an earlier run.
+
+If the caller's voice can leak onto the agent's channel, use `hotato prove
+--contracts contracts --replay-agent 'cmd:python agent.py --replay'`. `contract verify
+--replay` does not look for such a leak, and a `hold` test can pass an agent that stopped.
+
 Without `--replay`, nothing changes: the frozen recording is re-scored,
 exactly as before.
 
@@ -2075,7 +2279,12 @@ with the interpreter running hotato, so no `python` path is needed.
 `demo:buggy` runs the version that keeps talking.
 
 With one pin, `prove --replay-agent` shows when the agent yielded and how
-long it talked over the caller. `did not yield` is not a zero-second yield.
+long it talked over the caller up to that stop. A yield test also fails if
+the agent then talks over the same caller turn for more than 0.815 s, the
+critical talk-over limit in `check`. A pause of up to 0.25 s does not end that
+talk-over and is not counted in it. One short “okay” stays under the limit, and
+a reply after the caller finishes does not count.
+`did not yield` is not a zero-second yield.
 The fixed demo goes silent **on** the third consecutive speech frame. With
 20 ms frames that can mean 40 ms of overlap, not 60 ms.
 The contracts lane in `proof.json` carries the scorer's `measurement`.
@@ -2121,7 +2330,9 @@ later.
 | `HOTATO_REPLAY_CONTRACT_ID` / `HOTATO_REPLAY_EXPECT` | which contract, and its label |
 
 Read `FRAME_BYTES` from stdin, write `FRAME_BYTES` to stdout and flush,
-until stdin closes. Then exit zero. Extra stdout bytes, a nonzero exit or
+until stdin closes. Then exit zero. Answer each frame once. Hotato stops the
+call at a second answer that it has read before it sends the next frame; one that
+comes later looks like the answer to that frame. Extra stdout bytes, a nonzero exit or
 a shutdown timeout fail the replay even after the last frame. Log to stderr.
 For local debugging, `hotato contract verify contracts --replay --agent TARGET`
 runs the agent again and can show the tail of stderr on a process failure.
@@ -2153,9 +2364,13 @@ JSON hello carrying the same parameters:
 
 The bridge answers `{"schema": "hotato.replay.v1", "type": "ready"}`. Then
 each caller frame is one binary message, answered by exactly one binary
-message of the same size. Hotato ends with `{"schema": "hotato.replay.v1",
-"type": "end"}` and closes. The bridge can send `{"type": "error",
-"message": "..."}` at any point to stop the call.
+message of the same size. Hotato stops the call at a second answer that it has
+read before it sends the next frame, or that is there right after the last answer.
+One that comes later looks like the answer to the next frame; after the last answer
+it is not seen. So send each answer in one piece, as soon as it is ready. After its
+last answer a bridge may send text, such as a goodbye. Hotato ends with
+`{"schema": "hotato.replay.v1", "type": "end"}` and closes. The bridge can send
+`{"type": "error", "message": "..."}` at any point to stop the call.
 
 ## LiveKit Agents
 
@@ -2675,6 +2890,13 @@ the valid names. Without `--noise` nothing changes.
   environment carry the onset to help. On a `livekit:` or `pipecat:` target
   the recording starts with the first caller frame: anything the agent says
   before it (a greeting as it joins) is not in the recording.
+- **An agent that starts late misses the moment.** The caller speaks at the
+  saved time and does not wait. If the agent has not started by then, a `yield`
+  test is not scorable and a `hold` test fails: neither says how the agent takes an
+  interruption. A longer `--replay-timeout` does not move the caller. Let the
+  agent begin sooner, or save the moment again from the full recording with
+  more of the call before it: with `--pre 4`, `hotato contract create` keeps 4
+  seconds instead of 2, if the recording has them.
 - **Replay feeds audio, not a network.** A bridge decides how faithfully it
   reproduces the carrier, codec and latency of the real call. A
   `cmd:` agent runs without them. A `livekit:` or `pipecat:` target goes
@@ -3036,8 +3258,8 @@ indicative-only, automatically on `scan --from`. One entry per stack, verified
   - Mono basis (verbatim): docs state the audio "does not include separate caller/agent channels, only a combined full conversation MP3"
 - **Synthflow**
   - List recent calls: `GET https://api.synthflow.ai/v2/calls?model_id=…` (params `limit`, `from_date` epoch-ms) → `response.response.calls[].call_id`
-  - Fetch recording: `GET /v2/calls/{id}` → `response.response.calls[0].recording_url` (a Twilio Recordings URL)
-  - Mono basis (verbatim): Synthflow documents no dual-channel option; `recording_url` is a bare Twilio URL
+  - Fetch recording: `GET /v2/calls/{id}/recording?format=json` → `url`, a signed link; saved as `.mp3` when the bytes are MP3
+  - Mono basis (verbatim): Synthflow documents no dual-channel option
 - **Millis AI**
   - List recent calls: `GET {base}/call-logs` (US `api-west`, EU `api-eu-west`; param `limit`) → `histories[].session_id`
   - Fetch recording: `GET /call-logs/{session_id}` → `recording.recording_url`
@@ -3116,10 +3338,11 @@ All of it is listed here so the supported set stays exact.
 - **Twilio dual-channel edge behaviour**: the exact 400-on-unavailable and
   conference channel-ordering guarantees stand on prior notes, carried forward
   rather than re-read from the spec this pass.
-- **Synthflow / Regal Twilio-URL dual-channel trick**: because their
-  `recording_url` is a Twilio URL, `?RequestedChannels=2` *might* yield stereo,
-  but neither vendor documents or guarantees it; unconfirmed until tested against
-  a live account.
+- **Regal Twilio-URL dual-channel trick**: because its `recording_url` is a
+  Twilio URL, `?RequestedChannels=2` *might* yield stereo, but Regal does not
+  document or guarantee it; unconfirmed until tested against a live account.
+- **Synthflow recording endpoint**: written from Synthflow's documentation
+  (December 2026), which names no audio format; not tested against a live account.
 
 Also researched, login-gated or SPA-only docs or transcript-only APIs:
 Hume EVI, Infobip, Parloa, Sierra, Decagon, PolyAI, Voiceflow, Cognigy,
@@ -3252,17 +3475,33 @@ these rules (every onset, every gap, every tail).
 |---------------------------|---------|---------|--------|
 | `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended in the scan walk | inside LiveKit 0.5 s, Pipecat 0.8 s, Vapi 0.4-0.8 s; value tuned on the dev set |
 | `speech_range_db` | 30 dB | a frame further than this below the channel's own speech peak (99.5th percentile) is not speech; `None` turns it off | tuned on the dev set |
-| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
+| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed; both are judged on all the time in which both voices are heard, from the start until one of them gives up the floor: the speech after a short pause counts, the pause does not. An agent that starts in a pause of the caller is judged on its reported overlap, that pause included; one that starts within the detector's tail pad (0.15 s) after a caller sound is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
 | `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
-| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
+| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is a note, not listed: right for a "stop", wrong for a "yes". It is listed when the sound has no voice's pitch (`min_voiced_share`), or when the stop is a slow yield | tuned on the dev set |
+| `same_start_sec` | 0.2 s | an agent that begins no later than this after the caller had not yet heard the caller; if it then stops within `yield_ok_sec` it gave way, and is not listed | the shortest gap taken for a reaction to speech (Heldner and Edlund 2010) |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this, counted from any word of the cut-in, is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
-| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
+| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it. The same holds for a longer pause of the agent that is not a stop (below) | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
-| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
+| `min_voiced_share` | 0.10 | a caller sound over the agent in which less than this share repeats at a voice's pitch is a noise on the line: listed if the agent stopped for it, otherwise not; `None` turns it off | noise reaches 0.10; about 99 in 100 clips of real speakers are above 0.33, and 3 of 3,483 were under 0.10. A word can end without a pitch, so the whole sound is judged, not the part under the agent |
+| `noise_max_sec` | 1.5 s | a caller sound longer than this stays listed even without a pitch: a whisper has none either | a cautious limit, not tuned |
+| `noise_over_floor_db` | 20 dB | a caller sound closer than this to its channel's background stays listed: the background hides the pitch of a real voice | without it 6 of 126 real spoken events in noise 10 dB down were lost; with it none |
+| `pitch_share` | 0.20 | caller sound closer than `noise_over_floor_db` to its background, of which less than this share around a moment (0.25 s to each side) repeats at a voice's pitch, is noise and not the caller; `None` turns it off | in one street recording 0.13 or less had a pitch, in words spoken over it 0.21 or more |
+| `pitch_background_max` | 0.20 | where the background itself has more pitch than this (a cafe), or is steady, nothing is left out so | the street recording measured 0.02, at most 0.20 in one call; a cafe 0.23 or more |
+| `pitchless_min_sec` | 0.30 s | a stretch without a pitch shorter than this is kept: an "s" or a "t" has none either | a cautious limit, not tuned |
+| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event, unless the second is a talk-over of its own: the agent stopped, or the caller's turn ended, between the two, and each has `min_overlap_sec` of both voices | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
+
+One rule says whether the agent stopped, and it decides where a talk-over ends,
+how long it is and whether the agent's next sound starts a new one. A silence is
+a stop only if it is longer than `burst_bridge_sec` and the scorer's
+`yield_hangover_sec` (0.20 s) of it is left after the detector's tail pad
+(0.15 s): about 0.35 s in all. A shorter silence is a pause. Low sample rates
+need this: at 8 kHz a soft "s" is lost and looks like a silence of 0.3 s, and
+the call must read the same as at 16 kHz. A lost sound longer than that still
+reads as a stop.
 
 A response gap ends when the caller speaks again for longer than
 `backchannel_max_sec`, not only when the agent replies. Gap, yield and stop
@@ -3300,6 +3539,58 @@ to change a timing result and needs `faster-whisper`, so it is not used. Where
 a missed quiet interruption matters, score the moment with `hotato check`
 or `--expect yield`, which does not use the scan listing.
 
+The other half is a stop for one short word (up to 0.5 s). It is shown ("the
+agent stopped for one short word, not counted: right if it was a "stop", wrong
+if it was a "yes" or an "mm-hm"; listen at 2.00 s", `short_stops` in the JSON)
+and never counted. Until 2.11.3 it was a warning. On test calls with a
+Pipecat agent on its default settings, that warning came up on stops
+for a "stop" or "no", which were right, and on stops for a "yes" or
+"right", which were wrong: it did not tell the two apart. So a wrong stop for
+one word is no longer an incident by itself. The silence after it still is.
+To hold the agent to such a moment, listen and pin it by its time: `hotato pin
+--stereo call.wav --onset 2.00 --expect hold --id one-word --out contracts`.
+
+With a transcript that has times, `hotato check call.wav --words FILE` counts such a
+stop when the caller only agreed, and leaves out one for other words. On the same 57
+calls, with the words the agent's own recogniser heard, 26 of 41 wrong stops for an
+agreement were found, against 9 from sound alone, and no further good turn was
+flagged. The caller there says only "yes" or "right" to agree and "stop" or "no" to
+interrupt, so real calls will do worse. The rules and their limits are in
+[docs/AUTOPSY.md](docs/AUTOPSY.md#with-the-callers-words---words-file).
+
+An answer begun too early is shown the same way. When the agent first speaks
+0.5 to 2.0 s after the caller stopped (later is a slow reply), the caller goes on
+over it within 1.5 s and for 1 s or more, and the agent stops within 0.5 s of that
+and stays quiet for 0.5 s, the report says "the agent may
+have answered before the caller had finished, not counted: it began in a pause
+and stopped when the caller went on; listen at 1.80 s" (`pause_starts` in the
+JSON). On the same test calls it marked some of the times the agent cut into a
+caller's pause, missed others, and marked no other moment. It is not an incident
+because a caller who had finished and cuts in at once looks the same, and no such
+caller was in those calls.
+
+### Keypad tones
+
+A caller who presses keys makes telephone keypad tones (DTMF): one of four low
+and one of four high frequencies at once. `src/hotato/_keypad.py` looks for them
+on the caller's channel before the activity threshold is set, in windows of
+40 ms. Two strong frequencies are not enough: the whole wave must be the sum of
+those two steady tones, but for a common change in level, clipping, a constant
+offset of the line, the noise a telephone codec adds, and noise as loud as the
+line has around it. What is left must not repeat at a voice's pitch. Only the
+samples of the tone are taken out, so speech right beside it keeps its level.
+The report gives the times (`keypad_tones` in the JSON) and never the keys,
+which can be a card number.
+
+In doubt it is speech. Keypad tones that went through strong compression, such
+as Opus at 48 kbit/s or less, are still taken for speech, and so are tones under
+a voice or in loud changing noise: they can still give a false interruption. A
+tone that went through two different telephone codecs in turn (mu-law and A-law)
+is mostly taken for speech too, because what they leave over is as loud as a
+quiet voice under the tone. A voice more than about 36 dB quieter than the tone
+over it can be lost with the tone. `hotato check --onset`, `--score-yield` and
+saved tests do not look for tones and count them as sound.
+
 ### When a recording is not judged
 
 `src/hotato/signal_check.py` asks, for every two-channel recording, whether each
@@ -3312,7 +3603,47 @@ nothing.
 |---|---|---|
 | a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded. A party who talks nearly all the time fills that part too: when it repeats at a voice's pitch (80 to 400 Hz) it is speech, and the 2nd to 8th percentile is read instead. Also when the background itself, though not a voice, was counted as talking |
 | a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
-| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. Without `--onset`, a quieter copy is taken out and the call is judged on what is louder than it. The fault is reported with its level |
+
+A lasting sound with a pitch behind a voice, such as other people talking or a hum,
+passes the noise test. The call carries the warning `background_sound`, for the caller
+or the agent, when no fault above and no left-out noise was found on that channel and
+all of this holds: the recording has at least 5 s; the quiet half-seconds are at least
+6 dB under the loud ones; in at least 95% of the recording there is sound at most 22 dB
+under the loud parts and at most 6 dB under the quiet ones, and above -60 dBFS; at least
+15% of the quieter sound has a voice's pitch; and at least a quarter of it was counted
+as talking. The findings, their severity and the exit code stay, and the call can be
+pinned only when you name the time yourself with `--onset`. The level in the warning
+compares the loud and the quiet half-seconds; in 201 of the 234 warned calls below it was
+within 2 dB of the true gap between the speaker and the background sound.
+
+Measured in December 2026 on calls mixed by a program: the voices of the bundled calls,
+7 to 16 s, 8 kHz, with a hum or other voices 8 to 20 dB under the caller or the agent for
+the whole call. "Changed" means that an incident came, went or moved by more than 0.3 s.
+The last column counts the changed calls that got neither this
+warning nor any other fault described in this section.
+
+| Sound | Behind | Calls | Changed | This warning | of these changed | Changed and no fault named |
+|---|---|---|---|---|---|---|
+| none | - | 80 | 0 | 0 | 0 | 0 |
+| a hum of 60 to 300 Hz | caller | 200 | 95 | 48 | 47 | 28 |
+| a hum of 60 to 300 Hz | agent | 200 | 76 | 79 | 63 | 3 |
+| 3 to 32 voices with their own pauses | caller | 160 | 137 | 31 | 30 | 82 |
+| 3 to 32 voices with their own pauses | agent | 160 | 110 | 26 | 25 | 64 |
+| 3 to 32 voices, pauses cut out | caller | 160 | 88 | 24 | 24 | 24 |
+| 3 to 32 voices, pauses cut out | agent | 160 | 83 | 26 | 25 | 8 |
+
+**hotato named no fault in 178 of the 418 calls that other voices had changed, and in 31
+of the 171 that a hum had changed. So no warning does not mean a quiet room, and nothing
+about the sound stops you from pinning a finding of such a call: listen to it first.**
+Some of these calls still got the notice that the two channels may be swapped. Voices that
+pause are missed most when there are few: with three, 67 of 68. The hum of 60 Hz made for
+this table never got this warning, because its pitch is lower than a voice's; of the 34
+such calls that it changed, 27 got one of the other faults.
+
+This warning never appeared on 1,600 channels without a crowd or a hum, among them people
+who hardly pause and steady noise. Singing, music under the voice and a very echoing room
+can give the warning. It has not been measured on real calls.
 
 The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
 synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
@@ -3325,13 +3656,44 @@ copy 20 dB down or more passes that test. A call in which nothing was found afte
 a copy was taken out is "not judged" at any level, because the copy may be what
 hid it. The same goes for one in which only silences were found.
 
-What this does not catch: noise that comes and goes, such as loud typing (peaks
-15 dB under the voice) or passing traffic. It can hide a talk-over or make one up
-with no warning, because its level moves the way speech does. Typing right before
+Traffic behind the caller comes and goes as speech does, so its level cannot tell
+the two apart. Its pitch can: a voice has one. Sound near the caller's background
+without a pitch is left out (`pitch_share` above), and the call says how many
+seconds were (`noise_left_out`; its `left_out` lists where, in seconds). A whisper goes with it, so such a call is
+no pass: without a finding that counts it is "not judged". That is the price: of
+87 test calls with a Pipecat agent, some with street noise put in, 9 are not judged
+for this reason alone, and in 5 of the 9 less than 2 s were left out. `hotato check --onset` and saved tests count all
+sound on the caller's channel, so such a call can be pinned only at a moment you
+name. On 57 test calls with a Pipecat agent the findings that match no fault fell
+from 34 to 8, and the bad turns found rose from 14 to 15 of 73 (measured in
+December 2026 on the development code after 2.11.1, before and after this change).
+
+It was set on one street recording and then checked on others: 96 made calls a
+place, a real voice cutting in 10 and 16 dB above the noise. "Kept" counts the
+cut-ins listed over a quiet background that are still listed over the noise.
+
+| Noise behind the caller | Kept, before and after | Overlaps listed elsewhere, before and after |
+|---|---|---|
+| street | 75 and 76 of 80 | 150, 11 |
+| park | 72 and 73 of 78 | 157, 117 |
+| square | 73 and 72 of 80 | 157, 117 |
+| metro | 72 and 73 of 78 | 146, 127 |
+| bus | 73 and 73 of 80 | 121, 121 |
+
+So it helps most in a street, less elsewhere and not on a bus. Over a phone line
+(300 to 3400 Hz, 8 kHz) less traffic is heard as talking to begin with, and it
+changes little. Whispers have no pitch and are lost more often: in the street 75 of
+78 were kept before and 35 after. Every such call said that noise was left out or
+that it was not judged.
+
+What this does not catch: noise with a pitch (voices, music), noise more
+than 20 dB above the background, one car on an otherwise steady line, noise on a
+channel where the caller says nothing with a pitch, and loud typing (peaks 15 dB
+under the voice). It can hide a talk-over or make one up
+with no warning. Typing right before
 the caller cuts in can put the start of the talk-over up to 2.7 s too early: a key
 press and a short word ("no, no") last about as long, and dropping both would lose
-real interruptions. A caller who starts in a breath of the agent's of about 0.2 s,
-and is then talked over, can also be missed.
+real interruptions.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.
@@ -3343,14 +3705,25 @@ What "not judged" does:
   With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
 - `hotato check FILE --onset SEC --expect yield|hold` still prints the timing it
   measured. A pass becomes "not scorable" with the reason and exits 2; a fail
-  stays a fail, exits 1 and carries the warning.
+  stays a fail, exits 1 and carries the warning. When the caller's voice is found on
+  the agent's channel, a passed `hold` is measured again with that leak silenced. If the
+  agent then stops, the pass is "not scorable", exit 2, because the leak may be what was
+  counted as talking on. An agent that did go on is sometimes
+  not judged either, when it goes on about as quietly as the leak or pauses briefly.
+  `hotato contract verify --replay` does not make this check. A failed `yield` stays a fail for that reason: such an agent did not
+  stop. With the crosstalk warning, listen before you believe a failed `yield`. A leak
+  can be found when at least 0.5 s of it, counted over the whole recording, is loud
+  enough to hear and the agent is silent in at least 40% of that. If the agent talks over
+  more of it, or the leak sounds dull or echoes, it can be missed without a warning, and
+  a `hold` can pass an agent that stopped.
 - A folder check lists the call as `[not judged]`, apart from `[clean]` and from
   `[silence only]` (one mixed channel, where only silences can be measured). The
   call leaves the Voice Stability Score unless it holds a critical incident.
   `--fail-on` exits 2 for it.
 - The page, the folder report and the `--handoff` file say "not judged" too.
-- A call with crosstalk cannot be pinned, because the contract scorer measures
-  the raw channels and would count the copy as speech.
+- `hotato pin` refuses a call in which crosstalk is found, because the contract scorer
+  measures the raw channels and would count the copy as speech. `hotato contract create`
+  does not refuse it.
 
 ### Step 1, per-frame RMS
 
@@ -3454,16 +3827,22 @@ hotato's own layer, refuses it when all three hold:
  `onset_min_run_sec`;
 - it is shorter than `PAUSE_MAX_SEC`, 0.70 s;
 - when the agent comes back the caller's turn is over: the caller is silent, in
- a silence long enough to end a turn by `turn_end_silence_sec`.
+ a silence long enough to end a turn by `turn_end_silence_sec`. The last 0.20 s
+ of the caller's sound counts as over (`PAUSE_TAIL_SEC`) when the agent talks on
+ past it, so a next sentence that begins while a "right" is still dying away is
+ no stop. A sound on the agent's channel that ends with the caller's does not
+ count as talking on: it can be the caller's own voice, leaked.
 
 The search then goes on from where the agent came back, so a yield later in the
 window is still found, and `time_to_yield_sec` and `talk_over_sec` are measured
-to that later point. An agent that comes back while the caller is still talking
-did stop for the caller: still a yield. A silence that runs to the end of the
+to that later point. An agent that comes back while the caller still talks for
+longer than that did stop for the caller: still a yield. A silence that runs to the end of the
 recording is still a yield.
 
 0.70 s is the silence that ends a turn in the scan layer
-(`ScanConfig.turn_end_silence_sec`). It was not fitted to the clips below.
+(`ScanConfig.turn_end_silence_sec`), and 0.20 s is the shortest time taken for a
+reaction to speech (`ScanConfig.same_start_sec`). Neither was fitted to the clips
+below.
 
 `signals.pause` is present only when a pause was refused. It lists each one and
 keeps the reading it replaced (`counted_as_yield`).
@@ -3474,7 +3853,8 @@ transcript are scored without it.
 Measured on moments of the AMI Meeting Corpus: people talking to people. The
 labels were mined from the word timings and not reviewed by a person, and one
 speaker is in both halves. The script that mined them is not in this repository.
-Each cell is how many read as a yield:
+The table was made before the 0.20 s was added. Each cell is how many read as a
+yield:
 
 | Moments | Step off | Step on |
 |---|---|---|
@@ -3483,9 +3863,9 @@ Each cell is how many read as a yield:
 | Holds, 6 other meetings, scored once afterwards | 82 of 113 | 48 of 113 |
 | Real yields, same other meetings | 40 of 43 | 40 of 43 |
 
-**What it does not fix.** 48 of those 113 holds, and 4 of the 7 in
+**What it does not fix.** 48 of those 113 holds, and 3 of the 7 in
 `corpus/real`, still read as a yield. Their silences last 0.70 s or longer, or
-end while the caller is still making a sound, and timing alone does not separate
+end while the caller is still talking, and timing alone does not separate
 them from a real stop. The other side of the rule: an agent that is cut off for
 under 0.70 s by a caller who has already finished now passes a hold.
 `signals.pause` still shows it.
@@ -3745,7 +4125,7 @@ artifacts, never audio energy.
  agent said "your refund is on its way" *and* the `issue_refund` span is in
  the trace.
 - **Deterministic, no model.** Every `assert.v1` kind is a regex, checksum,
- or span/dict lookup (`docs/ASSERTIONS.md`); every result carries
+ or span/dict lookup (`src/hotato/assert_.py`); every result carries
  `deterministic: true`, and `run_assertions` is byte-stable across repeated
  calls on identical input. The model-judged rubric lane is structurally
  quarantined in its own count and never blends in.
@@ -3769,7 +4149,7 @@ byte-identical conversation artifacts, pinned by
 **Where the five dimensions stand.** The dimensions (outcome, policy,
 conversation, speech, reliability) are scored lanes: each Failure Record
 carries all five, each with its own status and never a blended score
-(`docs/CARDS.md`, `src/hotato/failure_record.py`). Timing (the conversation
+(`src/hotato/failure_record.py`). Timing (the conversation
 and speech lanes) is the dimension family with a frozen physics benchmark:
 measurement error against rendered and hand-labelled ground truth
 (`docs/BENCHMARK.md`). Say-do (the outcome and policy lanes) is the
@@ -3819,6 +4199,15 @@ the `examples/` reference set, and the deliberately-bad `funnel-demo` set),
 prints a markdown table, and writes `benchmark-report/measurement-error.json`
 and `benchmark-report/measurement-error.md`.
 
+A command on this page that starts with `PYTHONPATH=src` runs the code in the
+checkout. To measure a release
+instead, clone its tag and let `uvx` run the package from PyPI:
+
+```bash
+git clone --depth 1 --branch v2.12.1 https://github.com/attenlabs/hotato && cd hotato
+uvx --from hotato==2.12.1 python -m hotato.benchmark
+```
+
 The harness is a standalone measurement tool you run against fixtures; the
 `hotato` CLI scores a single call or the battery.
 
@@ -3838,7 +4227,7 @@ worked example.
 From the source root, with Python 3 and no network or optional packages.
 Use a fresh output directory each time. These modes generate their own
 **synthetic** probes, independent of the frozen default battery. These are
-actual outputs here (Hotato 2.9.1, Python 3.12.3, Linux x86_64).
+actual outputs here (Hotato 2.12.1, Python 3.12.3, Linux x86_64).
 
 ```console
 $ PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-clean
@@ -4062,7 +4451,7 @@ that recording.
 
 **Read policy bounds accordingly: a margin under one hop (10 ms default)
 from the true value sits inside the scorer's quantization noise.** `hotato`
-surfaces that margin plainly (see `docs/FIX-PLANS.md`'s no-single-threshold
+surfaces that margin plainly (see [`docs/FIX-PLANS.md`](retired/FIX-PLANS.md)'s no-single-threshold
 rule, extended here to quantization); set bounds at least one hop from any
 value you need to hold.
 
@@ -4229,6 +4618,10 @@ with the version set to `"2"`; do not coerce nulls or bypass validation.
   "funnel": {...} | None,        # systemic pointer, fires only when both axes fail
   "exit_code": 0 | 1,            # 2.7 score bit, NOT the process status
                                  # (see Exit codes and errors below)
+  "process_exit_code": 0 | 1 | 2,  # printed JSON and envelope.json only:
+                                 # 0 pass, 1 fail, 2 not judged; the same
+                                 # with --no-fail, and for --demo, which
+                                 # itself exits 0
   "suite": "barge-in",           # run_suite only
 }
 ```
@@ -4275,7 +4668,7 @@ Each measured event:
   "fix": None | {                # set on failing events
     "fix_class": "config" | "engagement-control",
     "title": str, "detail": str,
-    "knob": str | None, "pointer": str | None,
+    "knob": dict | None, "pointer": str | None,
   },
 }
 ```
@@ -4409,8 +4802,10 @@ cfg = ScoreConfig(
 
 One threshold sits outside it: `hotato.pause.PAUSE_MAX_SEC` (0.70 s). An agent
 silence shorter than that is not a yield when the agent talks on after it and the
-caller's turn is already over. `run_single(short_pauses_yield=True)` turns that
-off and gives the reading of release 2.10 and earlier.
+caller's turn is already over, or is within `PAUSE_TAIL_SEC` (0.20 s) of its end.
+`run_single(short_pauses_yield=True)` turns that
+off and gives the reading of release 2.10 and earlier. A talk-over of more than
+0.815 s after the stop fails a yield test either way.
 
 `VADParams.backend` is `"energy"` (the deterministic reference behind every
 published number) or `"neural"` (an optional Silero VAD cross-check via
@@ -4678,6 +5073,9 @@ The `output.v1` required fields stay put: `tool`, `kind`, `schema_version`,
 MCP sets `report_path` to `""` (location withheld), omits `json_path` and
 returns `command: "hotato check"`, not the arguments, raw stderr or file
 links. Handoffs add `schema: "hotato.handoff.v1"` and `audio_included: false`.
+Their `not_counted` holds the moments that were heard and not counted as
+incidents (times and lengths, and the sentences to show): listen to them. With
+`--words`, a moment that the transcript settled is in `words.notes` instead.
 CLI `--handoff --format json` also gives the two output locations; send the
 files, not captured terminal output.
 
@@ -4711,7 +5109,7 @@ scoring path would have counted any failure under 2.7.0, otherwise 0. It is
 not a coverage check.
 For example, a labelled yield with a silent caller can keep a 1 even though
 it is now unjudged. Missing suite audio keeps a 0 if nothing else failed.
-A hold where the agent paused for under 0.70 s and went on keeps a 1: 2.7
+A hold where the agent paused for under 0.70 s and went on after the caller had finished keeps a 1: 2.7
 counted that pause as a yield and failed the hold. It now passes. A yield
 expectation on the same call now fails and gives a 1.
 The old bit depends on the scoring path **and the expectation**. For
@@ -4723,8 +5121,8 @@ if that evaluation failed and 0 if it passed. All now report the refusal.
 Use `summary.failed` for measured failures and `summary.not_scorable`
 (absent when zero) for coverage. A refusal never gets a fix or a regression.
 
-For a verdict use the CLI without `--no-fail`, the SDK's `result.passed`,
-or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
+For a verdict use the CLI without `--no-fail`, `process_exit_code` in its
+JSON, the SDK's `result.passed`, or `hotato.core.process_exit_code(env)` on a completed verdict envelope:
 1 for a measured failure, otherwise 2 for incomplete or empty coverage,
 otherwise 0. `--no-fail` returns 0 for completed scores without changing the
 field. The package-level `hotato.run_single` and `hotato.run_suite` are raw
@@ -4774,9 +5172,22 @@ both and `--replay-max-calls` caps that total.
 - The pairs where only A held and only B held, with the exact McNemar p-value.
 - A verdict: `b_better` or `b_worse` only when the interval excludes zero,
   else `no_difference_detected`. That is not proof the agents are equal: a
-  small suite rarely excludes zero, so add variants.
+  small suite rarely excludes zero, so pin more calls.
+- With `--variants`, take the interval and the p-value as too sure. They count
+  every variant as a call of its own, but the variants of one call tend to pass
+  or fail together. In a simulation of two equal agents, with 5 calls of 20
+  variants each that mostly agreed, a winner was named in about 7 of 10
+  comparisons instead of 1 in 20.
+  Variants show where an agent is fragile; many different calls show which
+  version is better.
 - `not_judged` when any trial is missing, unless one agent would still win with
-  every missing trial counted against it.
+  every missing trial counted against it; `no_trials` when none could be scored
+  on both.
+
+When the caller audio, the saved expectation or the pin changed between the two
+runs, the pair is left out of **both** rates. For variants the checksum is taken before each
+agent's own echo is added. A variant that could not be built is not a failure.
+The terminal, `ab.md` and `ab.json` give the reasons.
 
 Trials one agent could not complete (a recording that cannot be scored, or a
 call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
@@ -4817,7 +5228,8 @@ transcript, agent command, call id, file name or path.
 - `0` the comparison ran (without `--fail-on-worse` a worse B is not an error).
 - `1` with `--fail-on-worse`: B is worse and the interval excludes zero.
 - `2` unusable input (no contracts, a bad target, a bad `--confidence`), or no
-  verdict because recordings could not be judged. With `--fail-on-worse` also
+  verdict because recordings could not be judged, pairs changed or variants
+  could not be built. With `--fail-on-worse` also
   when agents did not complete enough trials for a verdict.
 
 No model is called and nothing leaves your machine except the replay itself.
@@ -4909,7 +5321,9 @@ Substitute your recording and onset. Use `--expect hold` for a backchannel.
 
 Non-dual-channel or unreadable files land in a "Skipped files" section
 with their reason (a mono mix can't attribute talk-over), and the run
-continues.
+continues. A subfolder that cannot be read stops the run and is named (exit 2);
+only folders that a system keeps for itself on a drive, such as `lost+found` or its
+trash, are passed over. A linked subfolder (symlink) is not followed; a note says so.
 
 ## Flags
 
@@ -5017,7 +5431,8 @@ Change the setting, re-capture the same scenario, and score the new take at
 the same moment with the same label:
 
 ```bash
-hotato check new-take.wav --onset 42.18 --expect yield
+hotato check new-take.wav --onset 42.18 --expect yield \
+    --max-talk-over 0.6 --max-time-to-yield 1.0
 ```
 
 ```
@@ -5048,10 +5463,9 @@ jobs:
       - run: hotato prove --contracts tests/hotato
 ```
 
-`hotato prove` exits 1 on a regression, failing the job, and exits 2 when
-the run could not tell anything: an empty `tests/hotato` directory, or
-contracts whose every event is not scorable. Both read red -- a proof of
-nothing is refused. Already running pytest? See [PYTEST.md](PYTEST.md). The
+`hotato prove` exits 1 on a regression, failing the job, and also when any
+contract cannot be scored; it exits 2 on an empty `tests/hotato` directory.
+Both read red -- a proof of nothing is refused. Already running pytest? See [PYTEST.md](PYTEST.md). The
 richer PR check with a sticky results comment is in [CI.md](CI.md).
 
 ## Use Hotato when
@@ -5097,13 +5511,15 @@ swapped.
   `hotato pin` follows it.
 
 Every `hotato check` report, folder `hotato scan` report and `hotato scan
---stereo` result states the mapping it used and why: a terminal line such as
+--stereo` result holds the mapping it used and why, as a `channel_mapping`
+block in the JSON (`caller_channel`, `agent_channel`, `caller_side`,
+`agent_side`, `source` = `default` or `flag`, `why`, `swap_check`) and a row in
+the HTML report. The terminal shows it when you choose the channels yourself,
+and with `hotato check --verbose`:
 
     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
 
-a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
-`caller_side`, `agent_side`, `source` = `default` or `flag`, `why`,
-`swap_check`), and a row in the HTML report. A one-channel recording reports
+A one-channel recording reports
 `caller_channel: null`: the caller and the agent are not separated.
 
 `source` is `browser-toggle` only in a report made on the hotato.dev/try page
@@ -5352,12 +5768,12 @@ Check one call recording, or every recording in a folder, with zero config. A fo
 
 Arguments: `recording`.
 
-Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--caller-channel`, `--agent-channel`, `--handoff`, `--no-call-id`, `--include-audio`, `--embed-audio`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--score-yield`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
+Flags: `--fail-on`, `--demo`, `--cost-config`, `--otel`, `--otel-endpoint`, `--trace`, `--words`, `--caller-channel`, `--agent-channel`, `--handoff`, `--no-call-id`, `--include-audio`, `--embed-audio`, `--no-audio`, `--stack`, `--platform`, `--from`, `--agent-id`, `--call-id`, `--format`, `--brief`, `--verbose`, `--caller`, `--agent`, `--aligned`, `--onset`, `--expect`, `--max-talk-over`, `--max-time-to-yield`, `--out`, `--trust-only`, `--rank`, `--all`, `--explain`, `--diagnose`, `--fix-plan`, `--assistant-id`, `--config`, `--dump-frames`, `--score-yield`, `--no-fail`, `--min-gap`, `--top`, `--state`, `--diarize`, `--diarizer`, `--egress-opt-in`.
 
 Exit codes:
 
 - `0`: the recording was analyzed (incidents listed, possibly zero, and the report written), scoring completed with --no-fail (recordings not judged are named on stderr), or the no-argument quick start was printed
-- `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV with --out (HTML, Markdown or CSV) or --onset failed its score (default expectation: yield); or --explain produced an attribution or refusal
+- `1`: with --fail-on LEVEL, an incident at or above that level (critical or warning) was found; check WAV failed the score of one moment (--onset, --score-yield --out or --format csv; default expectation: yield); or --explain produced an attribution or refusal
 - `2`: usage error or unusable input (an unreadable file, a bad --cost-config, a FLAC/Ogg/Opus/mp3/m4a with no ffmpeg on PATH, or a two-channel recording the input-health gate refuses -- identical channels or a silent channel, as in hotato check --trust-only), cross-channel leakage when gating a verdict, a recording not clear enough to judge in which nothing was found (the report is still written; with --fail-on, nothing at that level) or which passed its --onset or --out score, or, on a FOLDER with --fail-on, any file that could not be analysed or judged (named on stderr), even when the others are clean
 
 Example:
@@ -5385,7 +5801,7 @@ Exit codes:
 Example:
 
 ```bash
-hotato pin apx-cc33f46fad58
+hotato pin apx-6b6440627a76
 ```
 
 <a id="hotato-scan"></a>
@@ -5729,7 +6145,6 @@ Exit codes:
 Example:
 
 ```bash
-hotato mock init toolmock.json
 hotato mock init toolmock.json --format json
 hotato mock serve toolmock.json --format json
 ```
@@ -6113,8 +6528,7 @@ lifecycle, three structural differences.
 
 ## Property by property
 
-The hosted platforms (LangSmith, Langfuse, Phoenix, LangWatch, and the
-voice-specific tools) are capable products: many support deterministic code
+Hosted platforms, including tracing and voice-specific tools, are capable products: many support deterministic code
 evaluators, datasets, experiments, human review, and self-hosting. This table
 compares default properties, not a caricature, and it is honest about where a
 managed platform is the stronger fit.
@@ -6149,9 +6563,9 @@ A hosted platform is often the faster path if you need mature multi-user
 collaboration, a persistent searchable trace explorer with saved views,
 built-in dataset and prompt management, or vendor-operated execution at high
 concurrency. hotato is deliberately local and CLI-first; those surfaces are
-limited today. The two compose: pass a hosted platform's OTel export to
-`hotato check call.wav --otel` and keep the deterministic test and release-evidence
-layer on your own machine.
+limited today. The two compose: pass a hosted platform's exported trace file to
+`hotato check call.wav --otel trace.json --out report.html` and keep the
+deterministic test and release-evidence layer on your own machine.
 
 ## The layer hotato is not
 
@@ -6165,8 +6579,7 @@ exactly what `hotato pin` pins and `hotato prove` re-verifies.
 
 ## Next to a platform's built-in testing
 
-Some voice platforms (Vapi, Retell, ElevenLabs Agents) offer their own
-test or simulation features. hotato does not replace them. It adds a second,
+Some voice platforms offer their own test or simulation features. hotato does not replace them. It adds a second,
 separate measurement.
 
 - It measures turn timing from the audio itself.
@@ -6200,7 +6613,7 @@ shows that one setting could not fix both calls, in that one run. Any stack, tun
 pass the same fixtures. hotato publishes fixtures and reproduction steps: a
 record you can run yourself, not a scoreboard.
 
-The full loop, command by command: `docs/LIFECYCLE.md`.
+The full loop, command by command: [`docs/GETTING-STARTED.md`](GETTING-STARTED.md).
 
 
 ================================================================================
@@ -6946,7 +7359,7 @@ first when deciding how much to trust any single piece below.
 - **Bundled demo** -- two bundled calls an agent fails (a synthesized
   talk-over and a recorded provider-default call), scored offline in under a
   minute, one command. `hotato check --demo --all` ·
-  START.md
+  [`GETTING-STARTED.md`](GETTING-STARTED.md)
 - **Recorded provider-default battery** -- 12 scripted calls against a
   live voice agent on default settings; a missed interruption and a false
   stop fail in the same run.
@@ -7151,7 +7564,12 @@ FILE: docs/FIX.md
 # Which setting to check
 
 `hotato check` finds where your voice agent cut a caller off.
-Add `--platform` and each incident gets one "first setting to check" line: the setting, the direction, a suggested value, and why.
+Add `--platform` to see the first setting to check, the direction, a suggested value, and why.
+If the channels look swapped and the caller's side is unknown, the times stay the same but advice waits.
+Check the recording and run again with `--caller-channel left` or `--caller-channel right`.
+If background sound counted as speech on either channel, listen to the moment first.
+The times and severity stay, but no setting is suggested even if you name the caller's channel.
+Noise that the scanner left out does not block advice, and `--onset`, where you name the moment yourself, still names a setting.
 
 ```bash
 hotato check call.wav --platform vapi
@@ -7165,7 +7583,7 @@ hotato check call.wav --platform vapi
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
 - The HTML report shows the same line on each problem card, with a link to the platform's doc.
-- `--format json` carries it as a `fix` list on each incident.
+- `--format json` carries it as a `fix` list on each incident. When advice is withheld, the list is empty and `channel_mapping.advice_withheld` explains why.
 
 ## From your live config
 
@@ -7331,7 +7749,7 @@ hotato check --rank [run 1]: fdx-02-barge-in-talk-over.example.wav
   most likely failure (top-ranked candidate):
     [1] t=2.01s overlap_while_agent_talking  overlap=2.59s  agent went silent after 2.74s
   next: label it (use --expect hold instead if the agent was right to keep talking):
-    hotato pin '.hotato/investigate-state.json#1' --expect yield
+    hotato pin --promote '.hotato/investigate-state.json#1' --expect yield
   state remembered at: .hotato/investigate-state.json
 ```
 
@@ -7766,10 +8184,16 @@ with `patch -p1 < improve.patch` or `git apply`, then re-run
 `hotato prove --contracts DIR --replay-agent TARGET`.
 
 The loop stops after `--rounds` (default 5), when the proposer has nothing
-more, or when every trial holds. The report states the final A/B interval from
-[`hotato ab`](AB.md); with few trials a gain may be luck, so add
-`--variants` (and `--noise` to add acoustic scenes to the variants, see
-[REPLAY.md](REPLAY.md)). The `improve` extra adds no dependency.
+more, or when every trial that could be scored holds. The report states the final A/B interval from
+[`hotato ab`](AB.md); with few calls a gain may be luck, so pin more calls.
+`--variants` (and `--noise`, which adds acoustic scenes to them, see
+[REPLAY.md](REPLAY.md)) tries each call in more ways, but makes the interval
+[too sure](AB.md#what-it-reports). A round is kept only if it was tested on the
+same trials, holds a larger share of them, and holds no fewer of those that
+were judged before. A trial that the best config completed and the new one did
+not counts as failed. The calls
+that chose a config cannot prove it: compare both versions with `hotato ab` on
+calls that were not in the suite. The `improve` extra adds no dependency.
 
 
 ================================================================================
@@ -7983,18 +8407,21 @@ from that validated fetch, not the raw payload.
 
 For **livekit / pipecat**, the recording lands in *your* infra, so the
 event carries the locator directly: `recording_url` (downloaded) or
-`recording_path` (read locally). A Pipecat event is whatever you emit:
+`recording_path` (read locally). A Pipecat event is whatever you emit, for
+example this `event.json`, saved beside `captured.wav`:
 
 ```json
 { "recording_path": "captured.wav" }
 ```
 
-Or skip the payload entirely with a direct id:
+Vapi and Twilio also take a direct ID instead of an event. A local
+`recording_path` is read only from the directory named in `HOTATO_INGEST_DIR`;
+run the last command in the directory that holds the recording:
 
 ```bash
 hotato ingest --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_API_KEY
 hotato ingest --stack twilio --recording-sid RE... --format json       # + TWILIO_*
-hotato ingest --stack pipecat --event event.json                        # local file
+HOTATO_INGEST_DIR="$PWD" hotato ingest --stack pipecat --event event.json
 ```
 
 ### Deepgram Voice Agent: the agent's own recording and event log
@@ -8220,8 +8647,7 @@ the other mixed stacks require it explicitly.
 hotato also pulls Telnyx (dual), Ultravox, Vocode, Millis and Cartesia
 (mixed).
 
-Ingestion standards: OpenTelemetry traces (OTEL.md,
-TRACE.md) feed the say-do assertions without audio. Any
+Ingestion standards: OpenTelemetry traces ([OTEL-VOICE-CONVENTIONS.md](OTEL-VOICE-CONVENTIONS.md)) feed the say-do assertions without audio. Any
 two-channel WAV, from SIP or any other source, scores with `hotato check`.
 
 ## Unconfirmed fields
@@ -8505,13 +8931,9 @@ prints `not pinnable: latency spike (silence timing)`
 instead: a yield/hold test measures what the agent does when the caller cuts
 in, so it cannot stand in for a silence.
 
-```bash
-hotato pin --promote .hotato/investigate-state.json#1 --expect yield
-```
-
-Use the number of a barge-in or talk-over row; the output prints the command
-only for those. Pinning any other row is refused with the rows that can be
-pinned (the rule is in `hotato.incident_actions`).
+The scan below prints a pin command for barge-in and talk-over rows only.
+Pinning any other row is refused with the rows that can be pinned (the rule is
+in `hotato.incident_actions`).
 
 The one decision that stays with you: which candidate is a bug, and whether
 the agent should have *yielded* (stopped) or *held* (kept talking through a
@@ -8631,7 +9053,7 @@ machine unless you pull it from your own stack
 - [CONTRACTS.md](CONTRACTS.md) -- the failure-contract bundle.
 - [TRUST.md](TRUST.md) -- the input-health scorability gate.
 - [RECAPTURE.md](RECAPTURE.md) -- the stronger, signed fresh-recapture claim.
-- CONVERSATION-TEST.md, SUITE-RUN.md -- the conversation-QA path.
+- [SIMULATE.md](SIMULATE.md) -- scripted callers and checks on what the agent did.
 
 
 ================================================================================
@@ -8742,6 +9164,8 @@ hotato judge assert --assertions asserts.yaml --stereo call.wav
 ```
 
 These are exact checks on a transcript, a trace or the call timing, and exit 1 when one fails.
+
+When `hotato check` refuses the recording, assertions on its timing are INCONCLUSIVE and say why. An assertion that depends on them through `when` or a formula has no result either; one that the transcript or the trace decides alone keeps it. INCONCLUSIVE alone keeps exit code 0; `--inconclusive-policy fail` turns it into 1.
 
 ## Calibrate
 
@@ -9082,7 +9506,8 @@ The browser opens already signed in, on the demo workspace: calls with their
 timelines, failing calls to pin, test runs and alerts. Open a failing call,
 press **Add to test set**, then **Run test set**: the pinned failure becomes a
 CI contract. Stop it with Ctrl-C; the next `hotato ui` picks up where you left
-off.
+off, and so does `hotato ui --demo`. For a new set of demo calls, start with an
+empty folder: `hotato ui --demo --dir demo2`.
 
 Plain `hotato ui` starts with your own empty project. Its first call is one
 command away: in the folder where `hotato ui` runs, `hotato check --demo`
@@ -9175,8 +9600,8 @@ fills a second organisation, "Demo workspace", with the hosted demo's content:
 two projects on two stacks, production calls from the bundled recordings with
 their alerts, and three finished test runs. The browser lands on its first
 project. Your own workspace and its calls are left as they are; switch between
-them with "Switch project". Running `--demo` again refreshes the demo data in
-place.
+them with "Switch project". Running `--demo` again opens the demo workspace as
+you left it.
 
 ## Console network
 
@@ -9247,9 +9672,9 @@ the small sample files in `tests/fixtures/import/`.
 
 `hotato import <tool> <file or folder>` takes a saved export, or `--api` to
 fetch with your own key. It writes one scenario (a scripted caller) and one test
-per source test, plus rubrics (model-judged checks) and a report. Every field
+per source test with a success condition, plus rubrics (model-judged checks) and a report. Every field
 with no hotato equivalent is listed in `import-report.json` with its value and
-the reason. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
+the reason. Tests without a success condition go under `incomplete/`. Field-by-field maps for each tool: [IMPORT.md](IMPORT.md).
 
 The importers are built from each vendor's published formats, not run against
 live accounts.
@@ -9338,7 +9763,7 @@ mapped 20 source field(s):
   flow[].edgeCases[].prompt -> scenario goal.target + test caller.goal
   flow[].expectations -> test rubric lane + checks/*.rubrics.json
   flow[].folder -> test and scenario name (prefix)
-  flow[].graph -> scenario caller.script + success_criteria
+  flow[].graph -> scenario caller.script + test rubric lane + checks/*.rubrics.json
   flow[].happyPath.environment -> test caller.persona + personas/*.json
   flow[].happyPath.expectations -> test rubric lane + checks/*.rubrics.json
   flow[].happyPath.openingLine -> scenario caller.script
@@ -9391,12 +9816,11 @@ hotato import coval tests/fixtures/import/coval/test-set.csv --out hotato-tests/
 imported 3 test(s) from coval (tests/fixtures/import/coval/test-set.csv)
   2 scenario(s) in hotato-tests/coval/scenarios/ and test(s) in hotato-tests/coval/tests/, listed in hotato-tests/coval/suite.json
   1 incomplete, not in the suite (no success criterion hotato can judge): hotato-tests/coval/incomplete/; add one in the source and import again
-mapped 5 source field(s):
+mapped 4 source field(s):
   rows[].expected_behaviors -> test rubric lane + checks/*.rubrics.json
-  rows[].input -> scenario goal.target + test caller.goal
-  rows[].metadata -> scenario variables + test caller.facts
-  rows[].priority -> scenario variables + test caller.facts
-  rows[].type -> scenario goal.target + test caller.goal
+  rows[].input -> scenario goal.target + test caller.goal + scenario caller.script + incomplete/*.json (a draft, not a test yet)
+  rows[].metadata -> test caller.facts
+  rows[].priority -> test caller.facts
 NOT mapped (1 source field(s); values in import-report.json):
   rows[] (1x)
 report: hotato-tests/coval/import-report.json
@@ -9426,22 +9850,18 @@ hotato import vapi tests/fixtures/import/vapi --out hotato-tests/vapi
 imported 4 test(s) from vapi (tests/fixtures/import/vapi)
   4 scenario(s) in hotato-tests/vapi/scenarios/ and test(s) in hotato-tests/vapi/tests/, listed in hotato-tests/vapi/suite.json
   2 deterministic check(s) in hotato-tests/vapi/assertions.json
-mapped 22 source field(s):
-  eval[].messages -> scenario caller.script + checks
+mapped 18 source field(s):
   eval[].messages[].content -> scenario caller.script
-  eval[].messages[].judgePlan.content -> assertions[] (phrase) + case.success_criteria
+  eval[].messages[].judgePlan.content -> assertions[] (phrase) + test rubric lane + checks/*.rubrics.json
   eval[].messages[].judgePlan.model.messages -> test rubric lane + checks/*.rubrics.json
   eval[].messages[].judgePlan.toolCalls -> test tool_call checks + scenario agent_mock.tools
   eval[].name -> test and scenario name
   personality[].assistant.firstMessage -> scenario caller.script
-  personality[].assistant.model.messages -> test caller.persona + personas/*.json
-  personality[].name -> test caller.persona + personas/*.json
+  personality[].assistant.model.messages -> test caller.persona
+  personality[].name -> test caller.persona
   scenario[].evaluations[].comparator -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].required -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.description -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].structuredOutput.name -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].structuredOutput.schema -> test rubric lane + checks/*.rubrics.json
-  scenario[].evaluations[].structuredOutput.type -> test rubric lane + checks/*.rubrics.json
   scenario[].evaluations[].value -> test rubric lane + checks/*.rubrics.json
   scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].name -> test and scenario name
@@ -9489,14 +9909,14 @@ imported 4 test(s) from elevenlabs (tests/fixtures/import/elevenlabs)
   1 judge rubric(s) in hotato-tests/elevenlabs/rubrics.json
 mapped 11 source field(s):
   test[].chat_history -> scenario caller.script (user turns)
-  test[].dynamic_variables -> scenario variables + test caller.facts
+  test[].dynamic_variables -> test caller.facts
   test[].failure_examples -> rubrics[].examples.fail
   test[].name -> test and scenario name
   test[].simulation_scenario -> scenario goal.target + test caller.goal
-  test[].success_condition -> test rubric lane + checks/*.rubrics.json
+  test[].success_condition -> test rubric lane + checks/*.rubrics.json + rubrics[].criterion
   test[].success_conditions -> test rubric lane + checks/*.rubrics.json
   test[].success_examples -> rubrics[].examples.pass
-  test[].tool_call_parameters.parameters[] -> test tool_call checks + scenario agent_mock.tools[].arguments
+  test[].tool_call_parameters.parameters[] -> test tool_call checks + scenario agent_mock.tools[].arguments + test rubric lane + checks/*.rubrics.json
   test[].tool_call_parameters.referenced_tool -> test tool_call checks + scenario agent_mock.tools[].name
   test[].tool_call_parameters.verify_absence -> test rubric lane (never) + checks/*.rubrics.json
 NOT mapped (5 source field(s); values in import-report.json):
@@ -9538,16 +9958,16 @@ mapped 14 source field(s):
   metric[].eval_type -> rubrics[].criterion
   metric[].name -> rubrics[].id
   metric[].prompt -> rubrics[].criterion
-  scenario[].dynamic_variable_values -> scenario variables + test caller.facts
+  scenario[].dynamic_variable_values -> test caller.facts
   scenario[].expected_outcome_prompt -> test rubric lane + checks/*.rubrics.json
   scenario[].first_message -> scenario caller.script
   scenario[].folder_path -> test and scenario name (prefix)
   scenario[].instructions -> scenario goal.target + test caller.goal
   scenario[].metrics -> rubrics.json (by name)
-  scenario[].name -> test and scenario name
-  scenario[].personality -> test caller.persona + personas/*.json
-  scenario[].personality_name -> test caller.persona + personas/*.json
-  scenario[].scenario_language -> test caller.persona + personas/*.json
+  scenario[].name -> test and scenario name + incomplete/*.json (a draft, not a test yet)
+  scenario[].personality -> test caller.persona + incomplete/*.json (a draft, not a test yet)
+  scenario[].personality_name -> test caller.persona
+  scenario[].scenario_language -> test caller.persona
 NOT mapped (4 source field(s); values in import-report.json):
   metric[] (1x)
   metric[].simulation_enabled (1x)
@@ -9598,29 +10018,11 @@ hotato check calls/                        # one verdict line per call
 hotato check call.wav --fail-on critical   # exit 1 on a critical incident, for CI
 ```
 
-## 3. Comparison
+## 3. What you get with hotato
 
-Cells hold only what the linked page said when opened on 10 Dec 2026. An empty
-cell means the page did not say.
-
-| | hotato | Hamming | Coval | Cekura | Roark | Bluejay |
-|---|---|---|---|---|---|---|
-| Command-line tool | yes | | yes [2] | | yes [4] | |
-| Fails a CI build on a finding or a score drop | yes (`--fail-on`) | yes [1] | | | | |
-| Free way to start | free to install | | free trial [2] | | $50 credit [4] | free start [5] |
-| Runs offline on your machine | yes | | | | | |
-| MIT licence | yes | | | | | |
-
-Sources, each opened on 10 Dec 2026:
-
-1. Hamming home page, <https://hamming.ai>: "Run 50K+ concurrent calls in CI/CD and fail the build when scores drop."
-2. Coval home page, <https://www.coval.ai/> (redirected from coval.dev): offers a "Start Free Trial" and says "To first simulation via CLI".
-3. Cekura home page, <https://www.cekura.ai>: opened; it backs no cell in the table.
-4. Roark home page, <https://roark.ai>: shows `roark get-started`, `roark config apply` and `roark simulation run`; offers "$50 in credit with a work email".
-5. Bluejay home page, <https://getbluejay.ai>: offers "Start for Free".
-
-The hotato column comes from this repository: the MIT `LICENSE`, the
-`--fail-on` flag of `hotato check`, and the commands above.
+hotato is a command-line tool under the MIT licence. It is free to install and
+runs offline on your machine. In CI, `hotato check --fail-on critical` fails the
+build on a critical incident.
 
 
 ================================================================================
@@ -9688,8 +10090,13 @@ hotato prove --contracts contracts
 
 ## What a cycle does
 
-1. List calls newer than the stored cursor. The first cycle, when the store
-   has no cursor yet, pulls the history window instead (below).
+1. List calls and score those it has not scored. The first cycle lists the history
+   window (below). Every later cycle lists from one hour before the time of the
+   newest call seen so far, so a call that appears after a newer one is still found
+   if its own time is at most one hour before that newer call's. No cycle lists
+   calls from before the history window, or, with `--since skip`, from before the
+   first start. On a platform that lists the newest calls first, the late call must
+   be among the newest `--limit` calls.
 2. Fetch each recording with the same adapters as `hotato scan --from`, so credentials
    resolve identically (flag, then the stored connection, then `VAPI_API_KEY` /
    `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
@@ -9701,8 +10108,8 @@ A call is scored once: an existing event file means it is done, so restarting
 resumes from the cursor without rescoring. A recording that cannot be fetched
 yet (the call may still be running) is retried each cycle for 5 attempts, then
 recorded with a null score. Alerts are at-least-once: a crash between a send and
-the event write can repeat that one alert; the cooldown and PagerDuty's dedup
-key absorb it. If more than `--limit` calls arrive between cycles the oldest are
+the save that follows it can repeat that one alert; PagerDuty's dedup key absorbs
+it there. If more than `--limit` calls arrive between cycles the oldest are
 skipped and a warning says so.
 
 ### The first pull: history
@@ -9791,7 +10198,7 @@ windows, cooldowns, channels and `monitor pin`. What the adapter reads:
   windows and PagerDuty keys then group all sessions together);
 - `started_at` is the `summary.txt` time minus the recording length.
 
-Sessions are taken oldest first after the cursor, so a backlog larger than
+Sessions not scored yet are taken oldest first, so a backlog larger than
 `--limit` is caught up over the next cycles. The folder is read, never
 changed. Run one store per stack (or `--all`, for the platforms saved with
 `hotato connect`). Per-stage latency from OpenTelemetry spans
@@ -9799,12 +10206,31 @@ changed. Run one store per stack (or `--all`, for the platforms saved with
 report; the monitor's rules read the recording's timing (`latency_gap_s`,
 `dead_air_s`, `talk_over_s`).
 
+### When a channel does not take an alert
+
+Each channel is tried on its own. One that fails is tried again on every cycle,
+also when no new call came in or the platform did not answer, for up to 24 hours; the channels that took the
+alert are not sent it again. A newer alert of the same rule and agent takes the
+place of the waiting one, and so does the message that closes a PagerDuty
+incident. At most 32 messages wait in one store; the oldest is dropped first. The alert
+log says how each one ended: `RETRIED` (sent later) or `GAVE_UP`, with the reason
+`expired`, `superseded`, `disabled` (the rule, its channel or its agent is gone from
+the rules) or `capacity`. With `--all` a waiting alert goes out when its own
+platform is polled.
+
+One monitor works on a store at a time. A second one, also with `--once`, stops
+with "another monitor is working on this store". The lock ends with the program,
+also after a crash. On a folder that has no file locks, such as some network
+folders, the monitor says so on stderr and runs without one.
+
 ## The store
 
 ```
-STORE/state.json            cursor, retry queue, call -> autopsy id, rule state
+STORE/state.json            cursor, retry queues, call -> autopsy id, rule state
 STORE/events/<call>.json    one event per call
-STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
+STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED) and per
+                            message sent later or given up (RETRIED / GAVE_UP)
+STORE/.monitor.lock         held by the monitor that is running
 STORE/audio/                the downloaded recordings (hotato monitor pin needs them)
 STORE/autopsy/              autopsy-<id>.html report and .json envelope
 ```
@@ -9906,7 +10332,10 @@ has not saved rules of its own.
 | `failed-call-rate` | a critical fault (a failed check) in 25% or more of the last 20 calls | 60 min |
 
 Each judges nothing before 10 calls, and resolves on its own once it has not
-matched for its cooldown.
+matched for its cooldown. The call that makes the window complete can bring the
+alert even if that call itself is clean: one dead-air fault in the first ten
+calls is 10%. A share leaves out a two-channel call that is too unclear to judge
+and has no critical finding: it is neither a fault nor a clean call.
 
 ### Alert state
 
@@ -9917,6 +10346,11 @@ retries it. An open incident resolves once its last scored call was clean and
 at the end of every cycle, so it resolves without waiting for another call. A
 rule that flaps (a match, a clean call, a match) inside its cooldown stays one
 incident.
+
+A rule whose `when` or `window` changed starts afresh for every agent, also when it
+keeps its `id`: earlier calls no longer count, an open incident of the old rule is
+closed (unless the rule says `"resolve": false`) and its waiting messages are given
+up. If the message that closes it cannot be sent, it is tried again like any other. A change of the channels, agents or cooldown keeps the history.
 
 ## Channels
 
@@ -10371,8 +10805,8 @@ opt-in session gate, both scoring with the CLI's engine and returning the
 same envelope every hotato surface emits.
 
 ```bash
-# zero-install with uvx, or: pipx install hotato
-uvx hotato --help
+# install into the same environment that runs pytest
+pip install hotato
 ```
 
 ## The `hotato_score` fixture
@@ -10403,7 +10837,8 @@ event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
 Check `event.get("scorable", True)` before interpreting a verdict.
 For a complete pass assert `process_exit_code(env) == 0`, not
-`env["exit_code"]`: that field keeps the 2.7 reading.
+`env["exit_code"]`: that field is also 1 for a failure only 2.7 counted, and
+can be 0 for a recording that could not be judged.
 
 ## The `hotato_turn_taking` fixture
 
@@ -10430,6 +10865,10 @@ failing the whole session (exit 1) on a regression:
 pytest --hotato-suite                    # default suite: barge-in
 ```
 
+An empty name (`--hotato-suite=`) or an empty folder for the suite is an error. The two directory flags do nothing
+without `--hotato-suite`; pytest's header says so. `--collect-only` lists tests
+without running the battery.
+
 The bundled battery self-tests the harness. Point the same flag at your own
 labelled scenario and audio directories to gate on your own agent:
 
@@ -10440,8 +10879,7 @@ pytest --hotato-suite \
 ```
 
 Any directory in the same scenario shape works, including your own
-labelled calls -- `docs/SUITES.md` covers the bundled tiers,
-`docs/SUBMITTING.md` covers building fixtures from your own recordings.
+labelled calls -- [`docs/SUBMITTING.md`](SUBMITTING.md) covers building fixtures from your own recordings.
 
 ## Two ready-made gates
 
@@ -10479,7 +10917,8 @@ Your voice agent talks over people. hotato has the timestamps. It finds where on
 
 WAV needs no converter. MP3, M4A, FLAC and Ogg require `ffmpeg`.
 Record caller and agent separately for talk-over and missed barge-in.
-Mono can show gaps but can't support a yield or hold contract.
+Mono can show gaps. A mono file as recorded can't support a yield or hold test;
+see [CONTRACTS.md](CONTRACTS.md) for the speaker-separation route.
 
 - [Four timing failures](WHY.md) and [what each kind of evidence supports](EVIDENCE-CONTRACT.md)
 - [Check audio quality](TRUST.md), [look up refusal rules](TRUST-MATRIX.md) or [compare example verdicts](TRUST-GALLERY.md)
@@ -10569,7 +11008,7 @@ for the guarantee each lane gives.
 
 If you can run the agent in CI (a local process, or a bridge into a
 LiveKit room, a Pipecat pipeline or a SIP leg), you do not need this page:
-`hotato contract verify --replay --agent TARGET` replays the pinned caller
+`hotato contract verify contracts --replay --agent TARGET` replays the pinned caller
 channel against the agent, records the new call and scores it on every
 push, so the pull request stays red until the call passes. See
 [`docs/REPLAY.md`](REPLAY.md).
@@ -10601,8 +11040,7 @@ json`):
 - `policy.pass_conditions` (`max_talk_over_sec`, `max_time_to_yield_sec`) --
   the SAME thresholds the fresh recapture must be scored against, for an
   apples-to-apples comparison.
-- `source.category` / `source/call_metadata.json` (if
-  `--include-identifiers` was used at creation) -- context recorded about
+- `category` in `source/call_metadata.json` -- context recorded about
   the caller scenario. Hotato stores timing evidence, not a transcript or
   script; the caller's exact words come from your own call notes, scripted
   test caller, or a human re-running the scenario.
@@ -10692,8 +11130,7 @@ what you have:
 - How you get it: `hotato contract verify` re-scored the SAME
   `audio/event.wav` the contract was created from.
 - Accurate to say: "`hotato contract verify` re-measured stored evidence
-  and it still meets its policy." (This is the literal caveat `contract
-  verify` prints -- see below.)
+  and it still meets its policy."
 - Overclaim to avoid: "The deployed agent no longer has this bug." A pass
   here fails only if the evidence, policy, or scorer changed -- never
   because the deployed agent changed. See the two-lane table in
@@ -10736,8 +11173,9 @@ Two of these statements are wired straight into the command output, not
 just guidance here -- a reader never has to take the caution on faith:
 
 - **`hotato contract verify`** (the stored-evidence row above) prints, in
-  every text, HTML, and rollup render: *"This result re-measures stored
-  evidence. It does not test the current agent."*
+  every text, HTML, and rollup render: *"FROZEN CLIP: this result
+  re-scored the stored clip. It did not test the current agent"*, and how to
+  replay the pinned caller against the agent.
 - **The before/after trial**, wherever its audio-provenance section renders (an
   `improved` verdict, or a `refused`/`inconclusive` one the guard downgraded)
   prints: *"Provenance caution: this proves the specific fresh capture
@@ -11072,7 +11510,7 @@ hotato release compare reference-agent-v1 reference-agent-rc2
 The text output has this shape (the counts are placeholders):
 
 ```
-hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace reference)
+hotato release compare: baseline reference-agent-v1 -> candidate reference-agent-rc2  (workspace default)
 baseline runs=375 conv=375 eval=...  candidate runs=375 conv=375 eval=...
 per-dimension counts (baseline -> candidate, delta; never blended):
   outcome       ...P/...F/...I  ->  ...P/...F/...I   (dP +.., dF -.., dI +..)
@@ -11119,7 +11557,9 @@ Do not use an input file or recording as the destination.
 `--format json` changes stdout, **not** the report. HTML is the default;
 `--format html` explicitly requests it with `--out`. A folder produces a
 scan dashboard only. The local dashboard in `hotato-output` links to the
-individual pages; copies elsewhere omit those links. For one recording,
+individual pages; copies elsewhere omit those links. The dashboard names measured calls
+by id and recordings it could not read by file name: check those names before
+you share it. For one recording,
 `--format md` or a `.md`/`.markdown` file writes Markdown instead.
 `--format csv` is a separate scored export into a directory, not a dashboard.
 
@@ -11280,6 +11720,13 @@ uvx hotato check call.wav --format csv --out research/
 | `events.csv` | One row per scored event, every measured signal plus verdict |
 | `frames.csv` | One row per VAD frame, the evidence behind every number |
 | `envelope.json` | The standard machine envelope, unchanged |
+
+With `--fail-on critical` or `--fail-on warning` the exit code comes from the
+whole call, except that it is 2 when the one moment in the CSV cannot be judged,
+for example because the agent was silent then. Without `--format csv` that moment
+does not count. `events.csv` gives the number of incidents in the whole call in
+a comment line. `envelope.json` holds the findings under `whole_call`, and its
+`process_exit_code` is the exit code of the command.
 
 Column meanings live in comment lines at the top of each CSV, so the
 files are self-describing in a notebook or stats package months later. An
@@ -11965,7 +12412,7 @@ publishing the recordings is a separate step after the database commit.
 
 The Issues page lists faults that keep happening, one line for each agent and
 fault: the agent talked over the caller, kept talking when the caller cut in,
-went silent for a long time, or answered late. Each line shows how many calls
+went silent for a long time, or kept the caller waiting for a reply. Each line shows how many calls
 had the fault out of how many were scored, when it was first and last seen, the
 last eight weeks as bars, and links to the calls with the second the fault
 happened.
@@ -12233,7 +12680,7 @@ reliability: pass@1=1.000 pass@k=1.000 pass^k=1.000 (n=1)
 ```
 
 `./sim` holds a `conversation.json` plus its bound transcript and
-`voice_trace.jsonl`, all `origin.kind=simulated`.
+`trace.jsonl`. The conversation records `origin.kind=simulated`.
 
 ## The curated persona pack (seeded, byte-reproducible)
 
@@ -12264,7 +12711,7 @@ hotato simulate barge-in-missed --out ./sim
 
 ```
 each renders a deterministic origin=simulated caller (never real); a fixed (scenario, seed) is byte-identical
-hotato simulate pack: hotato-voice-personas v1 -- 7 curated scenario(s)
+hotato simulate pack: hotato-voice-personas v1 -- 9 curated scenario(s)
   backchannel-not-floor-take  [should_hold] seed=202  Backchannel that is not a floor-take
       The caller drops short acknowledgements (mm-hmm, right) while listening. Run it to see whether your agent holds the floor instead of treating a backchannel as an interruption.
   ...
@@ -12781,7 +13228,7 @@ FILE: docs/STARTER.md
 # The starter kit: `hotato init starter`
 
 One command adds hotato to an existing voice-agent repo: it scaffolds the
-CI gate, a stack-tuned config file, and the three directories the rest of
+CI gate, a stack-tuned config file, and the two directories the rest of
 the docs assume already exist.
 
 ```bash
@@ -12801,10 +13248,6 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .gitignore                               # excludes local/pulled recordings;
                                           #   keeps pinned fixture/contract clips committed
 .github/workflows/hotato-contracts.yml   # the CI gate
-fixtures/
-  README.md
-  scenarios/.gitkeep                     # fixture labels
-  audio/.gitkeep
 contracts/
   README.md
   .gitkeep                               # pin contracts here
@@ -13526,14 +13969,15 @@ FILE: docs/TRUST-GALLERY.md
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.11.3, offline. The rows
+Every block below is verbatim CLI output from hotato 2.12.1, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples
 `01-hard-interruption.example.wav` and `07-echo-bleed.example.wav` (shipped in
-`src/hotato/data/audio/`); the backchannel case uses `02-backchannel-mhm.example.wav`.
+`src/hotato/data/audio/`); the backchannel case uses `02-backchannel-mhm.example.wav`
+and `fd-02-backchannel-yielded.example.wav` (in `examples/funnel-demo/audio/`).
 The four defect cases (silent caller, silent agent, swap, mono) are
-deterministic synthetic two-channel fixtures pinned in `tests/test_trust.py`,
+deterministic synthetic fixtures pinned in `tests/test_trust.py`,
 each isolating one input defect, so every verdict reproduces byte-for-byte
 from the shipped builders.
 
@@ -13547,10 +13991,10 @@ Clean two-channel export, caller on ch0, agent on ch1. `trust` clears it.
 $ hotato check 01-hard-interruption.example.wav --trust-only
 hotato check --trust-only: 01-hard-interruption.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
-  caller (ch0): 2.46s speech, first at 2.39s, peak -4.4 dBFS
-  agent  (ch1): 2.71s speech, first at 0.19s, peak -4.4 dBFS
+  caller (ch0): 2.46s speech, first at 2.39s, peak -1.4 dBFS
+  agent  (ch1): 2.71s speech, first at 0.19s, peak -2.6 dBFS
   leading silence: 0.19s
-  crosstalk: coherence 0.306 (low) at 0.5s lag
+  crosstalk: coherence 0.325 (low) at 0.45s lag
   scorability: separated tracks yes, caller activity yes, agent activity yes
   => eligible for scan
 ```
@@ -13636,7 +14080,7 @@ restore verdict eligibility.
 
 ---
 
-## 5. Crosstalk / echo bleed: candidate-eligible, verdict pending confirmation
+## 5. Crosstalk / echo bleed: candidate-eligible, no verdict until each voice has its own channel
 
 The caller channel carries a delayed copy of the agent's own audio. Coherence
 pegs at 1.0 and the measured leakage is -9.1 dB.
@@ -13645,9 +14089,9 @@ pegs at 1.0 and the measured leakage is -9.1 dB.
 $ hotato check 07-echo-bleed.example.wav --trust-only
 hotato check --trust-only: 07-echo-bleed.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
-  caller (ch0): 5.69s speech, first at 0.31s, peak -13.5 dBFS
-  agent  (ch1): 5.81s speech, first at 0.19s, peak -4.4 dBFS
-  leading silence: 0.19s
+  caller (ch0): 5.68s speech, first at 0.32s, peak -10.1 dBFS
+  agent  (ch1): 5.80s speech, first at 0.20s, peak -1.0 dBFS
+  leading silence: 0.20s
   crosstalk: coherence 1.0 (HIGH) at 0.12s lag
   leakage: -9.1 dB (agent->caller, HIGH)
   scorability: separated tracks yes, caller activity yes, agent activity yes
@@ -13655,11 +14099,11 @@ hotato check --trust-only: 07-echo-bleed.example.wav
   [!] not verdict-eligible (scan mode): channel mapping unconfirmed: suspected swap/crosstalk; confirm mapping or supply provider metadata
 ```
 
-**Verdict:** `scan with caution`, exit 0: candidate-eligible, verdict
-eligibility waiting on confirmation. The "caller" activity may be leaked
-TTS, so Hotato still surfaces candidates for review (example 8's scan names
-the specific moment) and holds the turn-taking verdict until the mapping is
-confirmed.
+**Verdict:** `scan with caution`, exit 0: candidate-eligible, with the
+turn-taking verdict held back. The "caller" activity may be leaked TTS, so
+Hotato still surfaces candidates for review (example 8's scan names the
+specific moment). Confirming the channels does not lift this one: export each
+voice on its own channel.
 
 ---
 
@@ -13687,33 +14131,38 @@ in for dual-channel. See [TRUST-MATRIX.md](TRUST-MATRIX.md) and
 
 ---
 
-## 7. Backchannel: not listed unless the agent stopped for it
+## 7. Backchannel: not listed, and a stop for one word is a note
 
 A scan of a call where the caller says "mhm" three times over an agent that
 keeps talking. A backchannel the agent talks through is not a problem, so
-`scan` lists nothing.
+`scan` lists no moment and names the three sounds in a note.
 
 ```text
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 0 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: 3 short overlaps (0.34 s, 0.35 s, 0.38 s) not counted: each could be an "mm-hm" or a "stop"; listen at 2.10 s, 3.20 s, 4.30 s
   no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
 The same scan on a call where the agent stopped for a one-word backchannel
-lists that stop:
+shows that stop as a note, and lists the silence it left:
 
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
-hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 1 candidate moment)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: the agent stopped for one short word, not counted: right if it was a "stop", wrong if it was a "yes" or an "mm-hm"; listen at 2.00 s
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
+        not pinnable: dead air (silence timing)
 ```
 
-**Verdict:** zero candidates on the first call, two on the second, exit 0
-both times. Candidate 2 is the over-yield: whether the agent was right to stop
-is **your** call. `scan` reports the timing; you label `hold` or `yield` -- the
+**Verdict:** zero candidates on the first call, one on the second, exit 0
+both times. The second note is the stop for "mhm": a "stop" would have measured
+the same, so whether the agent was right to stop is **your** call. `scan` reports
+the timing; you label `hold` or `yield` (`hotato pin --stereo
+fd-02-backchannel-yielded.example.wav --onset 2.00 --expect hold --id one-word
+--out contracts`) -- the
 intent behind a caller sound is always yours to decide.
 
 ---
@@ -13726,17 +14175,20 @@ second is Hotato flagging that the "caller" activity is leaked TTS.
 ```text
 $ hotato scan --stereo 07-echo-bleed.example.wav --top 5
 hotato scan: 07-echo-bleed.example.wav  (6.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=0.32s  overlap_while_agent_talking  overlap=3.00s  agent did not go silent within 3.0s
-  [ 2] t=0.32s  echo_correlated_activity     WARNING likely agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
+Advisory timing only; the channel verdict was refused.
+  WARNING: not fully judged: crosstalk: the agent's voice is also on the caller's channel, 9 dB lower. The caller is heard only when clearly louder than that, so an interruption can be missed. Export each voice on its own channel
+  [ 1] t=0.32s  Did not stop when interrupted (barge-in) overlap=3.00s  agent did not go silent within 3.0s
+        not pinnable: echo suspected (possibly leaked audio; listen to this moment)
+  [ 2] t=0.32s  echo_correlated_activity     WARNING possible agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
+        not pinnable: echo suspected (possibly leaked audio; listen to this moment)
 ```
 
 **Verdict:** two candidates, exit 0. Candidate 1 looks like a bad
 talk-over. Candidate 2 is Hotato telling you the overlap is probably the
 agent hearing its own audio, not the caller interrupting. This is candidate
 discovery's failure mode: the net is wide, and Hotato labels a
-likely-spurious candidate instead of hiding it. You label it `hold` (or fix
-the echo capture) and it never becomes a fixture.
+likely-spurious candidate instead of hiding it. Neither moment can become a
+test: `hotato pin` refuses it, exit 2, until the echo is out of the recording.
 
 ---
 
@@ -13745,10 +14197,11 @@ the echo capture) and it never becomes a fixture.
 The eight cases fall into three buckets:
 
 - **Score it** (1): clean stereo, verdict-eligible, full confidence.
-- **Candidate-eligible, verdict pending confirmation** (4, 5): swap and
-  crosstalk keep `scan` surfacing candidates (exit 0), with the turn-taking
-  verdict waiting on your confirmation of the channel mapping. Example 8 is
-  that same echo call under `scan`, naming the specific leaked moment.
+- **Candidate-eligible, verdict held back** (4, 5): swap and crosstalk keep
+  `scan` surfacing candidates (exit 0). For a suspected swap the verdict waits
+  for you to confirm the channel mapping; for crosstalk it waits for an export
+  with each voice on its own channel. Example 8 is that same echo call under
+  `scan`, naming the specific leaked moment.
 - **Refuse** (2, 3, 6): silent caller, silent agent, and mono are not
   scorable; Hotato names the reason and the next step, and exits 2.
 
@@ -14146,6 +14599,11 @@ by hand from [`METHODOLOGY.md`](../METHODOLOGY.md). It is a claim about
 stability, not that 0.35s is the absolute "true" yield latency or that the
 reference thresholds fit your product.
 
+**A known limit.** Over steady background noise on the agent's channel, an agent
+that goes on in a voice too soft to rise above that noise can be read as having
+stopped, so `--expect yield` can pass. Seen on generated calls, not on real ones so
+far. If that channel is noisy, listen to it just after the stop.
+
 ---
 
 ## Job 2: candidate-discovery usefulness
@@ -14161,11 +14619,11 @@ measurement -- the timing fact, reported without a verdict or an intent label.
 
 ```text
 $ hotato scan --stereo fd-02-backchannel-yielded.example.wav --top 5
-hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior. A barge-in or talk-over candidate (overlap_while_agent_talking, agent_start_during_caller) can be pinned as a yield/hold test; label it with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking). A dead-air, slow-reply or echo candidate has no yield/hold test and is refused.
+hotato scan: fd-02-backchannel-yielded.example.wav  (8.0s, 1 candidate moment)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: the agent stopped for one short word, not counted: right if it was a "stop", wrong if it was a "yes" or an "mm-hm"; listen at 2.00 s
   [ 1] t=2.15s  long_response_gap            gap=5.81s  no agent onset before the end of the recording
         not pinnable: dead air (silence timing)
-  [ 2] t=2.00s  overlap_while_agent_talking  overlap=0.15s  agent went silent after 0.19s
 ```
 
 Scan's defaults list a moment only when a listener would call it a problem: a
@@ -14220,7 +14678,7 @@ The one added flag on the development half is a real 0.27 s overlap in a noisy
 call, just over the 0.25 s a talk-over needs to be listed.
 
 One talk-over stays one incident across a pause of up to 0.25 s in either voice,
-and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
+or of the agent up to a stop (about 0.35 s), and is measured across it: the demo call `fd-01` reads one 2.48 s talk-over
 (2.50 s planted). A caller sound of 1.0 s or less inside a wait does not split
 it. Gap, yield and stop times are read from the last frame of energy, about
 0.15 s earlier than the detector's padded edge: an agent that stops 0.36 s after
@@ -14274,9 +14732,9 @@ hotato [suite] stack=generic offline=True
          fix[engagement-control]: False barge-in: a backchannel was treated as a bid for the floor
   note: one sensitivity setting cannot fix both failing calls; docs/FIX.md lists what to try per platform.
   exit_code=1
+  (that is the score of the two calls, which fail on purpose; this demo command ends with exit code 0)
 ```
 
-`exit_code=1` is the score in the output; the demo process exits 0.
 Both labelled failures are caught, and the battery-level note reports the
 disagreement plainly: a missed interruption and a false stop failing in the
 same run means no single threshold satisfies both. Reporting that
@@ -14438,9 +14896,10 @@ recorded calls, not synthetic fixtures (`corpus/vapi-defaults/README.md`).
   and result stay on your machine.
 - **Emits machine-readable timing.** One JSON envelope, the same shape from
   the CLI, the MCP tool, and the pytest fixture.
-- **Fails CI.** Exit code 1 on a regression, 0 on pass, 2 when a recording
-  isn't scorable yet -- a turn-taking regression blocks a merge like a
-  failing unit test.
+- **Fails CI.** In CI use `hotato prove`, `hotato check --onset T --expect
+  yield|hold` or `hotato check --fail-on critical`: 1 is a failure, 0 a pass;
+  `check` exits 2 on a recording it cannot judge -- a turn-taking regression
+  blocks a merge like a failing unit test.
 - **Routes every failure to a fix class.** `config` names the setting to
   change; `engagement-control` says one setting cannot fix both calls
   ("mhm" and "stop"), and what to try instead.
@@ -14526,6 +14985,7 @@ that passes here shows no CRITICAL incident in `hotato check` on the same
 recording, except an unanswered last caller turn (below), which autopsy grades
 CRITICAL from 5 s. Pass a number to tighten or loosen a limit, `None` to report a
 check without gating on it, and `max_response_latency_sec=` to gate latency.
+Numeric limits must be finite and non-negative.
 
 A silence that runs to the very end of the recording (the caller's last turn
 got no answer before the recording stopped) is reported in
@@ -14564,9 +15024,11 @@ async def test_scenario(tmp_path):
 
 Inside the block, the eval client's recorder also writes a two-channel copy
 next to each recording (`run.wav` -> `run.hotato.wav`). Pipecat's own mono
-file is unchanged. On leaving the block each copy is checked. A block that
+file is unchanged. Give each session in a block its own
+`record_path`; a second one on the same path fails the block. On leaving the block each copy is checked. A block that
 recorded nothing fails as well, with the reason (no `record_path`, or a
-text-mode scenario), so a misconfigured eval does not pass.
+text-mode scenario), so a misconfigured eval does not pass. So does a block in
+which one session should have been recorded and had no audio.
 
 `turn_taking` works as `with` or `async with`. `assert_on_exit=False` only
 collects: read `cap.recordings` and call `cap.check()` yourself. Full
@@ -14592,6 +15054,9 @@ pipeline = Pipeline([transport.input(), stt, llm, tts, transport.output(), rec])
 ...
 check_recording("hotato-output/session.wav", max_dead_air_sec=4.0).assert_ok()
 ```
+
+An older file at that path is moved to `session.wav.previous` when the recorder
+is made, so a run without audio fails instead of being checked on an earlier call.
 
 The recorder reads a session that runs at real time over a transport. Frames
 pushed by `pipecat.tests.utils.run_test` arrive faster than real time, so
@@ -14630,13 +15095,16 @@ with fake_job_context(room=room):
   a failure opens with `hotato check`.
 - A text-only test (`session.run(user_input=...)` with no room) has no audio.
   `assert_turn_taking` says so and fails rather than passing.
+  The session must supply its own recorder output path; a job directory's
+  `audio.ogg` alone is not enough. For a known recording, pass the file
+  directly to `check_session`.
 - Decoding uses PyAV, which `livekit-agents` already installs, and falls back
   to `ffmpeg` on PATH.
 
 `check_session(session_or_path)` returns the report without asserting, and
 accepts a file path too. Full example: `examples/livekit-pytest/`. To drive
 the caller side from hotato instead of your own participant, see
-`docs/LIVEKIT-CALLER-SESSION.md`.
+[`docs/LIVEKIT-CALLER-SESSION.md`](retired/LIVEKIT-CALLER-SESSION.md).
 
 ## LiveKit Track Egress: two mono files
 
@@ -14707,7 +15175,10 @@ framework's recorder produced:
 - LiveKit's recorder places the user's audio where it arrived and the agent's
   where the output reported it played.
 
-Verified against pipecat-ai 1.17.0 and livekit-agents 1.9.0 (November 2026).
+Verified against pipecat-ai 1.19.0 and livekit-agents 1.9.7 (December 2026):
+`tests/test_integrations_real_recorders.py` records a clean call and a
+talk-over with each framework's own recorder and checks both results. It
+needs no server, model or key.
 The Pipecat Evals route relies on the eval recorder's internal track
 objects. If a later Pipecat changes them, `turn_taking` fails with a message
 naming the verified version rather than passing.
@@ -14956,7 +15427,7 @@ kept on `observer.error`. It never breaks the pipeline. A direct `finish()`
 raises it.
 
 Run end to end on a real Pipecat pipeline (real input and output transports,
-`PipelineTask`, audio at real time) with pipecat-ai 1.18.0 (the failure this
+`PipelineTask`, audio at real time) with pipecat-ai 1.19.0 (the failure this
 fixed was also seen on 1.17.0); the test is `tests/test_pipecat_observer_real_pipeline.py`. Frames and processors are recognised by
 class name, and Pipecat is imported only when `HotatoObserver` is first
 called, so `import hotato` and this module work without it.
@@ -16103,7 +16574,7 @@ FILE: src/hotato/schema/output.v1.json
       }
     },
     "scan": {
-      "description": "A folder: scan-folder (like check on a folder). --stereo WAV: scan (candidate moments). --from STACK: analyze (the pulled calls).",
+      "description": "A folder: scan-folder (like check on a folder). --stereo WAV: scan (candidate moments). --from STACK: scan-folder plus pull. --demo: analyze.",
       "type": "object",
       "required": ["tool", "kind", "schema_version"],
       "properties": {

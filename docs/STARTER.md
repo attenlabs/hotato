@@ -1,7 +1,7 @@
 # The starter kit: `hotato init starter`
 
 One command adds hotato to an existing voice-agent repo: it scaffolds the
-CI gate, a stack-tuned config file, and the three directories the rest of
+CI gate, a stack-tuned config file, and the two directories the rest of
 the docs assume already exist.
 
 ```bash
@@ -21,10 +21,6 @@ hotato.yaml                              # config skeleton, tuned for --stack
 .gitignore                               # excludes local/pulled recordings;
                                           #   keeps pinned fixture/contract clips committed
 .github/workflows/hotato-contracts.yml   # the CI gate
-fixtures/
-  README.md
-  scenarios/.gitkeep                     # fixture labels
-  audio/.gitkeep
 contracts/
   README.md
   .gitkeep                               # pin contracts here

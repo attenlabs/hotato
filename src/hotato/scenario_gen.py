@@ -110,6 +110,7 @@ import os
 import re
 from typing import Any, Dict, List, Tuple
 
+from ._advice import quote_path
 from .scenario import KIND, VERSION, validate_scenario_doc
 
 __all__ = [
@@ -1176,5 +1177,5 @@ def render_text_summary(suite: Dict[str, Any], out_dir: str) -> str:
         "a generator cannot know your agent's domain rules or which caller "
         "behaviours matter for your call"
     )
-    lines.append(f"next: hotato scenario validate {out_dir}")
+    lines.append(f"next: hotato scenario validate {quote_path(out_dir)}")
     return "\n".join(lines) + "\n"

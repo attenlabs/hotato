@@ -6,6 +6,8 @@ talking whatever the caller does (the pinned bug: it talks over the caller).
 ``--fixed`` stops talking once it has heard 60 ms of caller speech (it yields).
 ``--late`` yields only after 1.6 s of caller speech (a very late yield).
 ``--silent`` never speaks at all (the replayed call is not scorable).
+``--double`` yields like ``--fixed``, but answers the first frame twice and the
+last one not at all, so the number of bytes is right.
 It only ever sees caller audio up to the current frame.
 """
 
@@ -33,7 +35,7 @@ def main() -> int:
         caller = array.array("h", frame)
         rms = math.sqrt(sum(x * x for x in caller) / n)
         heard_frames = heard_frames + 1 if rms > 1000 else 0
-        if mode == "--fixed" and heard_frames >= 3:
+        if mode in ("--fixed", "--double") and heard_frames >= 3:
             yielded = True
         if mode == "--late" and heard_frames >= 80:
             yielded = True
@@ -49,7 +51,10 @@ def main() -> int:
         if mode == "--die-early":
             # Close before acknowledging frame one: the next write must fail.
             os.close(0)
-        stdout.write(out.tobytes())
+        answers = 1
+        if mode == "--double":
+            answers = {1: 2, int(os.environ["HOTATO_REPLAY_FRAMES"]): 0}.get(t0 // n, 1)
+        stdout.write(out.tobytes() * answers)
         stdout.flush()
         if mode == "--die-early":
             sys.stderr.write("fake agent died early\n")

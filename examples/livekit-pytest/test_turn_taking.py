@@ -12,7 +12,7 @@ this example joins a room and uses LiveKit's fake_job_context.
 Replace `my_agent.MyAgent` and the session's models with your own; drive the
 caller side however your tests already do (a simulated participant, a
 recorded caller track published into the room, or hotato's own LiveKit
-caller, see docs/LIVEKIT-CALLER-SESSION.md). See
+caller, see docs/retired/LIVEKIT-CALLER-SESSION.md). See
 docs/integrations-pipecat-livekit.md.
 """
 

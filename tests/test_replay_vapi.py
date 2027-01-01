@@ -30,6 +30,7 @@ from hotato import replay_vapi as _vapi
 from hotato import websocket_transport as _ws
 
 from ._hang import guarded
+from ._one import only
 
 SR = 16000
 FRAME = SR // 50  # 20 ms
@@ -157,6 +158,11 @@ class FakeVapi:
         self.base = f"http://127.0.0.1:{self.http.server_address[1]}"
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
 
+    @staticmethod
+    def talks(k, yielded):
+        """Does the fixed or buggy assistant send sound at caller frame ``k``?"""
+        return 10 <= k < 90 and not yielded
+
     def close(self):
         self.http.shutdown()
         self.sock.close()
@@ -198,7 +204,7 @@ class FakeVapi:
             if self.mode == "burst" and k == 10:
                 for j in range(80):  # the whole sentence in one go
                     _send_frame(conn, 0x2, _tone(j * FRAME, FRAME))
-            elif self.mode in ("fixed", "buggy") and 10 <= k < 90 and not state["yielded"]:
+            elif self.mode in ("fixed", "buggy") and self.talks(k, state["yielded"]):
                 _send_frame(conn, 0x2, _tone((k - 10) * FRAME, FRAME))
 
         while True:
@@ -286,7 +292,7 @@ def test_the_new_recording_keeps_the_pinned_caller_and_a_fresh_agent(pinned, tmp
     vapi_env("fixed")
     assert _verify(pinned, tmp_path) == 0
     rec = _result(capsys)["results"][0]["replay"]
-    src = _replay.read_caller_channel(str(next(pinned.glob("*.hotato")) / "audio" / "event.wav"))
+    src = _replay.read_caller_channel(str(pinned / "barge-vapi-001.hotato" / "audio" / "event.wav"))
     out = _replay.read_caller_channel(str(tmp_path / "out" / "barge-vapi-001.wav"))
     assert out["caller"] == src["caller"]
     assert rec["caller_pcm_sha256"] == hashlib.sha256(src["caller"]).hexdigest()
@@ -378,7 +384,7 @@ def test_echo_really_reaches_the_assistant_and_the_recording(pinned, tmp_path, v
     """The fake talks from 0.2 s; the pinned caller is silent until later. What
     the server receives in that gap can only be the assistant's own echo."""
     fake = vapi_env("buggy")
-    bundle = _contract_dirs(pinned)[0]
+    bundle = only(_contract_dirs(pinned))
     doc = json.loads((bundle / "contract.json").read_text())
     audio = str(bundle / doc["bundle"]["paths"]["audio"])
     quiet_until = int((doc["event"]["onset_sec"] - 0.1) * SR) * 2
@@ -583,7 +589,7 @@ def test_cap_refuses_before_any_call(pinned, tmp_path, vapi_env, capsys):
     import shutil
     both = tmp_path / "two"
     both.mkdir()
-    src = next(pinned.glob("*.hotato"))
+    src = pinned / "barge-vapi-001.hotato"
     shutil.copytree(src, both / "a.hotato")
     shutil.copytree(src, both / "b.hotato")
     rc = cli.main(["contract", "verify", str(both), "--replay", "--agent", f"vapi:{ASSISTANT}",

@@ -6,7 +6,7 @@
 * ``events.csv``  one row per scored event: every measured signal + verdict
 * ``frames.csv``  one row per VAD frame (the same frame dump behind
   ``--dump-frames`` and the report's frame inspector)
-* ``envelope.json``  the standard machine envelope, unchanged
+* ``envelope.json``  the machine envelope, as ``--format json`` prints it
 
 Stdlib ``csv`` only. Column meanings are documented in ``#`` comment lines at
 the top of each CSV. Every value is a real measurement; empty cell = the
@@ -32,7 +32,8 @@ from typing import Optional
 
 from ._engine.score import ScoreConfig
 from ._stats import dist_summary, latency_sla
-from .core import _score_single, _score_suite, dump_frames_for_input
+from .core import _score_single, _score_suite, dump_frames_for_input, with_process_exit_code
+from .errors import refuse_over_input
 from .report import _frames_for_suite_event
 
 __all__ = ["run_export", "EVENT_COLUMNS", "FRAME_COLUMNS"]
@@ -159,6 +160,8 @@ def _frame_row(event_id: str, f: dict) -> list:
 def run_export(
     *,
     hide_source: bool = False,
+    whole_call: Optional[dict] = None,
+    whole_exit: int = 0,
     out_dir: str,
     stereo: Optional[str] = None,
     caller: Optional[str] = None,
@@ -220,8 +223,17 @@ def run_export(
     frames_path = os.path.join(out_dir, "frames.csv")
     envelope_path = os.path.join(out_dir, "envelope.json")
 
+    refuse_over_input(events_path, frames_path, envelope_path)
     with open(events_path, "w", encoding="utf-8", newline="") as fh:
         fh.write(_EVENTS_HEADER_DOC)
+        if whole_call is not None:
+            # The row scores one moment; the exit code also covers the rest.
+            counts = whole_call["summary"]
+            fh.write("# This row is one moment. The whole call has "
+                     f"{counts['critical']} critical and {counts['warning']} warning incidents: "
+                     "see whole_call in envelope.json.\n")
+            env["whole_call"] = {k: whole_call[k] for k in (
+                "summary", "incidents", "signal_check", "input_warnings") if k in whole_call}
         # Add the discriminator only when needed: fully judged files are frozen.
         incomplete = bool(env["summary"].get("not_scorable"))
         if incomplete:
@@ -244,12 +256,18 @@ def run_export(
                 w.writerow(_frame_row(event_id, f))
                 frames_rows += 1
 
-    with open(envelope_path, "w", encoding="utf-8") as fh:
-        json.dump(env, fh, indent=2)
-
     latency_summary = _pooled_latency_summary(env["events"])
     sla = latency_sla(latency_summary["response_gap_sec"], max_response_gap_sec,
                       has_scores=bool(env["summary"]["passed"] or env["summary"]["failed"]))
+
+    doc = with_process_exit_code(env)
+    if whole_call is not None and doc["process_exit_code"] != 2:
+        # The command ends with the whole call's result, not this moment's.
+        doc["process_exit_code"] = whole_exit
+    if sla["passed"] is False:
+        doc["process_exit_code"] = 1
+    with open(envelope_path, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=2)
 
     return {
         "env": env,

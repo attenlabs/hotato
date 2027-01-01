@@ -493,13 +493,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     """``python -m hotato.cloud.demoseed [--org ID_OR_SLUG]``: fill the demo
     organisation in the database the console's own settings name
     (``HOTATO_CLOUD_SECRET``, ``DATABASE_URL``, ``HOTATO_CLOUD_ARTIFACT_DIR``)."""
-    import argparse
     import sys
 
+    from .._safe_args import SafeParser
     from . import storage
     from .config import ConfigError, Settings
 
-    ap = argparse.ArgumentParser(prog="python -m hotato.cloud.demoseed",
+    ap = SafeParser(prog="python -m hotato.cloud.demoseed",
                                  description="Fill the console's demo organisation with "
                                              "example data; /demo then opens it read-only.")
     ap.add_argument("--org", default="", metavar="ID_OR_SLUG",

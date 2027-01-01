@@ -27,14 +27,14 @@ bundled call is read from disk and nothing is uploaded.
 ```bash
 export TWILIO_ACCOUNT_SID=your-account-sid
 export TWILIO_AUTH_TOKEN=your-auth-token
-hotato scan --from twilio --limit 10        # into hotato-pull-twilio/
-hotato check hotato-pull-twilio/CALL.wav
+hotato scan --from twilio --limit 10        # into hotato-output/twilio-calls/
+hotato check hotato-output/twilio-calls/twilio__RECORDING_SID.wav
 ```
 
 A single recording by id:
 
 ```bash
-hotato scan --from twilio --call-id RECORDING_SID --expect yield
+hotato scan --from twilio --call-id RECORDING_SID
 ```
 
 Scoring is offline once the recording is on disk. The only network call is the

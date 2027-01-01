@@ -293,8 +293,9 @@ def _configure_ingest(p: argparse.ArgumentParser) -> None:
                    help="[twilio] a Recording SID instead of --event")
     p.add_argument("--allow-mono", action="store_true",
                    help="fetch a mono-only recording (retell/twilio); reported not scorable")
-    p.add_argument("--caller-channel", type=parse_channel, default=0)
-    p.add_argument("--agent-channel", type=parse_channel, default=1)
+    p.add_argument("--caller-channel", type=parse_channel,
+                   help="caller side (left/right); default left, and the report says when it was assumed")
+    p.add_argument("--agent-channel", type=parse_channel)
     p.add_argument("--top", type=int, default=20,
                    help="cap the listing by salience; 0 shows all (default 20)")
     p.add_argument("--min-gap", type=float, default=2.0,

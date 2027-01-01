@@ -52,6 +52,7 @@ def test_a_stated_timeout_is_never_extended(tmp_path, monkeypatch, given, first,
         w.setframerate(16000)
         w.writeframes(bytes(4 * 1600))
     with pytest.raises(replay.ReplayError, match="stop here"):
-        replay.replay_call(str(call), replay.parse_target(f"cmd:{sys.executable}"), out_wav=str(tmp_path / "out.wav"),
+        replay.replay_call(str(call), replay.parse_target("cmd:" + replay._quote_path(sys.executable)),
+                           out_wav=str(tmp_path / "out.wav"),
                            contract_id="c", expect="yield", timeout=given)
     assert seen == [(first, later)]

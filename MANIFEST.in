@@ -1,4 +1,4 @@
-include README.md AGENTS.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt server.json CITATION.cff
+include README.md AGENTS.md CLAUDE.md SUPPORT.md LICENSE SECURITY.md CHANGELOG.md CONTRIBUTING.md METHODOLOGY.md llms.txt llms-full.txt server.json CITATION.cff
 # The root composite GitHub Action: the shipped tests
 # (tests/test_action_consumer.py) parse and pin-check it, so the sdist must
 # carry it or the sdist-guard reddens on a file the checkout always has.
@@ -109,6 +109,7 @@ recursive-exclude tests test_*_card.py
 # documentation artifacts, not runtime dependencies: no code or test reads them.
 # Keep them in git (linked from the corpus READMEs) but exclude them from the
 # shipped sdist (about 14 MB at 1.25.2; it would be about 26 MB with them). The wheel is about 7 MB.
+include corpus/vapi-defaults/both-directions-fail.svg
 exclude corpus/vapi-defaults/sample-report.html
 exclude corpus/real/sample-report.html
 include NOTICE THIRD-PARTY-NOTICES.md

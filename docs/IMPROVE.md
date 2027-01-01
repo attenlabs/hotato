@@ -40,7 +40,13 @@ with `patch -p1 < improve.patch` or `git apply`, then re-run
 `hotato prove --contracts DIR --replay-agent TARGET`.
 
 The loop stops after `--rounds` (default 5), when the proposer has nothing
-more, or when every trial holds. The report states the final A/B interval from
-[`hotato ab`](AB.md); with few trials a gain may be luck, so add
-`--variants` (and `--noise` to add acoustic scenes to the variants, see
-[REPLAY.md](REPLAY.md)). The `improve` extra adds no dependency.
+more, or when every trial that could be scored holds. The report states the final A/B interval from
+[`hotato ab`](AB.md); with few calls a gain may be luck, so pin more calls.
+`--variants` (and `--noise`, which adds acoustic scenes to them, see
+[REPLAY.md](REPLAY.md)) tries each call in more ways, but makes the interval
+[too sure](AB.md#what-it-reports). A round is kept only if it was tested on the
+same trials, holds a larger share of them, and holds no fewer of those that
+were judged before. A trial that the best config completed and the new one did
+not counts as failed. The calls
+that chose a config cannot prove it: compare both versions with `hotato ab` on
+calls that were not in the suite. The `improve` extra adds no dependency.

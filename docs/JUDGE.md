@@ -103,6 +103,8 @@ hotato judge assert --assertions asserts.yaml --stereo call.wav
 
 These are exact checks on a transcript, a trace or the call timing, and exit 1 when one fails.
 
+When `hotato check` refuses the recording, assertions on its timing are INCONCLUSIVE and say why. An assertion that depends on them through `when` or a formula has no result either; one that the transcript or the trace decides alone keeps it. INCONCLUSIVE alone keeps exit code 0; `--inconclusive-policy fail` turns it into 1.
+
 ## Calibrate
 
 `hotato judge calibrate --labeled DIR` scores a human-labelled folder and writes the agreement with a held-out split.

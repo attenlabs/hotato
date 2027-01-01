@@ -48,10 +48,10 @@ def _headers(creds: dict) -> dict:
 def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str, Any]]:
     from . import capture as _cap
 
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     after = None
     for _ in range(100):  # hard bound on pages
-        size = max(1, min(int(limit) - len(out), 100))
+        size = max(1, min(int(limit) - len(by_id), 100))
         params = {"limit": str(size)}
         if after:
             params["starting_after"] = after
@@ -66,20 +66,22 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
                 item = {"id": str(r["id"]), "created": _cap._as_epoch(r.get("start_ts"))}
                 if isinstance(r.get("room_name"), str) and r["room_name"]:
                     item["agent_id"] = r["room_name"]
-                out.append(item)
+                by_id.setdefault(item["id"], item)
                 after = str(r["id"])
                 oldest = item["created"]
         total = data.get("total_count")
-        if len(out) >= limit or not rows:
+        if len(by_id) >= limit or not rows:
             break
         if isinstance(total, int) and not isinstance(total, bool):
-            if len(out) >= total:
+            if len(by_id) >= total:
                 break
         elif len(rows) < size:
             break
         if since is not None and oldest is not None and oldest < since:
             break
-    return out
+    else:
+        _cap._page_limit_note(STACK, 100, len(by_id))
+    return list(by_id.values())
 
 
 def _recording(ident: str, creds: dict) -> dict:

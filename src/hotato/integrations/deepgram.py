@@ -8,7 +8,7 @@ cannot pull Deepgram calls. What the agent process itself has is enough:
 
   1. the audio it sent and played, recorded on the agent's own clock: the
      caller's microphone stream and the agent's playback stream, as one
-     two-channel WAV (caller on channel 0, agent on channel 1) or as two mono
+     two-channel WAV (supply the caller channel) or as two mono
      WAVs of the same sample rate;
   2. the server messages it received, written one JSON object per line
      (JSONL). These are the messages Deepgram's agent SDKs surface as events:
@@ -29,7 +29,7 @@ may be the bare message, or a wrapper that holds it under ``message``,
 ``null``. Align the log's zero with the start of the recording for transcript
 times to line up with the audio.
 
-``hotato ingest --stack deepgram --event events.jsonl --stereo call.wav``
+``hotato ingest --stack deepgram --event events.jsonl --stereo call.wav --caller-channel left``
 imports a session this way, writes the two-channel WAV and a
 ``hotato.call-record.v1`` record (``--keep DIR``), and scans it for candidate
 moments like every other ingest.
@@ -256,7 +256,7 @@ def call_record_from_events(entries: List[dict], *, call_id: Optional[str] = Non
     if not cid:
         cid = "deepgram-" + (digest or "sha256:unknown").split(":", 1)[-1][:16]
     stamped = [t for t in times if t is not None]
-    return build_call_record(
+    record = build_call_record(
         stack="deepgram",
         call_id=cid,
         authority="client_event_log",
@@ -279,6 +279,19 @@ def call_record_from_events(entries: List[dict], *, call_id: Optional[str] = Non
             "stamped_events": len(stamped),
         },
     )
+    # A log and a path alone do not identify which track contains user audio.
+    record["audio"].update(caller_channel=None, agent_channel=None)
+    return record
+
+
+def _check_stereo(path: str) -> None:
+    from .. import capture as _cap
+
+    ch = _cap._wav_channels(path)
+    if ch != 2:
+        raise ValueError(
+            f"{path!r} is not a 2-channel PCM WAV (found "
+            f"{'unreadable' if ch is None else ch}); record one party per channel")
 
 
 def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
@@ -289,19 +302,13 @@ def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
     channel 1). The mono files must share a sample rate (no resampling); the
     shorter one is padded with silence at its end. Raises ``ValueError`` for
     any other shape."""
-    from .. import capture as _cap
     from .._engine.audio import write_wav
     from ..core import _read_wav as read_wav
 
     if stereo and (caller or agent):
         raise ValueError("pass --stereo, or --caller with --agent, not both")
     if stereo:
-        ch = _cap._wav_channels(stereo)
-        if ch != 2:
-            raise ValueError(
-                f"{stereo!r} is not a 2-channel PCM WAV (found "
-                f"{'unreadable' if ch is None else ch}); record the caller on "
-                "channel 0 and the agent on channel 1")
+        _check_stereo(stereo)
         if os.path.abspath(stereo) != os.path.abspath(dest):
             shutil.copyfile(stereo, dest)
         return dest
@@ -339,7 +346,9 @@ def two_channel_wav(*, dest: str, stereo: Optional[str] = None,
 def import_session(events_path: str, *, stereo: Optional[str] = None,
                    caller: Optional[str] = None, agent: Optional[str] = None,
                    keep: Optional[str] = None, wav_out: Optional[str] = None,
-                   call_id: Optional[str] = None, aligned: bool = False) -> dict:
+                   call_id: Optional[str] = None, aligned: bool = False,
+                   caller_channel: Optional[int] = None,
+                   agent_channel: Optional[int] = None) -> dict:
     """Import one Deepgram Voice Agent session. Returns ``{"record", "wav",
     "record_path"}``. With ``keep`` the WAV and record are written into that
     directory as ``deepgram__<id>.wav`` / ``deepgram__<id>.call.json``;
@@ -349,6 +358,11 @@ def import_session(events_path: str, *, stereo: Optional[str] = None,
 
     entries, digest = load_event_log(events_path)
     record = call_record_from_events(entries, call_id=call_id, digest=digest)
+    if stereo and caller_channel is None:
+        # Report unusable media before asking for a mapping that cannot help.
+        _check_stereo(stereo)
+    caller_index, agent_index = _cap._channel_pair(
+        "deepgram", caller_channel, agent_channel, known=None if stereo else 0)
     if keep:
         os.makedirs(keep, exist_ok=True)
         wav = os.path.join(keep, f"deepgram__{_cap._safe_id(record['call_id'])}.wav")
@@ -368,7 +382,11 @@ def import_session(events_path: str, *, stereo: Optional[str] = None,
     if keep or wav_out:
         two_channel_wav(dest=wav, stereo=stereo, caller=caller, agent=agent, aligned=aligned)
     record["audio"].update({"path": wav, "channels": "dual",
-                            "caller_channel": 0, "agent_channel": 1})
+                            "caller_channel": caller_index, "agent_channel": agent_index})
+    if stereo:
+        # A stereo file does not say its sides: keep who chose them.
+        chosen = caller_channel is not None or agent_channel is not None
+        record["audio"]["channel_source"] = "user" if chosen else "assumed"
     record_path = None
     if keep:
         record_path = write_call_record(record_path_for(wav), record)

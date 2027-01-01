@@ -42,12 +42,15 @@ Scoring runs offline; hotato connects only to services you configure.
 from __future__ import annotations
 
 import array
+import bisect
 import dataclasses
+import math
+import operator
 import os
 import struct
 import sys
 import wave
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
@@ -82,6 +85,10 @@ __all__ = ["ScanConfig", "scan_recording", "scan_tracks", "activity_tracks", "re
 # Its salience is a 0..1 coherence, on a different scale from overlap/gap
 # SECONDS, so it is demoted beneath every real candidate by the sort key.
 ECHO_CORRELATED_KIND = "echo_correlated_activity"
+# Below this the caller's sound is not the agent's own wave (_copy_corr).
+# Measured on 60 pairs of real speakers (at most 0.15) and 180 made echoes,
+# late, clipped or in an echoing room (at least 0.32).
+MAX_STRANGER_CORR = 0.2
 
 KINDS = ("overlap_while_agent_talking", "agent_start_during_caller",
          "long_response_gap", "agent_stop_no_caller",
@@ -168,13 +175,15 @@ class ScanConfig:
     # second (Ward & Tsukahara 2000, J. Pragmatics 32; Gravano & Hirschberg 2011,
     # Computer Speech & Language 25).
     backchannel_max_sec: float = 1.0
-    # The agent stopping for a burst this short (one word) is an over-yield to a
-    # backchannel. Tuned on the dev set (bench/precision).
+    # The agent stopping for a burst this short (one word) is right for a "stop"
+    # and wrong for a "yes", and the timing of the two is the same: a note, never
+    # counted. Tuned on the dev set (bench/precision).
     overyield_max_sec: float = 0.5
     # A caller burst shorter than this is a click, not speech: the engine's own
     # shortest activity run (ScoreConfig.onset_min_run_sec).
     min_burst_sec: float = 0.05
-    # Overlap-kind candidates closer than this are one event (the larger wins).
+    # Overlap-kind candidates closer than this are one event (the larger wins),
+    # unless the agent stopped or the caller's turn ended between them.
     # Tuned on the dev set (bench/precision).
     merge_sec: float = 1.0
     # Silence that runs to the end of the tape and is shorter than this is the
@@ -185,6 +194,11 @@ class ScanConfig:
     # Caller fragments closer than this are one burst when measuring its length.
     # Tuned on the dev set (bench/precision).
     burst_bridge_sec: float = 0.25
+    # An agent that starts no later than this after the caller did could not yet
+    # have heard the caller: both began at once. If it then goes quiet within
+    # yield_ok_sec it gave way, and is not listed. 0.2 s is the shortest gap
+    # taken for a reaction to speech (Heldner & Edlund 2010, J. Phonetics 38).
+    same_start_sec: float = 0.2
     # An agent that goes quiet within this long of a caller burst longer than
     # overyield_max_sec yielded promptly; slower is a SLOW YIELD and is listed
     # whatever the burst length (an agent stopping is evidence the caller tried
@@ -217,6 +231,31 @@ class ScanConfig:
     # leak"; Geigel's double-talk test, Duttweiler 1978, IEEE Trans. Commun. 26).
     # None = off.
     leak_margin_db: Optional[float] = 3.0
+    # A caller sound over the agent is a voice when at least this share of it
+    # repeats at a voice's pitch (signal_check.is_voice: noise reaches 0.10,
+    # nearly all speech is above 0.33; 3 of 3,483 short clips of real speakers
+    # were under 0.10). A crackle is not an interruption, unless the agent
+    # stopped for it. None = off.
+    min_voiced_share: Optional[float] = 0.10
+    # ... and only a sound this short is judged so: a whisper has no pitch
+    # either, so a longer one stays listed.
+    noise_max_sec: float = 1.5
+    # ... and only a sound this far above its channel's background: closer to
+    # it, the background hides the pitch of a real voice.
+    noise_over_floor_db: float = 20.0
+    # Street noise swings like speech, so no level tells the two apart; a voice's
+    # pitch does. Caller sound closer than noise_over_floor_db to its background
+    # is a voice where at least this share of the 40 ms pieces around it (0.25 s
+    # to each side) has a pitch: in street noise 0.13 or less had one, in words
+    # spoken over it 0.21 or more. None = off.
+    pitch_share: Optional[float] = 0.20
+    # ... and only where that says something: the background swings (steady hiss
+    # is under the threshold already) and has less pitch than this itself. In a
+    # cafe the noise is voices (0.23 or more; street noise 0.02, at most 0.20).
+    pitch_background_max: float = 0.20
+    # ... and only a stretch without a pitch at least this long is taken out:
+    # an "s" or a "t" has none either.
+    pitchless_min_sec: float = 0.30
 
     @classmethod
     def legacy(cls) -> "ScanConfig":
@@ -225,9 +264,11 @@ class ScanConfig:
         return cls(turn_end_silence_sec=0.20, speech_range_db=None,
                    min_overlap_sec=0.0, backchannel_max_sec=0.0,
                    overyield_max_sec=0.0, yield_ok_sec=0.0, min_burst_sec=0.0,
+                   same_start_sec=-1.0,
                    merge_sec=0.0, unbounded_tail_min_sec=0.0,
                    slow_yield_max_sec=0.0, slow_yield_min_quiet_sec=0.0,
-                   edge_margin_db=None, leak_margin_db=None)
+                   edge_margin_db=None, leak_margin_db=None,
+                   min_voiced_share=None, pitch_share=None)
 
 
 def _steady_noise_db(levels, vp, sc):
@@ -322,25 +363,39 @@ class VoiceTracks:
     were read from, by role. ``leaks`` maps the role whose channel carries the
     other voice to the :class:`hotato.signal_check.Leak`; ``removed`` names the
     roles whose track changed when it was taken out, and ``buried`` those whose
-    channel holds next to nothing but the other voice."""
+    channel holds next to nothing but the other voice. ``noisy`` is the caller's
+    VAD result before ``noise_sec`` seconds of noise were taken out of it, None
+    when nothing was."""
     caller: Any
     agent: Any
     rms: Dict[str, List[float]]
     leaks: Dict[str, Any]
     removed: Tuple[str, ...]
     buried: Tuple[str, ...] = ()
+    noisy: Any = None
+    noise_sec: float = 0.0
 
 
-def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
+def voice_tracks(rms_c, rms_a, hop, cfg, sc,
+                 pitched: Optional[Callable[[List[int]], List[bool]]] = None) -> VoiceTracks:
     """Read both channels' activity, with any leak of one voice onto the
     other's channel taken out.
 
     A leak that changes neither these tracks nor what a contract would measure
     is left out of ``leaks`` and changes nothing. A channel that holds nothing
     but the other voice is left as it is: that is the echo finding, which the
-    scan lists (block 5 of :func:`scan_tracks`)."""
+    scan lists (block 5 of :func:`scan_tracks`).
+
+    ``pitched`` (:func:`pitch_reader`) reads the caller's samples: with it, noise
+    that swings like speech is taken out too (:func:`without_pitchless`). Every
+    path that has the recording passes it. Without it (frame levels only, no
+    samples to find a pitch in) that noise stays in the track."""
     from . import signal_check as _sig
 
+    if isinstance(rms_c, _CallerLevels):
+        # Before any threshold is set or any pause is filled. The recording
+        # checks and the waveform still read the levels as recorded.
+        rms_c = rms_c.without_keypad()
     vads = {"caller": _scan_vad(rms_c, hop, cfg.caller_vad, sc),
             "agent": _scan_vad(rms_a, hop, cfg.agent_vad, sc)}
     raw = {"caller": rms_c, "agent": rms_a}
@@ -348,10 +403,15 @@ def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
     params = {"caller": cfg.caller_vad, "agent": cfg.agent_vad}
     leaks: Dict[str, Any] = {}
     removed, buried = [], []
-    for rcv, src in (("caller", "agent"), ("agent", "caller")):
-        if sc.leak_margin_db is None:
-            break
-        leak = _sig.find_leak(raw[src], vads[src].active_trimmed, raw[rcv], hop)
+    ways = (("caller", "agent"), ("agent", "caller"))
+    # Twice: when each voice is on the other's channel, the first leak found
+    # hides the second (the source's frames hold the other voice too), so the
+    # way that found nothing looks again once its source is clean.
+    for again, (rcv, src) in [(n, way) for n in (False, True) for way in ways]:
+        if (sc.leak_margin_db is None or rcv in leaks
+                or (again and src not in removed)):
+            continue
+        leak = _sig.find_leak(rms[src], vads[src].active_trimmed, raw[rcv], hop)
         if leak is None:
             continue
         clean = _sig.without_leak(raw[rcv], raw[src], leak, sc.leak_margin_db)
@@ -367,8 +427,89 @@ def voice_tracks(rms_c, rms_a, hop, cfg, sc) -> VoiceTracks:
         elif (energy_vad(clean, hop, params[rcv]).active
               != energy_vad(raw[rcv], hop, params[rcv]).active):
             leaks[rcv] = leak
-    return VoiceTracks(vads["caller"], vads["agent"], rms, leaks,
-                       tuple(removed), tuple(buried))
+    caller, noisy, taken = vads["caller"], None, 0.0
+    if pitched is not None and "caller" not in leaks:
+        quieter, taken = without_pitchless(caller, rms_c, hop, sc, pitched)
+        if taken:
+            caller, noisy = quieter, caller
+    return VoiceTracks(caller, vads["agent"], rms, leaks,
+                       tuple(removed), tuple(buried), noisy, taken)
+
+
+def pitch_reader(path: str, channel: int, hop: float,
+                 sample_rate: int) -> Callable[[List[int]], List[bool]]:
+    """For :func:`voice_tracks`: has the 40 ms around each frame a voice's pitch?"""
+    from .signal_check import is_voice
+
+    known: Dict[int, bool] = {}
+
+    def pitched(frames: List[int]) -> List[bool]:
+        new = [i for i in frames if i not in known]
+        for i, win in zip(new, _windows(path, channel, new, hop)):
+            known[i] = is_voice([win], sample_rate, 1.0)
+        return [known[i] for i in frames]
+
+    return pitched
+
+
+def without_pitchless(vad, rms: List[float], hop: float, sc: ScanConfig,
+                      pitched: Callable[[List[int]], List[bool]]):
+    """``vad`` with the sound that is close to its background and has no voice's
+    pitch taken out (see ``ScanConfig.pitch_share``), and the seconds taken out.
+    ``pitched(frames)`` says for each frame whether the 40 ms around it has one.
+    Where that would leave nothing, ``vad`` stays as it is: a caller who only
+    whispers looks the same as noise and no caller."""
+    if sc.pitch_share is None or not any(vad.active):
+        return vad, 0.0
+    from .signal_check import steady_floor_db
+
+    db = to_dbfs(rms)
+    levels = sorted(db)
+    near = _percentile(levels, 0.1) + sc.noise_over_floor_db
+    if steady_floor_db(levels) is not None or not any(
+            a and d < near for a, d in zip(vad.active_trimmed, db)):
+        return vad, 0.0
+    lo, hi = _percentile(levels, 0.05), _percentile(levels, 0.5)
+    behind = [i for i, d in enumerate(db) if lo <= d <= hi]
+    behind = behind[::max(1, len(behind) // 100)]
+    if sum(pitched(behind)) > sc.pitch_background_max * len(behind):
+        return vad, 0.0
+    step = max(1, int(round(0.04 / hop)))
+    side = max(1, int(round(0.25 / hop)))
+    shortest = max(1, int(round(sc.pitchless_min_sec / hop)))
+    active = vad.active_trimmed
+    n, drop = len(active), [False] * len(active)
+    for start, end in _runs(_bridged(active, max(1, int(round(sc.burst_bridge_sec / hop)))), 1):
+        if end - start < shortest:
+            continue            # a word this short is judged whole, in scan_tracks
+        frames = [i for i in range(start, end, step) if active[i]]
+        if _percentile(sorted(db[i] for i in frames), 0.1) >= near:
+            continue
+        has = pitched(frames)
+        reach = side // step
+        quiet = []
+        for k in range(len(frames)):
+            around = range(max(0, k - reach), min(len(frames), k + reach + 1))
+            level = sorted(db[frames[j]] for j in around)
+            quiet.append(sum(has[j] for j in around) < sc.pitch_share * len(around)
+                         and _percentile(level, 0.5) < near)
+        for a, b in _runs(quiet, 1):
+            lo, hi = frames[a], min(end, frames[b - 1] + step)
+            if hi - lo >= shortest:
+                drop[lo:hi] = [True] * (hi - lo)
+    if not any(drop):
+        return vad, 0.0
+    pad = int(round(0.15 / hop))
+    trimmed = [a and not d for a, d in zip(active, drop)]
+    if not any(trimmed):
+        return vad, 0.0
+    # The padded track keeps its tail only behind sound that stayed.
+    padded, left = [], 0
+    for i in range(n):
+        left = pad if trimmed[i] else left - 1
+        padded.append(trimmed[i] or (vad.active[i] and left >= 0))
+    taken = sum(1 for a, t in zip(active, trimmed) if a and not t) * hop
+    return dataclasses.replace(vad, active=padded, active_trimmed=trimmed), taken
 
 
 # Samples decoded per read while walking the file (per pass, all channels).
@@ -454,6 +595,79 @@ def _windows(path: str, channel: int, frames: List[int], hop: float,
     return out
 
 
+def _copy_corr(path: str, caller_channel: int, agent_channel: int,
+               start: int, end: int, hop: float, max_lag_sec: float) -> float:
+    """How much the caller's sound in these frames is the agent's own wave, up
+    to ``max_lag_sec`` late: 1.0 for a copy, near 0 for somebody else. Loudness
+    alone cannot say (two people talking rise and fall alike by chance)."""
+    from .errors import wav_read as _wav_read
+
+    with _wav_read(path) as wf:
+        rate, width, nch = wf.getframerate(), wf.getsampwidth(), wf.getnchannels()
+        at = min(wf.getnframes(), int(start * hop * rate))
+        back = min(at, int(max_lag_sec * rate))
+        wf.setpos(at - back)
+        # One second at about 4 kHz holds a voice's pitch and its overtones.
+        raw = wf.readframes(back + int(min(1.0, (end - start) * hop) * rate))
+    data = _decode(raw[:len(raw) - len(raw) % (width * nch)], width)
+    step = max(1, rate // 4000)
+
+    def thin(ch: int) -> List[float]:
+        x = data[ch::nch]
+        x = [sum(x[i:i + step]) for i in range(0, len(x) - step + 1, step)]
+        return [b - a for a, b in zip(x, x[1:])]        # no rumble, no offset
+
+    c, a = thin(caller_channel), thin(agent_channel)
+    back //= step
+    c = c[back:]
+    own, best = math.fsum(v * v for v in c), 0.0
+    for lag in range(back + 1):
+        seg = a[back - lag:back - lag + len(c)]
+        both = own * math.fsum(v * v for v in seg)
+        if both > 0:
+            best = max(best, abs(math.fsum(map(operator.mul, c, seg))) / both ** 0.5)
+    return best
+
+
+class _CallerLevels(List[float]):
+    """The caller's frame levels as recorded, and beside them those of the
+    frames that hold a keypad tone (:mod:`hotato._keypad`) with the tone taken
+    out."""
+
+    def __init__(self, detector) -> None:
+        super().__init__()
+        self.detector = detector
+        self.replacements: Dict[int, float] = {}
+
+    @property
+    def spans(self) -> List[Tuple[int, int]]:
+        return self.detector.spans
+
+    def add_frame(self, samples: List[float], start: int) -> None:
+        self.append(_rms(samples))
+        if not self.spans:
+            return
+        # Only the samples of the tone are replaced: a frame that also holds
+        # speech beside the tone keeps all of that speech.
+        end = start + len(samples)
+        i = bisect.bisect_left(self.spans, (end,)) - 1
+        changed = False
+        while i >= 0 and self.spans[i][1] > start:
+            lo, hi = self.spans[i]
+            a, b = max(lo, start) - start, min(hi, end) - start
+            samples[a:b] = [self.detector.levels[lo]] * (b - a)
+            changed = True
+            i -= 1
+        if changed:
+            self.replacements[len(self) - 1] = _rms(samples)
+
+    def without_keypad(self) -> List[float]:
+        out = list(self)
+        for i, level in self.replacements.items():
+            out[i] = level
+        return out
+
+
 def windowed_frame_rms(
     path: str,
     caller_channel: int = 0,
@@ -535,15 +749,20 @@ def windowed_frame_rms(
         buf_a: List[float] = []
         buf_offset = 0          # absolute sample index of buf_*[0]
         next_start = 0          # absolute sample index of the next frame
-        rms_c: List[float] = []
+        from ._keypad import Detector
+
+        keypad = Detector(sample_rate)
+        rms_c = _CallerLevels(keypad)
         rms_a: List[float] = []
 
         def _emit_full_frames():
             nonlocal next_start, buf_offset, buf_c, buf_a
-            end = buf_offset + len(buf_c)
+            keypad.process(buf_c, buf_offset)
+            # A frame waits until every tone that can reach into it is known.
+            end = buf_offset + len(buf_c) - keypad.lookahead
             while next_start + frame_len <= end:
                 s = next_start - buf_offset
-                rms_c.append(_rms(buf_c[s:s + frame_len]))
+                rms_c.add_frame(buf_c[s:s + frame_len], next_start)
                 rms_a.append(_rms(buf_a[s:s + frame_len]))
                 next_start += hop
             drop = next_start - buf_offset
@@ -597,9 +816,10 @@ def windowed_frame_rms(
             )
         # Tail: partial frames, exactly like frame_rms (frames exist while
         # their start lies inside the signal).
+        keypad.process(buf_c, buf_offset, final=True)
         while next_start < n_total:
             s = next_start - buf_offset
-            rms_c.append(_rms(buf_c[s:s + frame_len]))
+            rms_c.add_frame(buf_c[s:s + frame_len], next_start)
             rms_a.append(_rms(buf_a[s:s + frame_len]))
             next_start += hop
 
@@ -646,6 +866,27 @@ def _bridged(track: List[bool], max_gap: int) -> List[bool]:
     return out
 
 
+def _agent_floor(agent_ov: List[bool], agent: List[bool], max_gap: int,
+                 quiet_frames: int) -> List[bool]:
+    """``agent_ov`` (the agent's sound) with every pause filled that is not a
+    stop: one of at most ``max_gap`` frames, or one in which ``agent`` (the
+    same track with the detector's tail pad) is quiet for fewer than
+    ``quiet_frames``, the least :func:`_agent_quiet_point` takes for a stop.
+    The one answer to "did the agent stop here?" for what a talk-over is, how
+    long it is and whether the next sound starts a new one."""
+    out = _bridged(agent_ov, max_gap)
+    end = max((i for i, on in enumerate(out) if on), default=-1)
+    i = out.index(True) if end >= 0 else 0
+    while i < end:
+        j = i
+        while not out[j]:
+            j += 1
+        if j > i and agent[i:j].count(False) < quiet_frames:
+            out[i:j] = [True] * (j - i)
+        i = j + 1
+    return out
+
+
 def _trim_back(track: List[bool], i: int, lo: int = 0) -> int:
     """The frame where the quiet run ending at ``i`` (exclusive) began on
     ``track``: a padded run end pulled back to its last frame of energy."""
@@ -672,6 +913,28 @@ def _agent_quiet_point(agent: List[bool], start: int, search_end: int,
         else:
             i += 1
     return None
+
+
+def _lasting_stop(caller_ov: List[bool], agent: List[bool], agent_ov: List[bool],
+                  q: Optional[int], search_end: int, quiet_frames: int,
+                  silence_frames: int, tail_frames: int, min_run: int,
+                  n: int) -> Tuple[Optional[int], List[int]]:
+    """``(stop, pauses)``: the first quiet point from ``q`` on that is a stop,
+    or None, and the length in frames of each one before it that was only a
+    pause by the rule of :mod:`hotato.pause`."""
+    from .pause import _agent_back_idx, _caller_turn_over
+
+    pauses: List[int] = []
+    while q is not None:
+        back = _agent_back_idx(agent, q, n, min_run)
+        length = back - _trim_back(agent_ov, q)
+        if not (back < n and length < silence_frames
+                and _caller_turn_over(caller_ov, back, n, silence_frames, tail_frames,
+                                      agent_ov)):
+            break
+        pauses.append(length)
+        q = _agent_quiet_point(agent, back, search_end, quiet_frames, n)
+    return q, pauses
 
 
 def response_waits(caller: List[bool], agent: List[bool],
@@ -761,7 +1024,9 @@ def scan_recording(
     frames: Optional[tuple] = None,
     channel_map_confirmed: bool = False,
     channel_explicit: bool = False,
+    channel_known: bool = False,
     health: Optional[dict] = None,
+    pitched: Optional[Callable[[List[int]], List[bool]]] = None,
 ) -> dict:
     """Scan one two-channel recording and return every candidate moment as
     timing facts, sorted by salience (overlap length or gap length, longest
@@ -770,12 +1035,16 @@ def scan_recording(
     ``frames`` is an already-computed :func:`windowed_frame_rms` result for
     the SAME path, channels and ``cfg`` framing (``trust.trust_report``'s
     ``frames_out``); given, the file is not decoded a second time. ``health``
-    is that report, read for ``signal_check`` only.
+    is that report, read for ``signal_check`` only. ``pitched`` is the file's
+    :func:`pitch_reader`, for a caller that reads the tracks again.
 
     ``signal_check`` in the result says whether each voice was clear enough on
     its own channel for the answer to be trusted (:mod:`hotato.signal_check`);
     ``short_overlaps`` lists the caller sounds over the agent that were too
-    short to count."""
+    short to count, and ``short_stops`` the stops the agent made for one short
+    word, which only a listener can call right or wrong. ``pause_starts`` lists
+    the answers the agent began in a caller's pause and broke off when the
+    caller went on."""
     if cfg is None:
         cfg = ScoreConfig()
     if scan_cfg is None:
@@ -791,9 +1060,9 @@ def scan_recording(
     # Callers supplying trust's frames apply its verdict themselves. For a
     # standalone scan, use the same single frame pass and gate as check --rank.
     blocked = False
-    if frames is None:
-        from . import trust
+    from . import trust
 
+    if frames is None:
         shared = {}
         health = trust.trust_report(path, caller_channel=caller_channel,
                                     agent_channel=agent_channel, cfg=cfg,
@@ -808,7 +1077,8 @@ def scan_recording(
     from . import signal_check as _sig
 
     rms_c, rms_a, hop, sample_rate, duration = frames
-    tracks = voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg)
+    tracks = voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg,
+                          pitched or pitch_reader(path, caller_channel, hop, sample_rate))
     c_vad, a_vad = tracks.caller, tracks.agent
     caller, agent = c_vad.active, a_vad.active
     result = scan_tracks(
@@ -818,16 +1088,28 @@ def scan_recording(
         source=os.path.basename(path), cfg=cfg, scan_cfg=scan_cfg,
         min_gap_sec=min_gap_sec, overlap_derivable=True,
         rms_c=tracks.rms["caller"], rms_a=tracks.rms["agent"],
+        caller_voice=lambda at: _sig.is_voice(
+            _windows(path, caller_channel, at, hop), sample_rate,
+            scan_cfg.min_voiced_share),
+        copy_corr=lambda cs, ce, lag: _copy_corr(
+            path, caller_channel, agent_channel, cs, ce, hop, lag),
+        leaky=bool(tracks.leaks),
     )
+    if trust.input_warnings(health):
+        result["input_warnings"] = trust.input_warnings(health)
     result["signal_check"] = _sig.signal_check(
         rms_c, rms_a, hop, tracks, found=len(result["candidates"]),
         overlaps=sum(1 for c in result["candidates"] if c["kind"] in (
             "overlap_while_agent_talking", "agent_start_during_caller")),
         crosstalk_refused=bool((health or {}).get("crosstalk_verdict_refused")),
-        voice_at=lambda role, at: _sig.is_voice(
+        voice_at=lambda role, at, share=_sig.VOICED_SHARE: _sig.is_voice(
             _windows(path, {"caller": caller_channel,
                             "agent": agent_channel}[role], at, hop),
-            sample_rate))
+            sample_rate, share))
+    if isinstance(rms_c, _CallerLevels) and rms_c.spans:
+        result["keypad_tones"] = [
+            {"start_sec": round(a / sample_rate, 3), "end_sec": round(b / sample_rate, 3)}
+            for a, b in rms_c.spans]
     if tracks.leaks:
         # A contract is measured on the recording itself, leak and all.
         for candidate in result["candidates"] + result["unlisted"]:
@@ -841,36 +1123,94 @@ def scan_recording(
                 trust.mark_verdict_refused(candidate, health)
                 candidate["eligible_actions"] = {}
         result["note"] = "Advisory timing only; the channel verdict was refused."
+    if _sig.noise_counted(result):
+        # The moment may be the noise: a saved test would hold it for good. Last,
+        # because naming the second by hand lifts this refusal and no other.
+        for candidate in result["candidates"] + result["unlisted"]:
+            if candidate["eligible_actions"]:
+                candidate["verdict_eligible"] = False
+                candidate["noise_verdict_refused"] = True
+                candidate["eligible_actions"] = {}
     from . import channels as _channels
 
     result["channel_mapping"] = _channels.mapping_block(
         caller_channel, agent_channel,
         channel_explicit or (caller_channel, agent_channel) != (0, 1),
         _channels.assess_mapping(
-            caller, agent, hop, caller_channel, agent_channel))
+            caller, agent, hop, caller_channel, agent_channel), known=channel_known)
     return result
+
+
+def sample_windows(samples, frames, hop: float, sample_rate: int) -> List[List[float]]:
+    """The 40 ms of ``samples`` around each of these frames, for ``is_voice``."""
+    half = int(0.02 * sample_rate)
+    mids = [max(half, int((i * hop + 0.01) * sample_rate)) for i in frames]
+    return [[float(v) for v in samples[m - half:m + half]] for m in mids]
 
 
 def samples_signal_check(caller, agent, sample_rate: int,
                          cfg: ScoreConfig, found: int) -> dict:
     """The ``signal_check`` block of two sample lists already in memory: what
-    :func:`scan_recording` says about the same recording."""
+    :func:`scan_recording` says about the same recording.
+
+    The answer it goes with is the engine's, which counts all sound on the
+    caller's channel, so no noise is taken out here (no ``pitched``)."""
     from . import signal_check as _sig
     from ._engine.audio import frame_rms
 
     rms_c, hop = frame_rms(caller, sample_rate, cfg.frame_ms, cfg.hop_ms)
     rms_a, _ = frame_rms(agent, sample_rate, cfg.frame_ms, cfg.hop_ms)
-    raw, half = {"caller": caller, "agent": agent}, int(0.02 * sample_rate)
+    raw = {"caller": caller, "agent": agent}
 
-    def voice_at(role, frames):
-        x = raw[role]
-        mids = [max(half, int((i * hop + 0.01) * sample_rate)) for i in frames]
-        return _sig.is_voice([[float(v) for v in x[m - half:m + half]]
-                              for m in mids], sample_rate)
+    def voice_at(role, frames, share=_sig.VOICED_SHARE):
+        return _sig.is_voice(sample_windows(raw[role], frames, hop, sample_rate),
+                             sample_rate, share)
 
     return _sig.signal_check(
         rms_c, rms_a, hop, voice_tracks(rms_c, rms_a, hop, cfg, ScanConfig()),
         found=found, voice_at=voice_at, taken_out=False)
+
+
+def _pause_starts(caller: List[bool], agent: List[bool], hop: float,
+                  min_run: int, window_sec: float, slow_reply_sec: float,
+                  min_quiet_sec: float) -> List[dict]:
+    """Two caller bursts around an agent start, for listening only.
+
+    Read the caller's whole resumed burst (including the overlap), and the
+    agent's own run without a tail pad. Only the agent's first sound after
+    the caller's burst is a start: a later one is its next sentence. After
+    ``slow_reply_sec`` it is a slow reply, not an early one, and an agent that
+    is quiet for less than ``min_quiet_sec`` took a breath and did not stop.
+    Walk both in time order once.
+    """
+    bursts = _runs(caller, min_run)
+    replies = _runs(agent, min_run)
+    i, notes = 0, []
+    for (_, end), (resume, last) in zip(bursts, bursts[1:]):
+        answered = False
+        while i < len(replies) and replies[i][1] <= resume:
+            answered = answered or replies[i][1] > end
+            i += 1
+        if i == len(replies):
+            break
+        start, stop = replies[i]
+        if answered or not start < resume < stop:
+            continue
+        # A clean handoff can light the same overlapping RMS windows. Require
+        # evidence of agent energy past the caller's first window. For exact
+        # activity tracks (no audio windows), any positive overlap suffices.
+        if (stop - 1 - resume) * hop < window_sec:
+            continue
+        if i + 1 < len(replies) and (replies[i + 1][0] - stop) * hop < min_quiet_sec:
+            continue
+        if (0.5 <= (start - end) * hop < slow_reply_sec and (resume - start) * hop <= 1.5
+                and (stop - resume) * hop <= 0.5 and (last - resume) * hop >= 1.0):
+            notes.append({
+                "agent_start_sec": round(start * hop, 3),
+                "caller_resume_sec": round(resume * hop, 3),
+                "agent_stop_after_sec": round((stop - resume) * hop, 3),
+            })
+    return notes
 
 
 def scan_tracks(
@@ -889,6 +1229,9 @@ def scan_tracks(
     rms_a: Optional[List[float]] = None,
     caller_trimmed: Optional[List[bool]] = None,
     agent_trimmed: Optional[List[bool]] = None,
+    caller_voice: Optional[Callable[[List[int]], bool]] = None,
+    copy_corr: Optional[Callable[[int, int, float], float]] = None,
+    leaky: bool = False,
 ) -> dict:
     """Walk two caller/agent VAD activity timelines and return every candidate
     turn-taking moment as timing facts -- the whole-call candidate walk factored
@@ -907,7 +1250,13 @@ def scan_tracks(
 
     ``rms_c`` / ``rms_a`` are the per-frame RMS envelopes the echo caveat needs;
     they are read only on the audio path and may be ``None`` when overlap is not
-    derivable (echo is suppressed there anyway)."""
+    derivable (echo is suppressed there anyway).
+
+    ``caller_voice(frames)`` says whether those frames of the caller's channel
+    hold a voice, and ``copy_corr(start, end, max_lag_sec)`` how much of the
+    caller's sound there is the agent's own wave; ``None`` when there is no
+    audio to ask. ``leaky`` says that one voice was found on the other's channel:
+    the agent's track may then hold the caller, and no stop is called a pause."""
     if cfg is None:
         cfg = ScoreConfig()
     if scan_cfg is None:
@@ -937,6 +1286,7 @@ def scan_tracks(
     silence_frames = max(1, int(round(scan_cfg.turn_end_silence_sec / hop)))
     search_frames = int(round(cfg.max_search_sec / hop))
     proximity_frames = max(1, int(round(cfg.caller_proximity_sec / hop)))
+    tail_frames = int(round(scan_cfg.same_start_sec / hop))
 
     caller_runs = _runs(caller, min_run)
     # A run the VAD only kept alive with its hangover (a click or a noise spike
@@ -949,25 +1299,39 @@ def scan_tracks(
     candidates = []
     unlisted: List[Dict[str, Any]] = []
 
+    bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
+    # Who holds the floor, and what a reported overlap DURATION is measured on:
+    # the trimmed tracks with each side's short pauses filled, so a breath or a
+    # TTS comma pause inside a talk-over does not cut the talk-over short.
+    caller_br = _bridged(caller_ov, bridge_frames)
+    agent_br = _agent_floor(agent_ov, agent, bridge_frames, quiet_frames)
+    # The track the agent's stops are looked for on: never inside such a pause.
+    agent_held = [a or b for a, b in zip(agent, agent_br)]
+
     # The overlap/crosstalk candidate kinds (blocks 1, 2, and the echo block
     # below) are only DERIVABLE from genuine acoustic overlap. On a sequential
     # transcript (overlap_derivable=False) two parties cannot be active at once,
     # so those kinds are honestly suppressed: an empty run list makes blocks 1
     # and 2 no-ops, and the echo block is guarded outright.
     overlap_caller_runs = caller_runs if overlap_derivable else []
-    overlap_agent_runs = agent_runs if overlap_derivable else []
+    # (A sound after a pause that was no stop belongs to the run it goes on.)
+    overlap_agent_runs = _runs(agent_held, min_run) if overlap_derivable else []
 
     # 1. caller became active while the agent was active.
-    bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
-    # The tracks a reported overlap DURATION is measured on: the trimmed tracks
-    # with each side's pauses up to burst_bridge_sec filled, so a breath or a
-    # TTS comma pause inside a talk-over does not cut the talk-over short.
-    caller_br = _bridged(caller_ov, bridge_frames)
-    agent_br = _bridged(agent_ov, bridge_frames)
+    def both_speak(start, end):
+        # Seconds in which both are heard from ``start`` until one gives up the
+        # floor: the speech after a short pause counts, the pause does not.
+        frames = 0
+        for i in range(start, end):
+            if not (caller_br[i] and agent_br[i]):
+                break
+            frames += caller_ov[i] and agent_ov[i]
+        return frames * hop
+
     pending = []
     for cs, ce in overlap_caller_runs:
         agent_at_onset = any(
-            agent[j] for j in range(max(0, cs - lookback), min(cs + 1, n))
+            agent_held[j] for j in range(max(0, cs - lookback), min(cs + 1, n))
         )
         if not agent_at_onset:
             continue
@@ -993,15 +1357,11 @@ def scan_tracks(
             if agent_br[cs] and b0 < a0:
                 continue
         search_end = min(n, cs + search_frames)
-        q = _agent_quiet_point(agent, cs, search_end, quiet_frames, n)
+        q = _agent_quiet_point(agent_held, cs, search_end, quiet_frames, n)
         overlap_end = q if q is not None else search_end
-        # Overlap is the CONTINUOUS stretch from the onset where both talk (a
-        # short caller blip that recurs later in the window is a second
-        # event, not more overlap on this one).
-        k = cs
-        while k < overlap_end and caller_ov[k] and agent_ov[k]:
-            k += 1
-        overlap = (k - cs) * hop
+        # What the listing rules below read (a short caller blip that recurs
+        # later in the window is a second event, not more overlap on this one).
+        overlap = both_speak(cs, overlap_end)
         # Length of the caller's burst: the run from the onset, bridging
         # fragments closer than burst_bridge_sec, measured on the trimmed track.
         last, gap = cs, 0
@@ -1023,9 +1383,7 @@ def scan_tracks(
         burst = (last + 1 - first) * hop
         # The overlap REPORTED is a measurement, not a listing feature: every
         # frame both hold the floor, from the onset to the agent's stop (or the
-        # window end), over THIS caller burst only. The continuous stretch above
-        # stays the feature the listing rules below read, so which onsets are
-        # listed is unchanged.
+        # window end), pauses included, over THIS caller burst only.
         meas_end = min(overlap_end, last + 1)
         measured = sum(
             1 for k in range(cs, meas_end) if caller_br[k] and agent_br[k]
@@ -1036,7 +1394,7 @@ def scan_tracks(
                 quiet_len += 1
         # The same burst resuming after a pause of at most burst_bridge_sec,
         # with the agent talking on, is the same cut-in going on: one event at
-        # its first onset, judged on its longest unbroken overlap, and listed
+        # its first onset, judged on its longest overlap, and listed
         # if any of its onsets would be ("no, no, no, stop": the agent stops
         # late after the first word, but soon after the last).
         prev = pending[-1] if pending else None
@@ -1058,14 +1416,22 @@ def scan_tracks(
                     "after_sec": (round(max(0, _trim_back(agent_ov, q, cs) - cs) * hop, 3)
                                   if q is not None else None),
                     "search_window_sec": cfg.max_search_sec,
+                    # The recording ended before the window did: nobody saw
+                    # what the agent did after this.
+                    **({"recording_ended_after_sec": round((n - cs) * hop, 3)}
+                       if q is None and (n - cs) * hop < cfg.max_search_sec - 1e-9
+                       else {}),
                 },
                 "_salience": measured,
+                "_caller": (cs, last + 1),
+                "_quiet": (cs, q, search_end),
             },
         })
     # Keep only the onsets a listener would call a problem:
     #  * a blip under min_burst_sec is not speech;
     #  * a short burst (up to overyield_max_sec) the agent STOPPED for within
-    #    yield_ok_sec is an over-yield and stays;
+    #    yield_ok_sec is a note: right for a "stop", wrong for a "yes", and no
+    #    timing tells which. Stopping for a noise is wrong and is listed (below);
     #  * a burst the agent stops for, but slower than yield_ok_sec (up to
     #    slow_yield_max_sec), is a SLOW YIELD and stays whatever its length: an
     #    agent stopping is evidence the caller tried to interrupt;
@@ -1077,14 +1443,46 @@ def scan_tracks(
     #  * a longer cut-in the agent yields to within yield_ok_sec is the barge-in
     #    working.
     def is_fast(cs, q):
-        return q is not None and (q - cs) * hop <= scan_cfg.yield_ok_sec
+        # The stop as reported (after_sec): q itself carries the activity
+        # track's tail pad, which made a 0.62 s stop miss the 0.75 s limit.
+        return (q is not None and
+                (max(cs, _trim_back(agent_ov, q, cs)) - cs) * hop
+                <= scan_cfg.yield_ok_sec + 1e-9)
+
+    def goes_on(last):
+        # "No, | that is not what I asked": after a pause shorter than a turn
+        # end the caller says more than a word, so the first piece was the
+        # start of an interruption, not a one-word reply. Single words, each
+        # after such a pause ("no, | wait, | that is not ..."), lead to it too.
+        start = gap = None
+        for k in range(last + 1, n):
+            if caller_ov[k]:
+                if start is None:
+                    if k - 1 - last >= silence_frames:
+                        return False
+                    start = k
+                last, gap = k, 0
+                if (k + 1 - start) * hop > scan_cfg.overyield_max_sec + 1e-9:
+                    return True
+            elif start is not None:
+                gap += 1
+                if gap > bridge_frames:
+                    start = None
+        return False
+
+    def is_short_stop(burst, cs, q, quiet, overlap):
+        # The agent stopped for one short word. Near the limit it must also
+        # stay quiet: a pause for breath there is not a stop.
+        return (scan_cfg.min_burst_sec - 1e-9 <= burst <= scan_cfg.overyield_max_sec
+                and is_fast(cs, q)
+                and overlap >= scan_cfg.min_burst_sec - 1e-9
+                and ((q - cs) * hop <= scan_cfg.yield_ok_sec
+                     or quiet >= scan_cfg.slow_yield_min_quiet_sec))
 
     def is_problem(burst, cs, q, quiet, overlap):
         fast = is_fast(cs, q)
         if burst < scan_cfg.min_burst_sec - 1e-9:
             return False                     # a blip, not speech
-        if burst <= scan_cfg.overyield_max_sec and fast and overlap >= scan_cfg.min_burst_sec - 1e-9:
-            return True                      # agent over-yielded to a short burst
         if (q is not None and not fast
                 and (q - cs) * hop <= scan_cfg.slow_yield_max_sec
                 and quiet >= scan_cfg.slow_yield_min_quiet_sec):
@@ -1099,6 +1497,9 @@ def scan_tracks(
         onsets = [(p["cs"], p["q"], p["quiet"], p["overlap"])] + p["later"]
         keep = any(is_problem(p["burst"], *onset) for onset in onsets)
         p["keep"] = keep
+        p["cand"]["_short_stop"] = not keep and any(
+            is_short_stop(p["burst"], *onset) for onset in onsets)
+        p["cand"]["_goes_on"] = goes_on(p["last"])
         # Over the agent, which talked on, and too short to call: an "mm-hm"
         # or a "stop". Reported as a note, never counted.
         p["cand"]["_short"] = (not keep and not is_fast(p["cs"], p["q"])
@@ -1117,6 +1518,18 @@ def scan_tracks(
         else:
             turns.append([p])
     for turn in turns:
+        # Pieces a comma apart are one cut-in. Longer together than a
+        # backchannel, it is no single short word, and the agent that stopped
+        # only for the last piece was slow.
+        said, prev = 0.0, None
+        for p in turn:
+            if prev is not None and (p["cs"] - 1 - prev["last"]) * hop > scan_cfg.comma_pause_sec + 1e-9:
+                said, prev = 0.0, None
+            said += p["burst"]
+            if (prev is not None and p["cand"]["_short_stop"]
+                    and said > scan_cfg.backchannel_max_sec + 1e-9):
+                p["keep"], p["cand"]["_short_stop"] = True, False
+            prev = p
         while (len(turn) > 1 and not turn[0]["keep"]
                and any(p["keep"] for p in turn)
                and (turn[1]["cs"] - 1 - turn[0]["last"]) * hop
@@ -1139,10 +1552,24 @@ def scan_tracks(
                        if caller_br[k] and agent_br[k]) * hop
             head["cand"]["durations"]["overlap_sec"] = round(both, 3)
             head["cand"]["_salience"] = both
+            head["cand"]["_caller"] = (head["cs"], turn[-1]["last"] + 1)
         candidates.append(head["cand"])
 
     # 2. the agent started a fresh utterance while the caller was active.
+    agent_starts = []
+    agent_sound = _bridged(agent_ov, bridge_frames)
     for a_start, a_end in overlap_agent_runs:
+        # Not one that comes in while only the detector's tail pad keeps the
+        # caller active: a line noise broken into short pieces looks the same.
+        # It must not hide the agent's next sound over the caller either, so
+        # that one is judged on its own after a pause over burst_bridge_sec.
+        while a_start < a_end and caller[a_start] and not caller_ov[a_start]:
+            a_start += 1
+            while a_start < a_end and not (agent_sound[a_start] and not agent_sound[a_start - 1]):
+                a_start += 1
+        if a_start < a_end:
+            agent_starts.append(a_start)
+    for a_start in agent_starts:
         if a_start == 0:
             continue
         # An agent that comes in during a caller pause of at most
@@ -1150,41 +1577,49 @@ def scan_tracks(
         # the caller just the same (the mirror of the caller-resume rule in
         # block 1, which leaves this moment to this block).
         in_pause = not caller[a_start] and caller_br[a_start]
-        if not caller[a_start] and not in_pause:
+        if not caller_ov[a_start] and not in_pause:
             continue
-        # A run that starts within burst_bridge_sec of the agent's previous
-        # run is the same utterance going on after a pause, not a fresh start.
-        j = a_start - 1
-        while j >= 0 and not agent_ov[j]:
-            j -= 1
-        if j >= 0 and a_start - 1 - j <= bridge_frames:
-            continue
-        k = a_start
-        if in_pause:
-            while k < n and caller_br[k] and agent_br[k]:
-                k += 1
-        else:
-            while k < n and caller_ov[k] and agent_ov[k]:
-                k += 1
-        overlap = (k - a_start) * hop
-        if overlap < scan_cfg.min_overlap_sec - 1e-9:
-            continue
-        # The overlap REPORTED runs on the bridged tracks, so a breath or a
-        # comma pause on either side does not cut the measurement short; the
-        # continuous stretch above stays the listing feature.
+        # The overlap REPORTED includes the pauses, so a breath or a comma
+        # pause on either side does not cut the measurement short.
         kb = a_start
         while kb < n and caller_br[kb] and agent_br[kb]:
             kb += 1
         measured_ts = (kb - a_start) * hop
+        # In a pause the caller held the floor when the agent came in, so that
+        # start is judged on the overlap it reports.
+        overlap = measured_ts if in_pause else both_speak(a_start, n)
+        if overlap < scan_cfg.min_overlap_sec - 1e-9:
+            continue
         # The caller run the agent came in on: the one active at a_start, or,
         # in a pause, the one that paused.
         ref = a_start
         while ref > 0 and not caller[ref]:
             ref -= 1
+        c_first, gap_f = ref, 0
+        # Where the caller's TURN began: after a comma pause the agent has
+        # already heard them.
+        for k in range(ref, -1, -1):
+            if caller_ov[k]:
+                c_first, gap_f = k, 0
+            else:
+                gap_f += 1
+                if gap_f >= silence_frames:
+                    break
         # A short caller burst the agent started over is a backchannel, not a
         # caller holding the floor.
         for cs, ce in caller_runs:
             if cs <= ref < ce:
+                # The burst begins before a pause of at most burst_bridge_sec,
+                # as in block 1: a caller who goes on after a breath is not a
+                # new, short interjection.
+                gap_f = 0
+                for q_ in range(cs - 1, -1, -1):
+                    if caller_ov[q_]:
+                        cs, gap_f = q_, 0
+                    else:
+                        gap_f += 1
+                        if gap_f > bridge_frames:
+                            break
                 if not any(agent[j] for j in range(max(0, cs - lookback), cs + 1)):
                     break  # the caller opened the turn: not an interjection
                 b_end, gap_f = a_start, 0
@@ -1200,16 +1635,49 @@ def scan_tracks(
                 break
         if overlap < 0:
             continue
+        # Both began at once and the agent gave way: that is a good stop.
+        if (0 <= (a_start - c_first) * hop <= scan_cfg.same_start_sec + 1e-9
+                and is_fast(a_start, _agent_quiet_point(
+                    agent_held, a_start, min(n, a_start + search_frames), quiet_frames, n))):
+            continue
         # How much longer the caller kept the floor after the agent came in.
         te = None
-        # (in a pause, the turn goes on in the run the caller resumes with)
-        ref_te = next((cs for cs, _ in caller_runs if cs >= a_start), ref) if in_pause else ref
+        ref_te = ref
+        if in_pause:
+            # The turn goes on in the run the caller resumes with.
+            resume = caller_ov.index(True, a_start)
+            ref_te = next((cs for cs, ce in caller_runs if ce > resume and cs < kb), ref)
         for cs, ce in caller_runs:
             if cs <= ref_te < ce:
                 nxt = next((s for s, _ in caller_runs if s >= ce), None)
                 if nxt is None or nxt - ce >= silence_frames:
                     te = ce
                 break
+        # All of the caller's sound the agent came in on, not only the part
+        # under the agent: a word can end without a pitch ("stop").
+        c0, c1 = a_start, a_start
+        while c0 > 0 and caller_br[c0 - 1]:
+            c0 -= 1
+        while c1 < n and caller_br[c1]:
+            c1 += 1
+        # The agent was in its own turn, paused, and the caller came in at that
+        # pause: when it then stops, the finding is the stop, not a start.
+        reaction = None
+        j = a_start - 1
+        while j >= 0 and not agent_ov[j]:
+            j -= 1
+        if j >= 0 and a_start - 1 - j < silence_frames and c_first > j:
+            a_search = min(n, a_start + search_frames)
+            stop, _ = _lasting_stop(
+                caller_ov, agent_held, agent_ov,
+                _agent_quiet_point(agent_held, a_start, a_search, quiet_frames, n),
+                a_search, quiet_frames, silence_frames, tail_frames, min_run, n)
+            if stop is not None:
+                stop = _trim_back(agent_ov, stop, a_start)
+                if stop < c1 + proximity_frames:
+                    reaction = {
+                        "resumed_own_turn_after_sec": round((a_start - 1 - j) * hop, 3),
+                        "stopped_after_sec": round((stop - a_start) * hop, 3)}
         candidates.append({
             "t_sec": round(a_start * hop, 3),
             "kind": "agent_start_during_caller",
@@ -1220,8 +1688,9 @@ def scan_tracks(
                     if te is not None else None
                 ),
             },
-            "agent_reaction": None,
+            "agent_reaction": reaction,
             "_salience": overlap,
+            "_caller": (c0, c1),
         })
 
     # 3. the caller finished a turn and the agent's next utterance came late.
@@ -1230,9 +1699,10 @@ def scan_tracks(
                             proximity_frames=proximity_frames,
                             backchannel_max_sec=scan_cfg.backchannel_max_sec,
                             hop=hop):
-        # The listing decision reads the padded start; the reported gap is
-        # measured from the last frame of energy.
-        if w["padded_frames"] * hop < min_gap_sec:
+        # Listed on the gap as reported, from the last frame of energy. A wait
+        # that only the end of the recording cuts off must clear the limit by
+        # the tail pad too: nobody is known to have waited it out.
+        if w["frames" if w["end"] is not None else "padded_frames"] * hop < min_gap_sec - 1e-9:
             continue
         candidates.append({
             "t_sec": round(w["turn_end"] * hop, 3),
@@ -1241,6 +1711,8 @@ def scan_tracks(
             "agent_reaction": {
                 "next_agent_onset_sec": (round(w["next_agent"] * hop, 3)
                                          if w["next_agent"] is not None else None),
+                "wait_ended_by": ("recording_end" if w["end"] is None else
+                                  "agent" if w["end"] == w["next_agent"] else "caller"),
             },
             "_salience": w["frames"] * hop,
         })
@@ -1316,13 +1788,25 @@ def scan_tracks(
     #    above the coherence threshold are flagged so a "barge-in" that is really
     #    the agent hearing itself is not mistaken for a real caller event.
     if overlap_derivable and rms_c is not None and rms_a is not None:
-        from .echo import DEFAULT_COHERENCE_THRESHOLD, echo_signal, window_cosine
+        from .echo import (
+            DEFAULT_COHERENCE_THRESHOLD,
+            DEFAULT_MAX_LAG_SEC,
+            echo_signal,
+            window_cosine,
+        )
         echo = echo_signal(rms_c[:n], rms_a[:n], hop)
         if echo["echo_suspected"]:
             lag_frames = int(round(echo["lag_sec"] / hop))
             for cs, ce in caller_runs:
                 coh = window_cosine(rms_c, rms_a, cs, ce, lag_frames)
                 if coh < DEFAULT_COHERENCE_THRESHOLD:
+                    continue
+                # One exchange, and the caller came in later than any echo
+                # delay: the loudness of two steady voices can look alike,
+                # their waves do not.
+                if (copy_corr is not None and len(caller_runs) == len(agent_runs) == 1
+                        and (cs - agent_runs[0][0]) * hop > DEFAULT_MAX_LAG_SEC + hop
+                        and copy_corr(cs, ce, DEFAULT_MAX_LAG_SEC) < MAX_STRANGER_CORR):
                     continue
                 candidates.append({
                     "t_sec": round(cs * hop, 3),
@@ -1338,15 +1822,55 @@ def scan_tracks(
                     "_salience": coh,
                 })
 
-    # One incident per event: a talk-over onset and the agent restarting over the
-    # same caller burst are the same moment, so overlap-kind candidates within
-    # merge_sec of a stronger one are dropped.
+    # One incident per event: overlap-kind candidates within merge_sec of a
+    # stronger one are dropped, except a second talk-over: the agent stopped (or
+    # the caller's turn ended) between the two, and from the start of each both
+    # are heard for min_overlap_sec.
+    caller_turn = _bridged(caller_ov, silence_frames - 1)
+
+    def same_talk_over(a, b):
+        if abs(a["t_sec"] - b["t_sec"]) > scan_cfg.merge_sec:
+            return False
+        lo, hi = sorted(int(round(c["t_sec"] / hop)) for c in (a, b))
+        return ((all(agent_br[lo:hi]) and all(caller_turn[lo:hi]))
+                or min(both_speak(lo, n), both_speak(hi, n)) < scan_cfg.min_overlap_sec - 1e-9)
+
     ov_kinds = ("overlap_while_agent_talking", "agent_start_during_caller")
+    if caller_voice is not None and scan_cfg.min_voiced_share is not None:
+        # A noise on the line is not a caller. An agent that stopped for one was
+        # wrong to, so that is listed.
+        level = to_dbfs(rms_c[:n]) if rms_c is not None else None
+        floor = _percentile(sorted(level), 0.1) if level else None
+
+        def is_noise(c):
+            at = [i for i in range(*c["_caller"]) if caller_ov[i]]
+            if not at or len(at) * hop > scan_cfg.noise_max_sec:
+                return False
+            if level and (_percentile(sorted(level[i] for i in at), 0.5)
+                          < floor + scan_cfg.noise_over_floor_db):
+                return False
+            return not caller_voice(at[::max(1, len(at) // 30)])
+
+        def stopped(c):
+            after = (c["agent_reaction"] or {}).get("after_sec")
+            return after is not None and after <= scan_cfg.slow_yield_max_sec
+
+        noise = [c for c in candidates
+                 if c["kind"] in ov_kinds and not stopped(c) and is_noise(c)]
+        for c in noise:
+            c["listed"] = False
+            c["caller_voice"] = False
+        candidates = [c for c in candidates if c.get("caller_voice") is not False]
+        for u in [u for u in unlisted if u.get("_short_stop") and is_noise(u)]:
+            unlisted.remove(u)
+            del u["listed"]
+            candidates.append(u)
+        unlisted += noise
     ov = sorted((c for c in candidates if c["kind"] in ov_kinds),
                 key=lambda c: -c["_salience"])
     kept_ov = []
     for c in ov:
-        if all(abs(c["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in kept_ov):
+        if not any(same_talk_over(c, k) for k in kept_ov):
             kept_ov.append(c)
     drop = {id(c) for c in ov} - {id(c) for c in kept_ov}
     candidates = [c for c in candidates if id(c) not in drop]
@@ -1370,8 +1894,14 @@ def scan_tracks(
         )
     )
     # Unlisted evidence: drop what a listed incident already covers, and keep
-    # one per moment.
+    # one per moment. The notes come first: a word the agent stopped for is not
+    # covered by an unlisted word just before it.
     listed_ov = [c for c in candidates if c["kind"] in ov_kinds]
+    short_stops = [
+        {"t_sec": u["t_sec"], "after_sec": u["agent_reaction"]["after_sec"]}
+        for u in sorted(unlisted, key=lambda c: c["t_sec"])
+        if u.get("_short_stop") and not u["_goes_on"]
+        and all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in listed_ov)]
     unlisted = [u for u in unlisted
                 if all(abs(u["t_sec"] - k["t_sec"]) > scan_cfg.merge_sec for k in listed_ov)]
     unlisted.sort(key=lambda c: (-c["_salience"], c["t_sec"]))
@@ -1386,15 +1916,47 @@ def scan_tracks(
     from . import incident_actions as _rule
     from .autopsy import echo_covered
 
+    # Say of a listed cut-in what the agent did in the end: one that only paused
+    # and talked on did not stop. What is listed does not depend on this.
+    for c in candidates:
+        if leaky or c.get("_quiet") is None:
+            continue
+        cs, q, search_end = c["_quiet"]
+        stop, pauses = _lasting_stop(
+            caller_ov, agent_held, agent_ov, q, search_end, quiet_frames,
+            silence_frames, tail_frames, min_run, n)
+        if pauses:
+            r = c["agent_reaction"]
+            r["went_silent_within_search"] = stop is not None
+            r["after_sec"] = (round((_trim_back(agent_ov, stop, cs) - cs) * hop, 3)
+                              if stop is not None else None)
+            r["paused_and_went_on_sec"] = round(max(pauses) * hop, 3)
+
     rows = candidates + unlisted
     covered = echo_covered(rows)
     for n, c in enumerate(rows):
         del c["_salience"]
         c.pop("_short", None)
+        c.pop("_short_stop", None)
+        c.pop("_goes_on", None)
+        c.pop("_caller", None)
+        c.pop("_quiet", None)
         if n in covered:
             c["echo_covered"] = True
         c["eligible_actions"] = _rule.eligible_actions_json(
             _rule.normalize(c, two_channel=bool(overlap_derivable)))
+
+    # A listed slow reply can hold a short caller sound that is no turn, so the
+    # answer that ends it can look early.
+    slow = [(c.get("agent_reaction") or {}).get("next_agent_onset_sec")
+            for c in candidates if c["kind"] == "long_response_gap"]
+    pause_starts = [
+        p for p in _pause_starts(
+            caller_br, agent_ov, hop, min_run,
+            cfg.frame_ms / 1000 if rms_c is not None else 0.0,
+            min_gap_sec, ScanConfig.slow_yield_min_quiet_sec)
+        if not any(t is not None and abs(t - p["agent_start_sec"]) < 0.1 for t in slow)
+    ] if overlap_derivable else []
 
     return {
         "tool": "hotato",
@@ -1417,16 +1979,61 @@ def scan_tracks(
         # total_candidates; the hosted turn verdicts read them.
         "unlisted": unlisted,
         "short_overlaps": short_overlaps,
+        "short_stops": short_stops,
+        "pause_starts": pause_starts,
     }
 
 
 def signal_lines(result: dict) -> List[str]:
     """What every text surface prints about the recording itself, one string a
-    line: each ``signal_check`` fault, then the short overlaps not counted."""
+    line: each ``signal_check`` fault, then the notes that are not counted."""
     lines = [f"WARNING: {f['message']}" for f in
              (result.get("signal_check") or {}).get("faults") or []]
-    note = short_overlap_note(result.get("short_overlaps") or [])
-    return lines + ([f"note: {note}"] if note else [])
+    return lines + [f"note: {note}" for note in short_notes(result)]
+
+
+def short_notes(result: dict) -> List[str]:
+    """The sentences about moments to listen to, shown and never counted."""
+    notes = (keypad_note(result.get("keypad_tones") or []),
+             short_stop_note(result.get("short_stops") or []),
+             short_overlap_note(result.get("short_overlaps") or []),
+             pause_start_note(result.get("pause_starts") or []))
+    return [note for note in notes if note]
+
+
+def keypad_note(rows: List[dict], shown: int = 5) -> Optional[str]:
+    """One sentence for the keypad tones left out of the caller's speech, or
+    None. Never which keys: they can be a card number."""
+    if not rows:
+        return None
+    times = ", ".join(f"{r['start_sec']:.2f}-{r['end_sec']:.2f} s" for r in rows[:shown])
+    more = f" and {len(rows) - shown} more" if len(rows) > shown else ""
+    return f"keypad tones on the caller's channel, not counted as speech: {times}{more}"
+
+
+def short_stop_note(rows: List[dict], shown: int = 5) -> Optional[str]:
+    """One sentence for the stops the agent made for one short word, or None:
+    right for a "stop", wrong for a "yes", and the timing is the same."""
+    if not rows:
+        return None
+    times = ", ".join(f"{r['t_sec']:.2f} s" for r in rows[:shown])
+    more = f" and {len(rows) - shown} more" if len(rows) > shown else ""
+    one = len(rows) == 1
+    return (f"the agent stopped for one short word{'' if one else f' {len(rows)} times'}, "
+            f"not counted: right if it was a \"stop\", wrong if it was a \"yes\" or an "
+            f"\"mm-hm\"; listen at {times}{more}")
+
+
+def pause_start_note(rows: List[dict], shown: int = 5) -> Optional[str]:
+    """One sentence for the answers begun in a caller's pause and broken off when
+    the caller went on, or None. A caller who had finished and then cut in at
+    once looks the same."""
+    if not rows:
+        return None
+    times = ", ".join(f"{r['agent_start_sec']:.2f} s" for r in rows[:shown])
+    more = f" and {len(rows) - shown} more" if len(rows) > shown else ""
+    return (f"the agent may have answered before the caller had finished, not counted: "
+            f"it began in a pause and stopped when the caller went on; listen at {times}{more}")
 
 
 def short_overlap_note(rows: List[dict], shown: int = 5) -> Optional[str]:
@@ -1468,9 +2075,9 @@ def activity_tracks(
     drawn where both are active is the scanner's ``overlap_sec``, frame for frame.
 
     ``bridged=True`` (with ``trimmed``) also fills pauses of at most
-    ``burst_bridge_sec`` on each track, the tracks the REPORTED overlap is
-    measured on, so a band drawn where both are active matches ``overlap_sec``
-    across a comma pause.
+    ``burst_bridge_sec`` on each track, and the agent's pauses that are too
+    short to be a stop: the tracks the REPORTED overlap is measured on, so a
+    band drawn where both are active matches ``overlap_sec`` across a pause.
     """
     if cfg is None:
         cfg = ScoreConfig()
@@ -1479,15 +2086,51 @@ def activity_tracks(
     rms_c, rms_a, hop, sample_rate, duration = windowed_frame_rms(
         path, caller_channel, agent_channel, cfg.frame_ms, cfg.hop_ms
     )
-    tracks = voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg)
+    tracks = voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg,
+                          pitch_reader(path, caller_channel, hop, sample_rate))
     caller = tracks.caller.active_trimmed if trimmed else tracks.caller.active
     agent = tracks.agent.active_trimmed if trimmed else tracks.agent.active
     if trimmed and bridged:
         bridge_frames = max(1, int(round(scan_cfg.burst_bridge_sec / hop)))
         caller = _bridged(caller, bridge_frames)
-        agent = _bridged(agent, bridge_frames)
+        agent = _agent_floor(agent, tracks.agent.active, bridge_frames,
+                             max(1, int(round(cfg.yield_hangover_sec / hop))))
     n = min(len(caller), len(agent))
     return caller[:n], agent[:n], hop, sample_rate, duration
+
+
+#: How a wait nobody answered ended. By sound alone, a caller who said goodbye
+#: and an agent that died look the same, so the reader is told of both.
+NO_REPLY_END = ("the agent did not speak again before the recording ended. If the "
+                "call was over by then, for example after a goodbye, this is only "
+                "the recording running on")
+
+
+def no_reply_seen(c: dict) -> bool:
+    """True for a wait after which the agent never spoke again before the
+    recording ended: how long a reply would have taken was not measured. Takes
+    a scan candidate or an incident."""
+    r = c.get("agent_reaction") or {}
+    return ("long_response_gap" in (c.get("kind"), c.get("scan_kind"))
+            and "next_agent_onset_sec" in r and r["next_agent_onset_sec"] is None)
+
+
+def stopped_at_own_pause(c: dict) -> Optional[Tuple[float, float]]:
+    """``(pause, stop)`` in seconds for a talk-over in which the agent was going
+    on with its own turn after a pause, the caller came in at that pause, and the
+    agent then stopped; None for any other moment. Takes a scan candidate or an
+    incident."""
+    r = c.get("agent_reaction") or {}
+    if r.get("stopped_after_sec") is None:
+        return None
+    return r["resumed_own_turn_after_sec"], r["stopped_after_sec"]
+
+
+def says_yielded(detail: str) -> bool:
+    """Does a stored :func:`candidate_detail` say that the agent yielded? The
+    words "agent went silent" also open the sentence about an agent that went
+    silent and then talked on, which did not yield."""
+    return "agent went silent" in detail and "then talked on" not in detail
 
 
 def candidate_detail(c: dict) -> str:
@@ -1501,6 +2144,12 @@ def candidate_detail(c: dict) -> str:
         r = c.get("agent_reaction") or {}
         if r.get("went_silent_within_search"):
             tail = f"agent went silent after {r['after_sec']:.2f}s"
+        elif r.get("paused_and_went_on_sec") is not None:
+            tail = (f"agent went silent for {r['paused_and_went_on_sec']:.2f}s, "
+                    "then talked on")
+        elif r.get("recording_ended_after_sec") is not None:
+            tail = (f"recording ended {r['recording_ended_after_sec']:.2f}s later, "
+                    "with no lasting stop by the agent")
         else:
             tail = (f"agent did not go silent within "
                     f"{float(r.get('search_window_sec', 0.0)):.1f}s")
@@ -1510,6 +2159,9 @@ def candidate_detail(c: dict) -> str:
         if d.get("caller_kept_talking_sec") is not None:
             detail += (f"  caller kept talking "
                        f"{d['caller_kept_talking_sec']:.2f}s")
+        own = stopped_at_own_pause(c)
+        if own:
+            detail += f"  agent stopped after {own[1]:.2f}s"
         return detail
     if kind == "long_response_gap":
         detail = f"gap={d['gap_sec']:.2f}s"
@@ -1519,7 +2171,7 @@ def candidate_detail(c: dict) -> str:
         return detail
     if kind == ECHO_CORRELATED_KIND:
         coh = (c.get("agent_reaction") or {}).get("coherence")
-        return (f"WARNING likely agent echo: coherence={coh:.2f} at lag "
+        return (f"WARNING possible agent echo: coherence={coh:.2f} at lag "
                 f"{d['lag_sec']:.2f}s  (caller channel looks like leaked TTS; "
                 f"a yield here may be the agent hearing itself)")
     return (f"trailing silence={d['trailing_silence_sec']:.2f}s  "
@@ -1539,13 +2191,33 @@ def candidate_plain_english(c: dict) -> str:
         if r.get("went_silent_within_search"):
             return ("the caller took the floor and the agent kept talking over "
                     f"them for {over:.2f} s before going quiet")
+        if r.get("paused_and_went_on_sec") is not None:
+            return ("the caller took the floor and the agent kept talking over "
+                    f"them for {over:.2f} s; agent went silent for "
+                    f"{r['paused_and_went_on_sec']:.2f} s, then talked on")
+        if r.get("recording_ended_after_sec") is not None:
+            return ("the caller took the floor and the agent kept talking over "
+                    f"them for {over:.2f} s; the recording ended "
+                    f"{r['recording_ended_after_sec']:.2f} s after the caller cut in")
         win = float(r.get("search_window_sec", 0.0))
         return ("the caller took the floor and the agent kept talking over "
                 f"them for {over:.2f} s without going quiet within {win:.1f} s")
     if kind == "agent_start_during_caller":
+        own = stopped_at_own_pause(c)
+        if own:
+            return (f"the agent had paused for {own[0]:.2f} s in its own turn when "
+                    "the caller came in; it talked on over them for "
+                    f"{d['overlap_sec']:.2f} s and stopped {own[1]:.2f} s after "
+                    "that pause")
         return ("the agent started talking while the caller still had the "
                 f"floor, overlapping them for {d['overlap_sec']:.2f} s")
     if kind == "long_response_gap":
+        if no_reply_seen(c):
+            return (f"the caller finished and got no reply in {d['gap_sec']:.2f} s; "
+                    + NO_REPLY_END)
+        if (c.get("agent_reaction") or {}).get("wait_ended_by") == "caller":
+            return (f"the caller finished, waited {d['gap_sec']:.2f} s and spoke "
+                    "again before the agent replied")
         return ("the caller finished and waited "
                 f"{d['gap_sec']:.2f} s of dead air before the agent responded")
     if kind == ECHO_CORRELATED_KIND:
@@ -1562,7 +2234,9 @@ def _line(i: int, c: dict) -> str:
         label = ("Stopped after the caller cut in (barge-in)" if stopped
                  else "Did not stop when interrupted (barge-in)")
     elif label == "agent_start_during_caller":
-        label = "Started before the caller finished (talk-over)"
+        label = ("Stopped after the caller cut in (talk-over)"
+                 if stopped_at_own_pause(c)
+                 else "Started before the caller finished (talk-over)")
     return (f"  [{i:>2}] t={c['t_sec']:.2f}s  {label:<28} "
             f"{candidate_detail(c)}")
 
@@ -1583,6 +2257,7 @@ def render_text(scan: dict, top: int = DEFAULT_TOP) -> str:
             lines.append(_channels.mapping_line(cm))
         if (cm.get("swap_check") or {}).get("suspected"):
             lines.append(f"  WARNING: {cm['swap_check']['reason']}")
+    lines += [f"  WARNING: {w}" for w in scan.get("input_warnings") or []]
     lines += [f"  {line}" for line in signal_lines(scan)]
     if total == 0 and not (scan.get("signal_check") or {}).get("judged", True):
         lines.append("  no candidate moments found, but this call was not "

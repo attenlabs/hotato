@@ -46,10 +46,10 @@ scanner's ``candidate_plain_english`` sentence rides along unchanged):
   LATENCY SPIKE   a response gap over the 2.0 s minimum but under the
                   dead-air bar (scan: ``long_response_gap`` in 2.0..5.0 s,
                   or the mono equivalent).
-  ECHO SUSPECTED  the caller channel tracks the agent's own audio (scan:
+  ECHO SUSPECTED  the caller channel rises and falls with the agent's audio (scan:
                   ``echo_correlated_activity``); always a WARNING caveat.
                   A BARGE-IN or TALK-OVER whose onset falls inside a caller
-                  run the echo check flags is the agent hearing itself, so it
+                  run the echo check flags may be the agent hearing itself, so it
                   is listed as ECHO SUSPECTED too (same rank, measured
                   overlap kept, ``downgraded_from`` says what it was).
 
@@ -86,6 +86,7 @@ import wave
 from typing import List, Optional, Tuple
 
 from . import channels as _channels
+from . import words as _words
 from ._engine.audio import to_dbfs
 from ._engine.score import ScoreConfig
 from ._engine.vad import energy_vad
@@ -93,7 +94,9 @@ from .atlas_ids import atlas_for_kind
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
 from .errors import wav_read as _wav_read
+from .pause import TALK_OVER_CRITICAL_SEC
 from .signal_check import is_judged
+from .signal_check import noise_counted as _noise_counted
 
 __all__ = [
     "OUT_DIR",
@@ -125,7 +128,6 @@ OUT_DIR = "hotato-output"
 # it grades now reads the trimmed track and lost the tail pad it used to count.
 # See investigate.YIELD_TALK_OVER_CEILING_SEC for the calibration. Dead air is a
 # SILENCE duration, not an active one, so 5.0 is untouched.
-TALK_OVER_CRITICAL_SEC = 0.815
 DEAD_AIR_CRITICAL_SEC = 5.0
 
 # The measured-energy margin (dB below the speech-activity threshold) at which
@@ -165,19 +167,27 @@ _CHUNK_BYTES = 1 << 20
 
 # --- the content-derived id --------------------------------------------------
 
-def autopsy_id(path: str, caller_channel: int = 0) -> str:
+# The gap behind every plain ``apx-`` name. Another gap gets another name.
+_PLAIN_ID_GAP_SEC = 2.0
+
+
+def autopsy_id(path: str, caller_channel: int = 0,
+               min_gap_sec: float = _PLAIN_ID_GAP_SEC) -> str:
     """``apx-`` + the first 12 hex chars of sha256(input file bytes): the same
     recording hashes to the same id on any machine, so an incident ref
     (``<id>#<rank>``) and the report path are stable across runs. The default
     mapping (caller on channel 0) hashes the bytes alone, so existing ids are
     unchanged; a recording read with the caller on another channel is a
-    different measurement and gets its own id."""
+    different measurement and gets its own id. A different gap threshold
+    also gets its own id: adding a gap can renumber every later pin."""
     h = hashlib.sha256()
     with _open_regular(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(_CHUNK_BYTES), b""):
             h.update(chunk)
     if caller_channel != 0:
         h.update(f"\0caller-channel={caller_channel}".encode("ascii"))
+    if min_gap_sec != _PLAIN_ID_GAP_SEC:
+        h.update(f"\0min-gap={float(min_gap_sec)}".encode("ascii"))
     return "apx-" + h.hexdigest()[:12]
 
 
@@ -394,9 +404,9 @@ _ECHO_SLACK_SEC = 0.05  # one frame either side of the echo run
 def echo_covered(candidates: List[dict]) -> dict:
     """``{candidate index: echo lag sec}`` for every overlap candidate whose
     onset falls inside a caller run the echo detector flagged
-    (``echo_correlated_activity``). The caller channel there carries the
-    agent's own audio, so the overlap is an echo finding, not a barge-in or
-    a talk-over. Indexes, not a filtered list, so every surface keeps the
+    (``echo_correlated_activity``). The caller channel there may
+    carry the agent's own audio, so the overlap is listed as a suspected echo,
+    not as a barge-in or a talk-over. Indexes, not a filtered list, so every surface keeps the
     scanner's ranks."""
     runs = []
     for c in candidates:
@@ -420,10 +430,11 @@ def echo_covered(candidates: List[dict]) -> dict:
 
 
 def _echo_downgraded_incident(c: dict, echo_lag_sec) -> dict:
-    """An overlap inside an echo-flagged caller run, reported as what it is:
-    an ECHO SUSPECTED warning. The measured overlap rides along, and
-    ``downgraded_from`` names what the timing walk alone would have called
-    it, so nothing is hidden."""
+    """An overlap inside an echo-flagged caller run, reported as a suspicion,
+    never as a fact: an ECHO SUSPECTED warning. Two people who speak in the same
+    rhythm can look like an echo, so the sentence asks the reader to listen.
+    The measured overlap rides along, and ``downgraded_from`` names what the
+    timing walk alone would have called it, so nothing is hidden."""
     from . import scan as _scan
 
     d = c.get("durations") or {}
@@ -439,12 +450,13 @@ def _echo_downgraded_incident(c: dict, echo_lag_sec) -> dict:
         "severity": "WARNING",
         "measurements": measurements,
         "detail": (f"overlap={overlap:.2f}s  on a caller-channel run the echo "
-                   "check flags as the agent's own audio; not scored as "
+                   "check flags as possibly the agent's own audio; not scored as "
                    f"{_KIND_LABELS[was_key]}"),
         "plain_english": (
-            "the caller channel here is a lag-shifted copy of the agent's own "
-            f"audio, so this {overlap:.2f} s overlap is the agent hearing "
-            "itself, not a caller it talked over; keeping talking is correct"),
+            "the caller channel rises and falls with the agent's own audio here, "
+            f"so this {overlap:.2f} s overlap may be the agent hearing itself. "
+            "Timing alone cannot tell that from a caller it talked over: listen "
+            f"to this moment. If you hear the caller, it is a real {was_key}"),
         "scan_kind": "echo_correlated_activity",
         "downgraded_from": {
             "kind_key": was_key,
@@ -486,7 +498,8 @@ def _incident_from_candidate(c: dict) -> dict:
         # against the 12 scripted clips in hotato-recordings, that single
         # `or` was the whole of the backchannel inversion.
         critical = (overlap > TALK_OVER_CRITICAL_SEC
-                    and not r.get("went_silent_within_search"))
+                    and not r.get("went_silent_within_search")
+                    and r.get("paused_and_went_on_sec") is None)
         kind_key = "barge-in"
     elif kind == "agent_start_during_caller":
         overlap = float(d.get("overlap_sec") or 0.0)
@@ -496,7 +509,21 @@ def _incident_from_candidate(c: dict) -> dict:
         gap = float(d.get("gap_sec") or 0.0)
         critical = gap >= DEAD_AIR_CRITICAL_SEC
         kind_key = "dead-air" if critical else "latency-spike"
-        if not critical:
+        # The wait ends at the agent's reply, the caller's next turn or the
+        # end of the recording, and the scanner records which. Only a reply
+        # is a slow reply.
+        replied = (r.get("wait_ended_by", "agent") == "agent"
+                   and not _scan.no_reply_seen(c))
+        if not critical and not replied:
+            # No reply to time: say that first, then how the wait ended.
+            ended = ("the caller spoke again before the agent replied"
+                     if r.get("wait_ended_by") == "caller"
+                     and not _scan.no_reply_seen(c)
+                     else _scan.NO_REPLY_END)
+            plain = (f"the caller finished and no reply was detected for "
+                     f"{gap:.2f} s, under the "
+                     f"{DEAD_AIR_CRITICAL_SEC:.1f} s dead-air bar; {ended}")
+        elif not critical:
             # A gap under the dead-air bar is a slow reply: say so, so the
             # label (LATENCY SPIKE) and the sentence under it agree.
             plain = (f"the caller finished and the agent took {gap:.2f} s to "
@@ -513,6 +540,8 @@ def _incident_from_candidate(c: dict) -> dict:
     else:  # echo_correlated_activity: a caveat, never critical
         critical = False
         kind_key = "echo-suspected"
+    if c.get("reason"):  # what the caller's words showed (hotato check --words)
+        plain = _words.PLAIN[c["reason"]]
     return {
         "t_sec": c["t_sec"],
         "kind_key": kind_key,
@@ -525,6 +554,8 @@ def _incident_from_candidate(c: dict) -> dict:
         # search window, and when): the scorecard's "agent stopped" count
         # and the barge-in title read it from the incident.
         "agent_reaction": c.get("agent_reaction"),
+        **{key: c[key] for key in ("reason", "words", "words_would_clear", "agent_paused")
+           if key in c},
     }
 
 
@@ -626,6 +657,9 @@ def run_autopsy(
     live: Optional[dict] = None,
     fix_notes: Optional[List[str]] = None,
     require_verdict: bool = False,
+    words: Optional[dict] = None,
+    channel_source: Optional[str] = None,
+    channel_known: bool = False,
 ) -> Tuple[dict, str]:
     """Analyze one recording end to end and return ``(result, report_html)``.
 
@@ -648,7 +682,11 @@ def run_autopsy(
     ``platforms`` (vapi, retell, livekit, pipecat) adds a ``fix`` list to
     every incident: one "change this" entry per platform from
     :mod:`hotato.fixline`; ``live`` is the agent's live config read with
-    ``check --from``, so an entry says from what value to what value."""
+    ``check --from``, so an entry says from what value to what value.
+
+    ``words`` is a transcript with times (:func:`hotato.words.load_words`): it
+    changes which moments count, see :mod:`hotato.words`. Without it the output
+    is unchanged. With ``hide_source`` no word of it is in the result."""
     from . import autopsy_view as _view
     from . import scan as _scan
     from . import trust as _trust
@@ -661,7 +699,7 @@ def run_autopsy(
             f"--caller-channel and --agent-channel must be different (both "
             f"are {caller_channel}); the caller and the agent are on "
             "separate channels.")
-    apx = autopsy_id(path, caller_channel)
+    apx = autopsy_id(path, caller_channel, min_gap_sec)
     cfg = ScoreConfig()
     workdir = tempfile.mkdtemp(prefix="hotato-autopsy-")
     try:
@@ -692,12 +730,10 @@ def run_autopsy(
                 # Naming the caller's channel answers the "are they swapped?" question.
                 channel_map_confirmed=channel_explicit)
             if not trust_rep.get("scorable"):
-                raise ValueError(
-                    _trust.not_scorable_message(path, trust_rep))
-            input_warnings = [
-                w for w in trust_rep.get("warnings") or []
-                if w.startswith((_trust.NEAR_DUPLICATE_WARNING_PREFIX,
-                                 _trust.LOW_SIGNAL_WARNING_PREFIX))]
+                refusal = ValueError(_trust.not_scorable_message(path, trust_rep))
+                refusal.reason = trust_rep.get("not_scorable_reason")
+                raise refusal
+            input_warnings = _trust.input_warnings(trust_rep)
             # Exploration can still show candidate incidents. A severity gate
             # requires the same leakage decision as an explicit yield/hold gate,
             # not the broader echo warning or a possible channel swap.
@@ -706,13 +742,18 @@ def run_autopsy(
             frames = shared.get("frames") or _scan.windowed_frame_rms(
                 wav_path, caller_channel, agent_channel, cfg.frame_ms,
                 cfg.hop_ms)
+            pitched = _scan.pitch_reader(wav_path, caller_channel, frames[2], frames[3])
             scan_result = _scan.scan_recording(
                 wav_path, cfg=cfg, min_gap_sec=min_gap_sec,
                 caller_channel=caller_channel, agent_channel=agent_channel,
-                frames=frames, health=trust_rep)
+                frames=frames, health=trust_rep, pitched=pitched)
             duration = scan_result["duration_sec"]
-            incidents = incidents_from_candidates(scan_result["candidates"])
             rms_c, rms_a, _hop, _sr, _dur = frames
+            own = _scan.voice_tracks(rms_c, rms_a, _hop, cfg, _scan.ScanConfig(), pitched)
+            if words is not None:
+                _words.apply(scan_result, words, own, _hop, keep_text=not hide_source,
+                             pitched=pitched)
+            incidents = incidents_from_candidates(scan_result["candidates"])
             tracks = [("caller", rms_c), ("agent", rms_a)]
             scope_note = (scan_result["note"] if trust_rep.get("verdict_eligible", True)
                           else "Advisory timing only; the channel verdict was refused.")
@@ -721,21 +762,31 @@ def run_autopsy(
             # measured leak; the verdict refusal below covers it.)
             leaked = any(f["code"] == "crosstalk" and f["level_db"] is not None
                          for f in scan_result["signal_check"]["faults"])
+            noisy = _noise_counted(scan_result)
             # Each party's own speech: the other's voice on this channel is not
             # this party talking.
-            own = _scan.voice_tracks(rms_c, rms_a, _hop, cfg, _scan.ScanConfig())
             speech = {role: [] if role in own.buried else _view.speech_spans(
-                          energy_vad(own.rms[role], _hop, vad).active, _hop)
+                          own.caller.active if role == "caller" and own.noisy
+                          else energy_vad(own.rms[role], _hop, vad).active, _hop)
                       for role, vad in (("caller", cfg.caller_vad),
                                         ("agent", cfg.agent_vad))}
             # Reply times read the scanner's own tracks (its adaptive gate)
             # and its trimmed run ends, so a reply time and a listed
             # long_response_gap over the same silence are one number.
-            turns = _view.scan_turn_data(rms_c, rms_a, _hop, cfg)
+            turns = _view.scan_turn_data(rms_c, rms_a, _hop, cfg, pitched)
             mapping = _channels.mapping_block(
                 caller_channel, agent_channel, channel_explicit,
                 scan_result["channel_mapping"]["swap_check"],
-                channel_note)
+                channel_note, channel_source, known=channel_known,
+                talks_most=(tuple(trust_rep["channels"][role]["active_sec"]
+                                  for role in ("caller", "agent"))
+                            if trust_rep.get("channel_mapping_caveat") else None))
+            # Every stereo finding uses both tracks. Unlike pin eligibility,
+            # advice depends only on sound counted in this scan, not noise
+            # a later replay might count. Keep an existing swap reason first.
+            if incidents and any(f.get("noise_counted") is True and f["code"] != "noise_left_out"
+                                 for f in scan_result["signal_check"]["faults"]):
+                mapping.setdefault("advice_withheld", _channels.NOISE_NOTICE)
         else:
             mode = "mono"
             input_warnings = []
@@ -749,6 +800,8 @@ def run_autopsy(
             speech = None
             mapping = _channels.mapping_block(None, None, False)
 
+        withheld = mapping.get("advice_withheld")
+        assumption = _channels.assumption(withheld)
         for rank, inc in enumerate(incidents, 1):
             inc["rank"] = rank
             inc["id"] = f"{apx}#{rank}"
@@ -761,10 +814,12 @@ def run_autopsy(
                      else atlas_for_kind(inc["kind_key"]))
             if atlas:
                 inc["atlas"] = atlas
+            if assumption:
+                inc["plain_english"] = assumption + inc["plain_english"]
         if platforms:
             from . import fixline as _fixline
 
-            _fixline.attach(incidents, list(platforms), live)
+            _fixline.attach(incidents, [] if withheld else list(platforms), live)
         # The presentation layer over the incidents above: merged problems,
         # the scorecard, and one clip per problem (read while the decoded
         # WAV still exists). Detection is untouched.
@@ -795,6 +850,9 @@ def run_autopsy(
         if mode == "stereo" and leaked:
             inc["verdict_eligible"] = False
             inc["crosstalk_verdict_refused"] = True
+        elif mode == "stereo" and noisy and trust_rep.get("verdict_eligible", True):
+            inc["verdict_eligible"] = False
+            inc["noise_verdict_refused"] = True
         inc["eligible_actions"] = _rule.eligible_actions_json(_rule.normalize(
             inc, two_channel=bool(mode == "stereo" and inc.get("two_channel", True) and inc.get("scan_kind"))))
 
@@ -830,9 +888,22 @@ def run_autopsy(
         "report_path": report_path,
         "envelope_path": os.path.join(OUT_DIR, f"autopsy-{apx}.json"),
     }
+    if min_gap_sec != _PLAIN_ID_GAP_SEC:
+        result["min_gap_sec"] = min_gap_sec
     if mode == "stereo":
         result["signal_check"] = scan_result["signal_check"]
         result["short_overlaps"] = scan_result["short_overlaps"]
+        result["short_stops"] = scan_result["short_stops"]
+        result["pause_starts"] = scan_result["pause_starts"]
+        if "keypad_tones" in scan_result:
+            result["keypad_tones"] = scan_result["keypad_tones"]
+        if words is not None:
+            result["words"] = scan_result["words"]
+    elif words is not None:
+        result["words"] = {"source": words["source"], "used": False, "confirmed": False,
+                           "moments": [], "removed": [],
+                           "reason": "the recording has one mixed channel, so the caller's "
+                                     "sound cannot be told from the agent's"}
     if input_warnings:
         result["input_warnings"] = input_warnings
     if platforms:
@@ -840,7 +911,7 @@ def run_autopsy(
             "platforms": list(platforms),
             "live": {p: {"target": r.get("target"), "source": r.get("source")}
                      for p, r in (live or {}).items()},
-            "notes": list(fix_notes or []),
+            "notes": [] if withheld else list(fix_notes or []),
         }
     if trace is not None:
         from . import autopsy_trace as _at
@@ -861,14 +932,14 @@ def envelope_dict(result: dict) -> dict:
     kind / scan_kind -- so its bytes are the same whatever flags rendered
     the run: content-addressed and deterministic, the offline store a later
     ``hotato pin <id>`` resolves without re-running the analysis."""
-    env = {k: v for k, v in result.items()
+    env = {k: v for k, v in _words.without_text(result).items()
            if k not in ("cost", "fix_context", "source", "source_path", "report_path", "envelope_path")}
     if "trace" in env:
         env["trace"] = {"span_count": result["trace"]["span_count"]}
     env["incidents"] = [
         {k: v for k, v in inc.items()
          if k not in ("est_cost", "fix", "eligible_actions", "trace_evidence")}
-        for inc in result["incidents"]
+        for inc in env["incidents"]
     ]
     return env
 
@@ -911,17 +982,23 @@ _PLAIN_KIND = {
 
 
 def display_kind(inc: dict) -> str:
+    from . import scan as _scan
+
+    if inc.get("reason") == _words.STOPPED_FOR_AGREEMENT:
+        return "Stopped for an agreement (barge-in)"
     if inc.get("kind_key") == "barge-in" and (inc.get("agent_reaction") or {}).get("went_silent_within_search"):
         return "Stopped after the caller cut in (barge-in)"
-    return _PLAIN_KIND.get(inc.get("kind_key"), inc["kind"])
+    if _scan.stopped_at_own_pause(inc):
+        return "Stopped after the caller cut in (talk-over)"
+    return _PLAIN_KIND.get(inc.get("kind_key")) or inc["kind"]
 
 
 def signal_lines(result: dict) -> List[str]:
     """The recording's own lines: what was not judged or was corrected, and the
-    short overlaps not counted (:func:`hotato.scan.signal_lines`)."""
+    listening notes not counted (:func:`hotato.scan.signal_lines`)."""
     from . import scan as _scan
 
-    return _scan.signal_lines(result)
+    return _scan.signal_lines(result) + _words.lines(result)
 
 
 def render_text(result: dict, verbose: bool = False) -> str:
@@ -940,21 +1017,35 @@ def render_text(result: dict, verbose: bool = False) -> str:
         swap = mapping.get("swap_check") or {}
         if swap.get("suspected"):
             lines.append(f"  WARNING: {swap['reason']}")
+    notice = _channels.local_advice(result)
+    assumption = _channels.assumption(notice)
+    if assumption:
+        lines.append(f"  {notice}")
     for w in result.get("input_warnings") or []:
         lines.append(f"  WARNING: {w}")
     lines += [f"  {line}" for line in signal_lines(result)]
     for inc in result["incidents"]:
         lines.append(
-            f"  {'[' + inc['severity'] + ']':<10} {display_kind(inc)}  "
+            f"  {'[' + inc['severity'] + ']':<10} {assumption}{display_kind(inc)}  "
             f"t={inc['t_sec']:.2f}s  {inc['detail']}"
         )
-        lines.append(f"      {inc['plain_english']}")
+        # The line above already carries the condition; say it once a finding.
+        plain = inc["plain_english"]
+        if assumption and plain.startswith(assumption):
+            plain = plain[len(assumption):]
+        lines.append(f"      {plain}")
+        if _words.said(inc):
+            lines.append(f"      {_words.said(inc)}")
+        if _words.would_clear(inc):
+            lines.append(f"      {_words.would_clear(inc)}")
         if inc.get("atlas"):
             lines.append(f"      atlas: {inc['atlas']['id']}  {inc['atlas']['url']}")
         if inc.get("trace_evidence"):
             lines.append(f"      trace: {inc['trace_evidence']}")
-        for fx in inc.get("fix") or []:
-            lines.append(f"      {fx['text']}")
+        if notice == _channels.NOISE_NOTICE:
+            lines.append(f"      {notice}")
+        elif not notice:
+            lines.extend(f"      {fx['text']}" for fx in inc.get("fix") or [])
         if result["mode"] == "mono":
             lines.append(
                 f"      confidence {inc['confidence']:.2f} "
@@ -1039,13 +1130,23 @@ def render_brief(result: dict) -> str:
     swap = (result.get("channel_mapping") or {}).get("swap_check") or {}
     if swap.get("suspected"):
         lines.append(f"WARNING: {swap['reason']}")
+    notice = _channels.local_advice(result)
+    assumption = _channels.assumption(notice)
+    if assumption:
+        lines.append(notice)
     for w in result.get("input_warnings") or []:
         lines.append(f"WARNING: {w}")
     lines += signal_lines(result)
     for inc in result["incidents"]:
         short = display_kind(inc).split(" (", 1)[0]
-        lines.append(f"[{inc['severity']}] {short}  "
+        lines.append(f"[{inc['severity']}] {assumption}{short}  "
                      f"t={inc['t_sec']:.2f}s  {inc['detail'].split('  ', 1)[0]}")
+        if _words.would_clear(inc):
+            lines.append(f"  {_words.would_clear(inc)}")
+        if notice:
+            if not assumption:
+                lines.append(f"  {notice}")
+            continue
         only_if = None
         for fx in inc.get("fix") or []:
             text = fx["text"].split("; ", 1)[0]
@@ -1188,6 +1289,8 @@ def _headline(inc: dict) -> str:
     """The verdict line for one incident: who did what, for how long, and the
     second it started. Every number is the incident's own measurement at the
     same precision the CLI prints."""
+    from .scan import no_reply_seen, stopped_at_own_pause
+
     m = inc.get("measurements") or {}
     t = f'{inc["t_sec"]:.2f} s'
     sk = inc.get("scan_kind")
@@ -1196,12 +1299,20 @@ def _headline(inc: dict) -> str:
                 f'{float(m.get("overlap_sec") or 0.0):.2f} s after the caller '
                 f'cut in at {t}')
     if sk == "agent_start_during_caller":
+        if stopped_at_own_pause(inc):
+            return ("Talk-over: the caller came in at a pause of the agent and the "
+                    f"agent stopped after {float(m.get('overlap_sec') or 0.0):.2f} s "
+                    f"of overlap, at {t}")
         return (f'Talk-over: the agent started over the caller for '
                 f'{float(m.get("overlap_sec") or 0.0):.2f} s at {t}')
     if sk == "long_response_gap":
         gap = float(m.get("gap_sec") or 0.0)
         if inc["kind_key"] == "dead-air":
             return f'Caller waited {gap:.2f} s of dead air at {t}'
+        if no_reply_seen(inc):
+            return f'No reply to the caller in the {gap:.2f} s after {t}'
+        if (inc.get("agent_reaction") or {}).get("wait_ended_by") == "caller":
+            return f'Caller waited {gap:.2f} s at {t} and spoke again before the agent'
         return f'Agent took {gap:.2f} s to respond at {t}'
     if sk == "agent_stop_no_caller":
         return (f'{float(m.get("trailing_silence_sec") or 0.0):.2f} s of '

@@ -66,6 +66,7 @@ def test_list_bad_payload_is_clean(monkeypatch):
 
 def test_missing_key_names_env_and_connect(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.delenv("ULTRAVOX_API_KEY", raising=False)
     with pytest.raises(ValueError) as exc:
         cap.resolve_creds("ultravox")
@@ -103,6 +104,7 @@ def test_pull_refuses_without_allow_mono(tmp_path):
 
 def test_cli_pull_end_to_end(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setenv("ULTRAVOX_API_KEY", "k")
     wav = h.wav_bytes(tmp_path, channels=1)
     h.install(monkeypatch, {"/recording": wav, "/messages": MESSAGES,

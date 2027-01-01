@@ -9,6 +9,7 @@ import os
 import sys
 
 from .. import errors as _errors
+from .._advice import quote_path
 from ..cli import _atomic_write_text
 
 
@@ -90,7 +91,7 @@ def _cmd_simulate_list(args) -> int:
             if e.get("assert_pack"):
                 print(
                     f"      assert pack: {e['assert_pack']} "
-                    f"(hotato assert run --pack {e['assert_pack']})"
+                    f"(hotato judge assert --pack {e['assert_pack']} --transcript transcript.json)"
                 )
     print("run one with: hotato simulate <name> --out ./sim")
     return 0
@@ -127,7 +128,7 @@ def _cmd_simulate_init(args) -> int:
         print(_errors.safe_json_dumps(payload, indent=2))
     else:
         print(f"wrote a minimal simulate scenario ({scenario_id}): {path}")
-        print(f"next: hotato simulate {path} --out ./sim")
+        print(f"next: hotato simulate {quote_path(path)} --out ./sim")
     return 0
 
 
@@ -407,8 +408,6 @@ def _cmd_simulate_chat(args, doc) -> int:
     non-local URL needs --egress-opt-in) and write the timestamped transcript
     the judge command reads (``hotato judge run --transcript``), with origin=simulated
     provenance. The next step is printed on both surfaces."""
-    import shlex
-
     from hotato import chat_sim as _chat
 
     result = _chat.drive_chat(
@@ -427,7 +426,7 @@ def _cmd_simulate_chat(args, doc) -> int:
         "origin_kind": result["origin"]["kind"],
         "turns": result["turns"],
         "transcript_path": path,
-        "next": f"hotato judge run --pack task-completion --transcript {shlex.quote(path)} --save",
+        "next": f"hotato judge run --pack task-completion --transcript {quote_path(path)} --save",
         "exit_code": 0,
     }
     if getattr(args, "record", False):

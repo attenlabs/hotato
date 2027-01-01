@@ -35,8 +35,9 @@ _YIELD_AFTER_FRAMES = 3  # three 20 ms frames of caller speech: 60 ms
 def demo_replay_target(mode: str = "--fixed") -> str:
     """The exact ``--replay-agent`` value that runs this agent with the
     interpreter that is running hotato now."""
-    return "cmd:" + " ".join(
-        shlex.quote(p) for p in (sys.executable, "-m", "hotato.demo_agent", mode))
+    from .replay import _quote_path
+
+    return f"cmd:{_quote_path(sys.executable)} -m hotato.demo_agent {shlex.quote(mode)}"
 
 
 def main(argv=None) -> int:

@@ -14,13 +14,12 @@ from tests import _trial_audio as ta
 def _make_contract(tmp_path):
     wav = str(tmp_path / "c.wav"); ta.talkover_call(wav)
     outdir = str(tmp_path / "contracts")
-    _contract.create_contract(stereo=wav, expect="yield", out_dir=outdir,
-                              onset_sec=2.0, contract_id="c-001",
-                              max_time_to_yield_sec=1.0, max_talk_over_sec=1.0)
-    for root, _dirs, files in os.walk(outdir):
-        if "contract.json" in files:
-            return outdir, os.path.join(root, "contract.json")
-    raise AssertionError("no contract.json")
+    result = _contract.create_contract(stereo=wav, expect="yield", out_dir=outdir,
+                                       onset_sec=2.0, contract_id="c-001",
+                                       max_time_to_yield_sec=1.0, max_talk_over_sec=1.0)
+    path = os.path.join(result["dir"], "contract.json")
+    assert os.path.isfile(path), "no contract.json"
+    return outdir, path
 
 
 def test_pre_010_contract_without_attestation_still_verifies(tmp_path):

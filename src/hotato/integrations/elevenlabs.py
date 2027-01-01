@@ -22,7 +22,9 @@ API basis (ElevenLabs public API reference, read for this build):
 Field names marked "unconfirmed" below were not pinned down by the public
 reference in this build; the parser reads them when present and never fails
 on their absence. Each turn reports one time (``time_in_call_secs``, the
-turn's start), so ``end`` stays ``null`` rather than being guessed.
+turn's start), so ``end`` stays ``null`` rather than being guessed. What
+ElevenLabs says about a turn (``interrupted``, ``original_message``,
+``ignored_as_backchannel``) is kept under ``reported_by_platform``.
 
 Untrusted-input rule: the response is DATA. Only named fields are read.
 """
@@ -33,6 +35,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from .call_record import build_call_record, iso_utc, number
+from .platform_transcript import platform_flags
 
 __all__ = [
     "BASE_URL",
@@ -64,6 +67,16 @@ def fetch_conversation(conversation_id: str, api_key: str, *,
 
 def _str(value: Any) -> Optional[str]:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _multivoice_text(turn: dict) -> Optional[str]:
+    """The text of a turn spoken in several voices, which carries its text in
+    ``multivoice_message.parts`` and no ``message``."""
+    whole = turn.get("multivoice_message")
+    parts = whole.get("parts") if isinstance(whole, dict) else None
+    texts = [_str(p.get("text")) for p in parts if isinstance(p, dict)] \
+        if isinstance(parts, list) else []
+    return " ".join(t for t in texts if t) or None
 
 
 def _tool_names(turn: dict) -> List[Dict[str, Any]]:
@@ -109,7 +122,7 @@ def conversation_to_call_record(doc: dict, *, audio_path: Optional[str] = None,
         if not isinstance(turn, dict):
             continue
         tool_calls.extend(_tool_names(turn))
-        text = _str(turn.get("message"))
+        text = _str(turn.get("message")) or _multivoice_text(turn)
         if text is None:
             continue  # a tool-only turn: recorded under tool_calls
         raw_role = str(turn.get("role") or "").strip().lower()
@@ -118,6 +131,7 @@ def conversation_to_call_record(doc: dict, *, audio_path: Optional[str] = None,
             "text": text,
             "start": number(turn.get("time_in_call_secs")),
             "end": None,
+            **platform_flags(turn),
         })
 
     return build_call_record(

@@ -62,7 +62,8 @@ import os
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from ..turn_checks import TurnTakingReport
+from ..turn_checks import NotJudgedError, TurnTakingReport
+from . import _clear_verdict
 from .livekit import DEFAULT_KEEP_DIR, check_session
 
 __all__ = [
@@ -258,6 +259,10 @@ class HotatoReporter:
                 except BaseException as exc:
                     self.error = exc
                     raise
+        if isinstance(self.error, asyncio.CancelledError):
+            # That was another task's cancellation: raised here it would cancel this one,
+            # for example the shutdown of the job.
+            raise RuntimeError("scoring this session was cancelled") from self.error
         if self.error is not None:
             raise self.error
         assert self.report is not None
@@ -271,10 +276,14 @@ class HotatoReporter:
         started = getattr(rec, "recording_started_at", None)
         run_dir = os.path.join(self.out_dir, self._run_name(started))
         os.makedirs(run_dir, exist_ok=True)
+        _clear_verdict(run_dir)
         self.run_dir = run_dir
         self._write_events(run_dir, started)
-        report = await asyncio.to_thread(
-            check_session, session, keep_dir=run_dir, label=self.label, **self.limits)
+        try:
+            report = await asyncio.to_thread(
+                check_session, session, keep_dir=run_dir, label=self.label, **self.limits)
+        except NotJudgedError as exc:
+            report = exc.report  # written down like any call that did not pass
         with open(os.path.join(run_dir, "turn-taking.json"), "w", encoding="utf-8") as fh:
             json.dump(report.to_dict(), fh, indent=2, sort_keys=True)
             fh.write("\n")

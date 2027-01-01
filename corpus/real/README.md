@@ -1,8 +1,10 @@
 # corpus/real/ real conversational audio from the AMI Meeting Corpus
 
-Every other fixture in this repository is synthetic: text-to-speech voices for
-the bundled and example clips, deterministic shaped noise for the generated
-suites and classes, both labelled synthetic. This
+Apart from this directory and the recorded provider calls (`../vapi-defaults/`,
+one of which also ships in the package as the `fd-02` call of
+`hotato check --demo`), the fixtures in this repository are synthetic:
+text-to-speech voices for the bundled and example clips, deterministic shaped
+noise for the generated suites and classes, both labelled synthetic. This
 directory is the first set of REAL recorded speech: real people, real
 overlap, real barge-ins and backchannels, cut from a properly licensed
 public corpus with the ground truth taken from human word-level
@@ -70,11 +72,11 @@ against it.
 
 - Humans pause around backchannels. In 6 of the 7 kept backchannel clips
   the floor holder goes quiet for about 0.35 s or more right around the
-  acknowledgement. In 2 of them (`ami-en2002b-bc-0859`, `ami-en2002b-bc-1416`)
-  the silence is under 0.70 s and the caller is done when the floor holder
-  goes on: the scorer reports "paused and went on" and the hold passes. In the
-  other 4 the silence is longer, or ends while the caller is still making a
-  sound, so the clip
+  acknowledgement. In 3 of them (`ami-en2002b-bc-0859`, `ami-en2002b-bc-1049`,
+  `ami-en2002b-bc-1416`) the silence is under 0.70 s and the caller is done, or
+  within 0.20 s of it, when the floor holder goes on: the scorer reports "paused
+  and went on" and the hold passes. In the other 3 a silence is longer, or ends
+  while the caller is still talking, so the clip
   measures `did_yield=true` even though the transcript shows the turn was
   kept. That is real human behavior meeting an energy criterion, and each
   such clip says so in `provenance.notes`. It is a measurement, not an

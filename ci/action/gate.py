@@ -503,7 +503,9 @@ _NO_RECORDING = "no recording scored; check the target and "
 _FIXED_REASONS = (
     "agent process stopped early; check its stderr",
     "frame timeout; flush one reply per caller frame",
-    "extra stdout bytes; send logs to stderr",
+    "extra stdout bytes; send logs to stderr",  # hotato 2.11.2 and older
+    "extra stdout bytes; answer each frame once and send logs to stderr",
+    "extra audio from the replay bridge; answer each caller frame once",
     "agent did not shut down cleanly after the last frame",
     "pin a two-channel recording with a separate caller channel",
     _NO_RECORDING + "docs/REPLAY.md",

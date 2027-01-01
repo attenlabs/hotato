@@ -6,8 +6,8 @@ opt-in session gate, both scoring with the CLI's engine and returning the
 same envelope every hotato surface emits.
 
 ```bash
-# zero-install with uvx, or: pipx install hotato
-uvx hotato --help
+# install into the same environment that runs pytest
+pip install hotato
 ```
 
 ## The `hotato_score` fixture
@@ -38,7 +38,8 @@ event, a `verdict` (`passed`, `did_yield`, `seconds_to_yield`,
 `talk_over_sec`), a `signals` bus, a `fix` on every failure, and `limits`.
 Check `event.get("scorable", True)` before interpreting a verdict.
 For a complete pass assert `process_exit_code(env) == 0`, not
-`env["exit_code"]`: that field keeps the 2.7 reading.
+`env["exit_code"]`: that field is also 1 for a failure only 2.7 counted, and
+can be 0 for a recording that could not be judged.
 
 ## The `hotato_turn_taking` fixture
 
@@ -65,6 +66,10 @@ failing the whole session (exit 1) on a regression:
 pytest --hotato-suite                    # default suite: barge-in
 ```
 
+An empty name (`--hotato-suite=`) or an empty folder for the suite is an error. The two directory flags do nothing
+without `--hotato-suite`; pytest's header says so. `--collect-only` lists tests
+without running the battery.
+
 The bundled battery self-tests the harness. Point the same flag at your own
 labelled scenario and audio directories to gate on your own agent:
 
@@ -75,8 +80,7 @@ pytest --hotato-suite \
 ```
 
 Any directory in the same scenario shape works, including your own
-labelled calls -- `docs/SUITES.md` covers the bundled tiers,
-`docs/SUBMITTING.md` covers building fixtures from your own recordings.
+labelled calls -- [`docs/SUBMITTING.md`](SUBMITTING.md) covers building fixtures from your own recordings.
 
 ## Two ready-made gates
 

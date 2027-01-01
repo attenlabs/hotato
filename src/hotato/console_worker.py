@@ -513,6 +513,9 @@ def score_session(
         "sample_rate": scan["sample_rate"],
         "total_candidates": scan["total_candidates"],
     }
+    if not scan["signal_check"]["judged"]:
+        # Something was found, but more can have been missed.
+        record["audio"]["not_judged"] = scan["signal_check"]["message"]
     return record
 
 

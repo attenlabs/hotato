@@ -220,3 +220,11 @@ def test_a_malformed_port_is_a_not_scorable_error_not_a_crash(bad_port, loopback
         host = "127.0.0.1" if loopback else base.split("//")[1]
         with pytest.raises(_replay.ReplayError, match="malformed port"):
             check(f"wss://{host}:{bad_port}{path}", "http://127.0.0.1:1" if loopback else base, loopback)
+
+
+def test_an_interruption_drops_the_half_sample_too():
+    play = _hosted.Playout(SR)
+    play.push(b"\x01\x02\x03")  # one sample and half of the next
+    play.clear()
+    play.push(b"\x04\x05\x06\x07")
+    assert play.take(4) == b"\x04\x05\x06\x07"

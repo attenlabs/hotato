@@ -32,7 +32,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import shlex
 import shutil
 import struct
 import wave
@@ -44,6 +43,7 @@ from hotato import cli
 from hotato import contract as _contract
 from hotato import fixture as _fixture
 from hotato import investigate as _investigate
+from hotato._advice import quote_path
 
 _HARD_INTERRUPTION = "06-double-talk.example.wav"
 
@@ -127,7 +127,7 @@ def test_investigate_finds_candidates_and_persists_state(call_wav, tmp_path):
         # The ref (PATH#N) is shell-quoted so a state path with a space --
         # and the '#' itself -- survives copy-paste as one argument.
         assert n["command"] == (
-            f"hotato pin --promote {shlex.quote(f'{state}#{i}')} "
+            f"hotato pin --promote {quote_path(f'{state}#{i}')} "
             "--expect yield"
         )
 
@@ -154,7 +154,7 @@ def test_investigate_render_text_names_the_label_command(call_wav, tmp_path):
     text = _investigate.render_text(result)
     assert "capture origin: operator-asserted local file" in text
     assert "verdict path: eligible" in text
-    assert (f"hotato pin --promote {shlex.quote(f'{state}#1')} "
+    assert (f"hotato pin --promote {quote_path(f'{state}#1')} "
             "--expect yield") in text
 
 
@@ -408,17 +408,17 @@ def test_investigate_label_talk_over_catch_is_red_gate_matching_docs(tmp_path):
 
 
 def test_investigate_label_prompt_yield_stays_green_no_fabricated_bound(tmp_path):
-    """M2 guardrail: a genuinely PROMPT yield (overlap within the ceiling)
+    """M2 guardrail: a yield within the default bounds (overlap within the ceiling)
     labeled ``--expect yield`` is never turned red -- no bound is fabricated and
     the contract passes (exit_code 0). The gate fires only on a real over-long
     talk-over, so an eligible good-yield catch stays green."""
-    # A clean cut-in the agent yields to is not a candidate under the default
-    # scan listing, so the prompt yield here is a one-word burst (0.45 s) the
-    # agent stops for 0.4 s in: an over-yield the scan lists.
+    # A cut-in the agent yields to at once is not a candidate under the default
+    # scan listing, so the yield here is a one-word burst (0.45 s) the agent
+    # stops for 0.9 s in: a slow yield the scan lists.
     sr = 16000
     call = str(tmp_path / "call.wav")
     caller = _silence(sr, 2.0) + _tone(sr, 0.45, 300.0) + _silence(sr, 5.0)
-    agent = _tone(sr, 2.4, 180.0) + _silence(sr, 1.0) + _tone(sr, 3.0, 180.0) + _silence(sr, 1.05)
+    agent = _tone(sr, 2.9, 180.0) + _silence(sr, 1.0) + _tone(sr, 2.5, 180.0) + _silence(sr, 1.05)
     _write_stereo(call, sr, caller, agent)
     state = str(tmp_path / "state.json")
     result, _ = _investigate.run_investigate(call, state_path=state)

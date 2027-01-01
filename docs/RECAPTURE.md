@@ -23,7 +23,7 @@ for the guarantee each lane gives.
 
 If you can run the agent in CI (a local process, or a bridge into a
 LiveKit room, a Pipecat pipeline or a SIP leg), you do not need this page:
-`hotato contract verify --replay --agent TARGET` replays the pinned caller
+`hotato contract verify contracts --replay --agent TARGET` replays the pinned caller
 channel against the agent, records the new call and scores it on every
 push, so the pull request stays red until the call passes. See
 [`docs/REPLAY.md`](REPLAY.md).
@@ -55,8 +55,7 @@ json`):
 - `policy.pass_conditions` (`max_talk_over_sec`, `max_time_to_yield_sec`) --
   the SAME thresholds the fresh recapture must be scored against, for an
   apples-to-apples comparison.
-- `source.category` / `source/call_metadata.json` (if
-  `--include-identifiers` was used at creation) -- context recorded about
+- `category` in `source/call_metadata.json` -- context recorded about
   the caller scenario. Hotato stores timing evidence, not a transcript or
   script; the caller's exact words come from your own call notes, scripted
   test caller, or a human re-running the scenario.
@@ -146,8 +145,7 @@ what you have:
 - How you get it: `hotato contract verify` re-scored the SAME
   `audio/event.wav` the contract was created from.
 - Accurate to say: "`hotato contract verify` re-measured stored evidence
-  and it still meets its policy." (This is the literal caveat `contract
-  verify` prints -- see below.)
+  and it still meets its policy."
 - Overclaim to avoid: "The deployed agent no longer has this bug." A pass
   here fails only if the evidence, policy, or scorer changed -- never
   because the deployed agent changed. See the two-lane table in
@@ -190,8 +188,9 @@ Two of these statements are wired straight into the command output, not
 just guidance here -- a reader never has to take the caution on faith:
 
 - **`hotato contract verify`** (the stored-evidence row above) prints, in
-  every text, HTML, and rollup render: *"This result re-measures stored
-  evidence. It does not test the current agent."*
+  every text, HTML, and rollup render: *"FROZEN CLIP: this result
+  re-scored the stored clip. It did not test the current agent"*, and how to
+  replay the pinned caller against the agent.
 - **The before/after trial**, wherever its audio-provenance section renders (an
   `improved` verdict, or a `refused`/`inconclusive` one the guard downgraded)
   prints: *"Provenance caution: this proves the specific fresh capture

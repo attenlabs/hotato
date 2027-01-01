@@ -1,6 +1,7 @@
 """The one rule for which moments of a call can become a yield/hold test."""
 
 import json
+import math
 import os
 import re
 import shlex
@@ -12,6 +13,8 @@ import pytest
 
 from hotato import cli, retire
 from hotato import incident_actions as rule
+from hotato._advice import quote_path
+from hotato._engine.audio import write_wav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VECTORS = os.path.join(ROOT, "spec", "incident_actions_vectors.json")
@@ -39,6 +42,22 @@ def fd02(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     src = tmp_path / "fd02.wav"
     shutil.copy(_demo(FD02), src)
+    out = _check(src, capsys)
+    return src, re.search(r"(apx-[0-9a-f]{12})", out).group(1)
+
+
+@pytest.fixture()
+def slow_stop(tmp_path, monkeypatch, capsys):
+    """The caller says one word at 2.0 s, the agent stops 0.9 s later and never
+    answers: row 1 is dead air, row 2 a barge-in."""
+    monkeypatch.chdir(tmp_path)
+    src, rate = tmp_path / "slow.wav", 16000
+
+    def tone(hz, start, end):
+        return [0.3 * math.sin(2 * math.pi * hz * i / rate)
+                if start <= i / rate < end else 0.0 for i in range(9 * rate)]
+
+    write_wav(str(src), rate, [tone(300, 2.0, 2.45), tone(180, 0.2, 2.9)])
     out = _check(src, capsys)
     return src, re.search(r"(apx-[0-9a-f]{12})", out).group(1)
 
@@ -78,7 +97,7 @@ def test_rederived_moment_must_match_kind_and_time():
 def test_command_for_binds_the_exact_row():
     inc = rule.normalize({"kind_key": "talk-over", "t_sec": 4.0})
     assert rule.command_for(inc, "pin", ref="calls.json#2") == (
-        "hotato pin --promote 'calls.json#2' --expect yield")
+        f"hotato pin --promote {quote_path('calls.json#2')} --expect yield")
     with pytest.raises(rule.ActionRefused):
         rule.command_for(rule.normalize({"kind_key": "dead-air", "t_sec": 1}),
                          "pin", ref="calls.json#1")
@@ -102,8 +121,8 @@ def test_python_rule_matches_the_shared_vectors():
 
 # --- the CLI paths ----------------------------------------------------------
 
-def test_dead_air_promote_refused(fd02, capsys):
-    cli._dispatch(["check", str(fd02[0]), "--rank", "--all"])
+def test_dead_air_promote_refused(slow_stop, capsys):
+    cli._dispatch(["check", str(slow_stop[0]), "--rank", "--all"])
     capsys.readouterr()
     state = ".hotato/investigate-state.json"
     doc = json.load(open(state))
@@ -126,8 +145,11 @@ def test_dead_air_onset_refused(fd02, capsys):
 
 def test_onset_on_the_barge_in_still_pins(fd02, capsys):
     assert cli._dispatch(["pin", "--stereo", str(fd02[0]), "--onset", "2.0",
-                          "--expect", "yield", "--id", "bi", "--out", "p3"]) == 0
-    capsys.readouterr()
+                          "--expect", "yield", "--id", "bi", "--out", "p3",
+                          "--format", "json"]) == 0
+    m = json.loads(capsys.readouterr().out)["contract"]["measurement"]
+    assert m["passed"] is True
+    assert m["seconds_to_yield"] == pytest.approx(0.19, abs=0.02)
     assert os.path.isdir("p3/bi.hotato")
 
 
@@ -142,11 +164,11 @@ def test_eligible_overlap_barge_in_row_pins_red(tmp_path, monkeypatch, capsys):
     assert m["talk_over_sec"] == pytest.approx(2.50, abs=0.01)
 
 
-def test_healthy_backchannel_mm_hm_row_stays_green(fd02, capsys):
-    assert cli._dispatch(["pin", f"{fd02[1]}#2", "--format", "json"]) == 0
+def test_a_slow_stop_within_the_limits_stays_green(slow_stop, capsys):
+    assert cli._dispatch(["pin", f"{slow_stop[1]}#2", "--format", "json"]) == 0
     m = json.loads(capsys.readouterr().out)["contract"]["measurement"]
     assert m["passed"] is True
-    assert m["seconds_to_yield"] == pytest.approx(0.19, abs=0.02)
+    assert m["seconds_to_yield"] == pytest.approx(0.9, abs=0.03)
 
 
 def test_talk_over_row_agent_start_during_caller_default_yield(
@@ -162,30 +184,30 @@ def test_talk_over_row_agent_start_during_caller_default_yield(
     assert res["pin"]["expect"] == "yield"
 
 
-def test_bare_apx_ref_skips_dead_air_and_names_eligible_rows(fd02, capsys):
-    _, apx = fd02
+def test_bare_apx_ref_skips_dead_air_and_names_eligible_rows(slow_stop, capsys):
+    _, apx = slow_stop
     assert cli._dispatch(["pin", apx]) == 2
     err = capsys.readouterr().err
     assert "DEAD AIR" not in err and f"{apx}#2" in err
     assert _no_bundles()
 
 
-def test_rank_output_has_no_pin_command_for_dead_air(fd02, capsys):
-    out = _check(fd02[0], capsys, "--rank", "--all")
+def test_rank_output_has_no_pin_command_for_dead_air(slow_stop, capsys):
+    out = _check(slow_stop[0], capsys, "--rank", "--all")
     assert "not pinnable: dead air (silence timing)" in out
-    assert set(re.findall(r"hotato pin --promote '[^']*#(\d+)'", out)) == {"2"}
+    assert set(re.findall(r"""hotato pin --promote ['"][^'"]*#(\d+)['"]""", out)) == {"2"}
 
 
-def test_check_json_incidents_carry_eligible_actions(fd02, capsys):
-    assert cli._dispatch(["check", str(fd02[0]), "--format", "json"]) == 0
+def test_check_json_incidents_carry_eligible_actions(slow_stop, capsys):
+    assert cli._dispatch(["check", str(slow_stop[0]), "--format", "json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     by_kind = {i["kind_key"]: i for i in doc["incidents"]}
     assert by_kind["dead-air"]["eligible_actions"] == {}
     assert "pin" in by_kind["barge-in"]["eligible_actions"]
 
 
-def test_selected_incident_preserved(fd02, capsys):
-    _, apx = fd02
+def test_selected_incident_preserved(slow_stop, capsys):
+    _, apx = slow_stop
     inc = json.load(open(f"hotato-output/autopsy-{apx}.json"))["incidents"][1]
     assert cli._dispatch(["pin", f"{apx}#2", "--format", "json"]) == 0
     pin = json.loads(capsys.readouterr().out)["pin"]
@@ -244,7 +266,7 @@ def test_scan_demo_html_has_only_existing_commands_for_eligible_rows(
         if eligible:
             assert len(card["cmds"]) == 2
             for cmd in card["cmds"]:
-                assert f"hotato-sweep-demo.json#{n}'" in cmd
+                assert quote_path(f"hotato-sweep-demo.json#{n}") in cmd
                 argv = shlex.split(cmd)[1:]
                 parser.parse_args(retire.fold(parser, argv) or argv)
         else:

@@ -77,7 +77,8 @@ Change the setting, re-capture the same scenario, and score the new take at
 the same moment with the same label:
 
 ```bash
-hotato check new-take.wav --onset 42.18 --expect yield
+hotato check new-take.wav --onset 42.18 --expect yield \
+    --max-talk-over 0.6 --max-time-to-yield 1.0
 ```
 
 ```
@@ -108,10 +109,9 @@ jobs:
       - run: hotato prove --contracts tests/hotato
 ```
 
-`hotato prove` exits 1 on a regression, failing the job, and exits 2 when
-the run could not tell anything: an empty `tests/hotato` directory, or
-contracts whose every event is not scorable. Both read red -- a proof of
-nothing is refused. Already running pytest? See [PYTEST.md](PYTEST.md). The
+`hotato prove` exits 1 on a regression, failing the job, and also when any
+contract cannot be scored; it exits 2 on an empty `tests/hotato` directory.
+Both read red -- a proof of nothing is refused. Already running pytest? See [PYTEST.md](PYTEST.md). The
 richer PR check with a sticky results comment is in [CI.md](CI.md).
 
 ## Use Hotato when

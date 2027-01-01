@@ -26,6 +26,16 @@ same command goes green. Exit codes are unchanged: `0` every replayed call
 passed, `1` a replayed call failed, was not scorable, or could not be
 completed, `2` a usage error (a bad `--agent`, a flag without `--replay`).
 
+Two runs at the same time write the same file names. Each scores its own
+recording, but the folder keeps the one of the run that finishes last: give each
+run a folder of its own (`--replay-out`) to keep both. A run that is killed can
+leave a hidden `.hotato-replay-*.wav`; the recording beside it is then still the
+one of an earlier run.
+
+If the caller's voice can leak onto the agent's channel, use `hotato prove
+--contracts contracts --replay-agent 'cmd:python agent.py --replay'`. `contract verify
+--replay` does not look for such a leak, and a `hold` test can pass an agent that stopped.
+
 Without `--replay`, nothing changes: the frozen recording is re-scored,
 exactly as before.
 
@@ -53,7 +63,12 @@ with the interpreter running hotato, so no `python` path is needed.
 `demo:buggy` runs the version that keeps talking.
 
 With one pin, `prove --replay-agent` shows when the agent yielded and how
-long it talked over the caller. `did not yield` is not a zero-second yield.
+long it talked over the caller up to that stop. A yield test also fails if
+the agent then talks over the same caller turn for more than 0.815 s, the
+critical talk-over limit in `check`. A pause of up to 0.25 s does not end that
+talk-over and is not counted in it. One short “okay” stays under the limit, and
+a reply after the caller finishes does not count.
+`did not yield` is not a zero-second yield.
 The fixed demo goes silent **on** the third consecutive speech frame. With
 20 ms frames that can mean 40 ms of overlap, not 60 ms.
 The contracts lane in `proof.json` carries the scorer's `measurement`.
@@ -99,7 +114,9 @@ later.
 | `HOTATO_REPLAY_CONTRACT_ID` / `HOTATO_REPLAY_EXPECT` | which contract, and its label |
 
 Read `FRAME_BYTES` from stdin, write `FRAME_BYTES` to stdout and flush,
-until stdin closes. Then exit zero. Extra stdout bytes, a nonzero exit or
+until stdin closes. Then exit zero. Answer each frame once. Hotato stops the
+call at a second answer that it has read before it sends the next frame; one that
+comes later looks like the answer to that frame. Extra stdout bytes, a nonzero exit or
 a shutdown timeout fail the replay even after the last frame. Log to stderr.
 For local debugging, `hotato contract verify contracts --replay --agent TARGET`
 runs the agent again and can show the tail of stderr on a process failure.
@@ -131,9 +148,13 @@ JSON hello carrying the same parameters:
 
 The bridge answers `{"schema": "hotato.replay.v1", "type": "ready"}`. Then
 each caller frame is one binary message, answered by exactly one binary
-message of the same size. Hotato ends with `{"schema": "hotato.replay.v1",
-"type": "end"}` and closes. The bridge can send `{"type": "error",
-"message": "..."}` at any point to stop the call.
+message of the same size. Hotato stops the call at a second answer that it has
+read before it sends the next frame, or that is there right after the last answer.
+One that comes later looks like the answer to the next frame; after the last answer
+it is not seen. So send each answer in one piece, as soon as it is ready. After its
+last answer a bridge may send text, such as a goodbye. Hotato ends with
+`{"schema": "hotato.replay.v1", "type": "end"}` and closes. The bridge can send
+`{"type": "error", "message": "..."}` at any point to stop the call.
 
 ## LiveKit Agents
 
@@ -653,6 +674,13 @@ the valid names. Without `--noise` nothing changes.
   environment carry the onset to help. On a `livekit:` or `pipecat:` target
   the recording starts with the first caller frame: anything the agent says
   before it (a greeting as it joins) is not in the recording.
+- **An agent that starts late misses the moment.** The caller speaks at the
+  saved time and does not wait. If the agent has not started by then, a `yield`
+  test is not scorable and a `hold` test fails: neither says how the agent takes an
+  interruption. A longer `--replay-timeout` does not move the caller. Let the
+  agent begin sooner, or save the moment again from the full recording with
+  more of the call before it: with `--pre 4`, `hotato contract create` keeps 4
+  seconds instead of 2, if the recording has them.
 - **Replay feeds audio, not a network.** A bridge decides how faithfully it
   reproduces the carrier, codec and latency of the real call. A
   `cmd:` agent runs without them. A `livekit:` or `pipecat:` target goes

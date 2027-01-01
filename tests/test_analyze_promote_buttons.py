@@ -28,6 +28,7 @@ import pytest
 from hotato import analyze as analyze_mod
 from hotato import cli
 from hotato import fixture as fixture_mod
+from hotato._advice import quote_path
 
 
 def _bundled_dual_channel_wav():
@@ -125,11 +126,11 @@ def test_promote_buttons_copy_the_exact_command(folder):
             continue
         y, h, ignore = card["buttons"]
         assert y["data-cmd"] == (
-            f"hotato pin --promote 'hotato-analyze.json#{rank}' "
+            f"hotato pin --promote {quote_path(f'hotato-analyze.json#{rank}')} "
             f"--expect yield"
         )
         assert h["data-cmd"] == (
-            f"hotato pin --promote 'hotato-analyze.json#{rank}' "
+            f"hotato pin --promote {quote_path(f'hotato-analyze.json#{rank}')} "
             f"--expect hold"
         )
         # the title discloses the payload, for a blocked-clipboard reader
@@ -198,7 +199,7 @@ def test_sweep_demo_dashboard_names_its_own_default_json(tmp_path, monkeypatch):
         assert len(card["buttons"]) == 3
         for btn in card["buttons"][:2]:
             assert btn["data-cmd"].startswith(
-                "hotato pin --promote 'hotato-sweep-demo.json#")
+                f"hotato pin --promote {quote_path(f'hotato-sweep-demo.json#{rank}')} ")
 
 
 # --- the client-side wiring ---------------------------------------------------

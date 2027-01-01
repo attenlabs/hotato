@@ -89,7 +89,7 @@ kind and time again on the source recording.
 The scan stores the recording’s basename and local folder. If you move the
 recording, pass `--folder DIR` to `pin`.
 
-From a raw two-channel recording you already have:
+Or start from a raw two-channel recording (use one of the two ways per contract ID):
 
 ```bash
 hotato contract create --stereo bad-call.wav --onset 42.18 \
@@ -150,11 +150,20 @@ threshold change, or a re-captured recording swapped into
 `audio/event.wav` -- and reports pass/fail per contract and overall.
 
 A contract also keeps the pause rule it was pinned under. One pinned by release
-2.10 or earlier still counts a short agent pause as a yield, so its verdict does
-not move. A new one carries `scorer.config_marker`
-`default-score-config+pause-rule-0.70`: an agent that pauses for under 0.70 s and
-goes on once the caller is done has not yielded. A diarized mono contract keeps
+2.10 or earlier still counts a short agent pause as a yield. A new contract carries `scorer.config_marker`
+`default-score-config+pause-rule-0.70+caller-tail-0.20`: an agent that pauses for
+under 0.70 s and goes on once the caller is done has not yielded, also when the
+last 0.20 s of the caller's word is still heard. One pinned by 2.11.1
+up to 2.11.3 lacks the last part and can fail an agent that talked on. A diarized mono contract keeps
 the earlier reading. Pin the call again to move an old contract to the rule.
+Hotato 2.11.3 and earlier do not know the new marker and count every short pause in
+such a contract as a stop, without a warning: update hotato everywhere your tests
+run before you pin new ones.
+
+One rule holds for every contract, whenever it was pinned: a yield test fails when
+the agent stops and then talks over the same caller turn again for more than
+0.815 s. A pause of up to 0.25 s of either side does not end that talk-over; only the
+time when both are heard is counted. Pinning again does not change this.
 
 Exit codes are the CI contract:
 
@@ -214,7 +223,7 @@ hotato pin --pack contracts/refund-cutoff-001.hotato
 #    of every member travels inside it)
 
 hotato pin --unpack contracts/refund-cutoff-001.hotato.pack \
-    --out contracts/refund-cutoff-001.hotato
+    --out restored/refund-cutoff-001.hotato
 # every member is verified against the packed sha256 manifest; any mismatch
 # (a corrupt or tampered archive) is refused (exit 2) and nothing partial is
 # left behind
@@ -256,8 +265,7 @@ matching the packed manifest.
 
 ## CI
 
-The minimal wiring (the workflow `hotato init starter` writes runs it; the
-drop-in [`ci/github_action.yml`](../ci/github_action.yml) runs the same
+The minimal wiring (`hotato init starter` and the drop-in [`ci/github_action.yml`](../ci/github_action.yml) run the same
 check through `hotato prove --contracts`):
 
 ```bash
@@ -287,7 +295,7 @@ coincides with the change, distinct from a controlled experiment. See
   [`docs/TRUST-MATRIX.md`](TRUST-MATRIX.md)
 - Diarized-mono scoring: [`docs/DIARIZE.md`](DIARIZE.md)
 - PR cards (one measured moment as an image): [`docs/CARDS.md`](retired/CARDS.md)
-- Attaching a voice trace (observability bridge): `docs/TRACE.md` ·
-  `docs/OTEL.md`
+- Voice traces over OpenTelemetry: [`docs/OTEL-VOICE-CONVENTIONS.md`](OTEL-VOICE-CONVENTIONS.md) ·
+  [`docs/OTEL-EXPORT.md`](OTEL-EXPORT.md)
 - Audio-handling rules (what raw audio may contain, redaction limits,
   distribution): [`SECURITY.md`](../SECURITY.md#audio-handling)

@@ -32,9 +32,22 @@ both and `--replay-max-calls` caps that total.
 - The pairs where only A held and only B held, with the exact McNemar p-value.
 - A verdict: `b_better` or `b_worse` only when the interval excludes zero,
   else `no_difference_detected`. That is not proof the agents are equal: a
-  small suite rarely excludes zero, so add variants.
+  small suite rarely excludes zero, so pin more calls.
+- With `--variants`, take the interval and the p-value as too sure. They count
+  every variant as a call of its own, but the variants of one call tend to pass
+  or fail together. In a simulation of two equal agents, with 5 calls of 20
+  variants each that mostly agreed, a winner was named in about 7 of 10
+  comparisons instead of 1 in 20.
+  Variants show where an agent is fragile; many different calls show which
+  version is better.
 - `not_judged` when any trial is missing, unless one agent would still win with
-  every missing trial counted against it.
+  every missing trial counted against it; `no_trials` when none could be scored
+  on both.
+
+When the caller audio, the saved expectation or the pin changed between the two
+runs, the pair is left out of **both** rates. For variants the checksum is taken before each
+agent's own echo is added. A variant that could not be built is not a failure.
+The terminal, `ab.md` and `ab.json` give the reasons.
 
 Trials one agent could not complete (a recording that cannot be scored, or a
 call to a hosted `vapi:` or `elevenlabs:` agent that failed) are left out and
@@ -75,7 +88,8 @@ transcript, agent command, call id, file name or path.
 - `0` the comparison ran (without `--fail-on-worse` a worse B is not an error).
 - `1` with `--fail-on-worse`: B is worse and the interval excludes zero.
 - `2` unusable input (no contracts, a bad target, a bad `--confidence`), or no
-  verdict because recordings could not be judged. With `--fail-on-worse` also
+  verdict because recordings could not be judged, pairs changed or variants
+  could not be built. With `--fail-on-worse` also
   when agents did not complete enough trials for a verdict.
 
 No model is called and nothing leaves your machine except the replay itself.

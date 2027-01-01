@@ -185,13 +185,15 @@ def test_cli_text_still_prints_error_line(tmp_path, capsys):
 # --- CLI and MCP agree on the error_code for the same class -----------------
 
 
-# --- SUCCESS path is byte-identical on both surfaces (no ok key) ------------
+# --- SUCCESS path is byte-identical on both surfaces (no ok key), apart from
+# --- the process status, which only the printed copy carries ----------------
 
 def test_cli_success_envelope_byte_identical(capsys):
     code = cli._dispatch(["run", "--suite", "barge-in", "--format", "json"])
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
+    assert env.pop("process_exit_code") == code
     assert json.dumps(env, sort_keys=True) == json.dumps(
         run_suite(suite="barge-in"), sort_keys=True)
 
@@ -202,6 +204,7 @@ def test_cli_success_single_envelope_byte_identical(capsys):
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
+    assert env.pop("process_exit_code") == code
     assert json.dumps(env, sort_keys=True) == json.dumps(
         run_single(stereo=wav, expect="yield"), sort_keys=True)
 

@@ -10,6 +10,8 @@ import json
 
 from hotato.commands import Command
 
+from .._advice import quote_path
+
 EXIT_CODES = "Exit codes: 0 = done, 1 = missing --expect-tool or failed assertion, 2 = refused or bad input."
 
 
@@ -53,7 +55,7 @@ def run(args) -> int:
         if args.format == "json":
             print(json.dumps({"kind": "mock-init", "path": args.path}))
             return 0
-        print(f"wrote {args.path}\nnext: hotato mock serve {args.path}")
+        print(f"wrote {args.path}\nnext: hotato mock serve {quote_path(args.path)}")
         return 0
     if cmd == "serve":
         import threading

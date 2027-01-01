@@ -30,6 +30,7 @@ that passes here shows no CRITICAL incident in `hotato check` on the same
 recording, except an unanswered last caller turn (below), which autopsy grades
 CRITICAL from 5 s. Pass a number to tighten or loosen a limit, `None` to report a
 check without gating on it, and `max_response_latency_sec=` to gate latency.
+Numeric limits must be finite and non-negative.
 
 A silence that runs to the very end of the recording (the caller's last turn
 got no answer before the recording stopped) is reported in
@@ -68,9 +69,11 @@ async def test_scenario(tmp_path):
 
 Inside the block, the eval client's recorder also writes a two-channel copy
 next to each recording (`run.wav` -> `run.hotato.wav`). Pipecat's own mono
-file is unchanged. On leaving the block each copy is checked. A block that
+file is unchanged. Give each session in a block its own
+`record_path`; a second one on the same path fails the block. On leaving the block each copy is checked. A block that
 recorded nothing fails as well, with the reason (no `record_path`, or a
-text-mode scenario), so a misconfigured eval does not pass.
+text-mode scenario), so a misconfigured eval does not pass. So does a block in
+which one session should have been recorded and had no audio.
 
 `turn_taking` works as `with` or `async with`. `assert_on_exit=False` only
 collects: read `cap.recordings` and call `cap.check()` yourself. Full
@@ -96,6 +99,9 @@ pipeline = Pipeline([transport.input(), stt, llm, tts, transport.output(), rec])
 ...
 check_recording("hotato-output/session.wav", max_dead_air_sec=4.0).assert_ok()
 ```
+
+An older file at that path is moved to `session.wav.previous` when the recorder
+is made, so a run without audio fails instead of being checked on an earlier call.
 
 The recorder reads a session that runs at real time over a transport. Frames
 pushed by `pipecat.tests.utils.run_test` arrive faster than real time, so
@@ -134,13 +140,16 @@ with fake_job_context(room=room):
   a failure opens with `hotato check`.
 - A text-only test (`session.run(user_input=...)` with no room) has no audio.
   `assert_turn_taking` says so and fails rather than passing.
+  The session must supply its own recorder output path; a job directory's
+  `audio.ogg` alone is not enough. For a known recording, pass the file
+  directly to `check_session`.
 - Decoding uses PyAV, which `livekit-agents` already installs, and falls back
   to `ffmpeg` on PATH.
 
 `check_session(session_or_path)` returns the report without asserting, and
 accepts a file path too. Full example: `examples/livekit-pytest/`. To drive
 the caller side from hotato instead of your own participant, see
-`docs/LIVEKIT-CALLER-SESSION.md`.
+[`docs/LIVEKIT-CALLER-SESSION.md`](retired/LIVEKIT-CALLER-SESSION.md).
 
 ## LiveKit Track Egress: two mono files
 
@@ -211,7 +220,10 @@ framework's recorder produced:
 - LiveKit's recorder places the user's audio where it arrived and the agent's
   where the output reported it played.
 
-Verified against pipecat-ai 1.17.0 and livekit-agents 1.9.0 (November 2026).
+Verified against pipecat-ai 1.19.0 and livekit-agents 1.9.7 (December 2026):
+`tests/test_integrations_real_recorders.py` records a clean call and a
+talk-over with each framework's own recorder and checks both results. It
+needs no server, model or key.
 The Pipecat Evals route relies on the eval recorder's internal track
 objects. If a later Pipecat changes them, `turn_taking` fails with a message
 naming the verified version rather than passing.

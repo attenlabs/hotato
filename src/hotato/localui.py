@@ -174,10 +174,18 @@ def ensure_owner(db, *, demo: bool = False) -> LocalOwner:
 
 
 def seed_demo(sessions, artifact_dir: str) -> dict:
-    """Fill (or refresh) the demo workspace through the hosted demo's seeder."""
+    """Fill the demo workspace through the hosted demo's seeder, once. A later
+    start opens it as it was left: the seeder deletes what the reader did there,
+    and it refuses an organisation in which the local owner is a member."""
+    from sqlalchemy import select
+
+    from .cloud import db as m
     from .cloud import demoseed
 
     with sessions() as db:
+        if db.scalar(select(m.Membership.id).join(m.User, m.User.id == m.Membership.user_id)
+                     .where(m.Membership.org_id == DEMO_ORG_ID, m.User.email == LOCAL_EMAIL)):
+            return {}
         return demoseed.seed_demo(db, DEMO_ORG_ID, artifact_dir)
 
 
@@ -330,7 +338,8 @@ def _recording(env: dict, json_path: Path) -> Optional[Path]:
     for c in candidates:
         try:
             cc = ((env.get("channel_mapping") or {}).get("caller_channel")) or 0
-            if c.is_file() and _autopsy.autopsy_id(str(c), int(cc)) == env.get("id"):
+            if c.is_file() and _autopsy.autopsy_id(
+                    str(c), int(cc), env.get("min_gap_sec", 2.0)) == env.get("id"):
                 return c
         except (OSError, ValueError):
             continue
@@ -674,7 +683,7 @@ def serve(root: Path, *, host: Optional[str] = None, port: int = DEFAULT_PORT,
     first_run = not Workspace(Path(root)).db_path.exists()
     try:
         if demo:
-            print("hotato ui: filling the demo workspace...", file=sys.stderr)
+            print("hotato ui: preparing the demo workspace...", file=sys.stderr)
         app, owner = create_local_app(root, demo=demo, allow_any_host=wide)
     except OSError as exc:
         print(f"error: cannot use {root}: {exc}", file=sys.stderr)

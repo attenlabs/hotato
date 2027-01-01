@@ -245,8 +245,9 @@ def test_simulator_invalid_bucket_shown_and_excluded_from_n_html():
     assert "never an agent PASS/FAIL" in html
     # n is 0 in the aggregate (invalid runs excluded, not counted as passes/fails)
     assert "n (runs in aggregate)" in html
-    # each broken fixture is attributable by its reason (states the missing fact)
-    assert "A-1001" in html
+    # each broken fixture is attributable by its reason (names the missing fact,
+    # not its value: the reason also goes into files made for sharing)
+    assert "order_id" in html and "A-1001" not in html
     # still no fabricated blended score
     assert '"overall_score"' not in html
 

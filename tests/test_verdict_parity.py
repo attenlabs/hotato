@@ -669,6 +669,27 @@ def test_check_field(field_case, tmp_path, capsys):
     assert saved == {**shared_copy(env, stereo), 'exit_code': exported}
 
 
+def test_json_status_beside_the_old_field(field_case, tmp_path, capsys):
+    """A script that reads JSON must be able to tell a refusal from a pass."""
+    from hotato import cli
+    name, _, _, _, single = field_case
+    if name == 'missing':
+        return
+    args = ['check', single['stereo'], '--onset', str(single['onset_sec']), '--expect', 'yield',
+            '--max-talk-over', '.8', '--max-time-to-yield', '.7', '--format']
+    status = cli.main([*args, 'json'])
+    env = json.loads(capsys.readouterr().out)
+    assert status == {'good': 0, 'bad': 1}.get(name, 2)
+    assert env['process_exit_code'] == status
+    assert cli.main([*args, 'json', '--no-fail']) == 0
+    assert json.loads(capsys.readouterr().out)['process_exit_code'] == status
+    dest = tmp_path / 'csv'
+    cli.main([*args, 'csv', '--out', str(dest)])
+    capsys.readouterr()
+    saved = json.loads((dest / 'envelope.json').read_text(encoding='utf8'))
+    assert saved['process_exit_code'] == status
+
+
 @pytest.mark.parametrize('suite', [False, True], ids=['single', 'suite'])
 def test_field_across_producers(field_case, tmp_path, capsys, suite):
     from hotato import cli, export, pytest_plugin, report
@@ -716,10 +737,15 @@ def test_field_raw_consumers_and_trust(field_case):
     comparison = compare.compare_recordings(before_stereo=path, after_stereo=path, **options)
     for side in ('before', 'after'):
         assert comparison[side]['envelope']['exit_code'] == gated
-    # Capture has no timing-limit arguments. The duplicate actually yielded,
-    # just too late for the limits above. Trust has its own 0/2 health flag.
-    captured = capture.score(path, onset_sec=single['onset_sec'])
-    assert captured['exit_code'] == (0 if name == 'identical' else raw)
+    # Capture has no timing-limit arguments. Since 2.11.2 it gives no result
+    # for one sound on both channels (CHANGELOG, "Read this before you update");
+    # 2.7 returned a passing one. Trust has its own 0/2 health flag.
+    if name in ('identical', 'silent'):
+        with pytest.raises(ValueError, match='NOT SCORABLE'):
+            capture.score(path, onset_sec=single['onset_sec'])
+    else:
+        captured = capture.score(path, onset_sec=single['onset_sec'])
+        assert captured['exit_code'] == raw
     health = trust.trust_report(path)
     assert health['exit_code'] == (2 if name in ('identical', 'silent', 'silent-caller', 'short') else 0)
 

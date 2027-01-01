@@ -415,10 +415,10 @@ def classify_event(
             return _config_fix(
                 stack,
                 "echo",
-                "Phantom self-interruption: the agent yielded to its own audio",
-                "The agent gave up the floor when no caller actually took it. This is "
-                "almost always the bot's own output bleeding into the input track, not a "
-                "turn-taking policy problem. Fix the audio path first.",
+                "Possible self-interruption: the agent may have yielded to its own audio",
+                "The caller channel rises and falls with the agent's own audio at this moment, "
+                "so the agent may have heard itself. Listen to it: if there is no caller, "
+                "fix the audio path first, not the turn-taking settings.",
             )
         if is_non_speech:
             # NON-SPEECH ambient energy (cafe/TV/background), not a caller
@@ -462,6 +462,14 @@ def classify_event(
             "Slow yield: the agent stopped, but too late",
             "The agent did yield, but the latency from the caller's onset to the agent "
             "going quiet exceeded the bound. Reduce endpointing / min-silence latency.",
+        )
+    if "talked over the caller again" in joined:
+        return _config_fix(
+            stack,
+            "less_talk_over",
+            "Talked over the caller again: the agent stopped, then went on too early",
+            "The agent stopped for the caller and then spoke over the same turn again. "
+            "It took the caller for finished while they were still talking.",
         )
     if "talked over" in joined or "talk_over" in joined or "talk-over" in joined:
         return _config_fix(

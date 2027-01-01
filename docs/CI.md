@@ -5,10 +5,11 @@ carries a running score and fails when a pinned moment stops meeting the
 policy it was labelled against. The workflow runs offline with zero extra
 dependencies.
 
-`hotato pin` saves timing limits in every yield contract (a yield later than
+`hotato pin apx-<id>` saves timing limits in yield contracts (a yield later than
 1.5 s, or talk-over longer than 1.5 s, fails), so a very late yield is a
 failure, not a pass. Override per pin with `--max-time-to-yield` and
-`--max-talk-over`.
+`--max-talk-over`. `pin --stereo` and `pin --promote` save only the limits you
+pass; without them any yield passes, however late.
 
 Two ways to gate on a pinned contract. The Action runs `hotato prove`, so a
 CI run also writes `proof.json`, and its text says which one it was ("pinned caller replayed
@@ -72,11 +73,15 @@ status. The default run is offline -- the pinned Action revision executes
 straight off PYTHONPATH on the standard library alone, reaching no package
 index, no model, no ASR, no Node tool, no external judge, and no secret.
 
-Composite Action since v1.4.0. Adopt the current release (v2.11.3), pinned
+**A contract contains call audio** (`audio/event.wav`). Commit it only if everyone
+who can read the repository may hear that call. Keep customer calls in a private
+repository.
+
+Composite Action since v1.4.0. Adopt the current release (v2.12.1), pinned
 by its full commit SHA; resolve the tag to its SHA first:
 
 ```bash
-git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.11.3
+git ls-remote https://github.com/attenlabs/hotato refs/tags/v2.12.1
 ```
 
 Then commit this workflow (replace the `attenlabs/hotato` pin with the SHA
@@ -98,7 +103,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - id: hotato
         # Pin by full commit SHA (immutable); the comment names the release.
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.3
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.12.1
         with:
           contracts: contracts
       # Artifact upload is an explicit consumer step, pinned by full commit
@@ -143,8 +148,8 @@ selects what runs. Everything else is optional:
 
 | Value | Effect |
 |---|---|
-| `action` (default) | Installs the pinned Action revision itself, `--no-deps`, no package-index egress -- exactly the revision your workflow pinned |
-| an exact version, e.g. `2.11.3` | `pip install --no-deps hotato==2.11.3` |
+| `action` (default) | Runs the pinned Action checkout directly (no pip step, no package-index egress) -- exactly the revision your workflow pinned |
+| an exact version, e.g. `2.12.1` | `pip install --no-deps hotato==2.12.1` |
 | `preinstalled` | Skips installation (hotato is already on the runner) |
 
 A range or `latest` is refused, so the pin always names one exact
@@ -237,7 +242,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.11.3
+      - uses: attenlabs/hotato@v2.12.1
         with:
           contracts: contracts/
           badge: .github/badges/hotato.json
@@ -261,7 +266,7 @@ Point the contracts run at the agent built from the pull request instead:
 
 ```yaml
       - id: hotato
-        uses: attenlabs/hotato@<full-commit-sha>  # v2.11.3
+        uses: attenlabs/hotato@<full-commit-sha>  # v2.12.1
         with:
           contracts: contracts
           replay-agent: "cmd:python agent.py --replay"
@@ -283,7 +288,8 @@ which fails closed).
 
 For each contract, hotato streams the pinned caller channel into the agent in
 20 ms frames, takes one frame of agent audio back per caller frame, writes the
-new two-channel call under the output's `replay/` directory, and scores it with
+new two-channel call to `hotato-replay/` (the Action: `replay/` in its output
+directory; `--replay-out DIR` changes it), and scores it with
 the contract's own onset, label and policy. Exit codes are the same as the
 frozen run: 0 every replayed call passed, 1 a replayed call failed or could not
 be completed, 2 a usage error. `cmd:` runs a local agent process over
@@ -317,7 +323,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install hotato
-        run: python -m pip install "hotato==2.11.3"
+        run: python -m pip install "hotato==2.12.1"
       - name: Check one recorded call
         run: hotato check calls/barge-in.wav --onset 2.0 --expect yield --format json > hotato-check.json
       - name: Re-score the pinned calls
@@ -375,8 +381,9 @@ If you use `--no-fail` to save a completed score first, still fail the job
 on command errors or missing/invalid output. The JSON `exit_code` is the
 frozen 2.7 bit, not the process status. It may be 0 even if nothing was
 judged, or 1 for a former failure that now passes or is reported as unjudged.
-For a parsed score envelope `env`, reject either a measured fault or incomplete
-coverage (including an empty set):
+Read `process_exit_code` instead: 0 is a pass, 1 a fail, 2 not judged, with
+`--no-fail` too. Files saved by 2.11.1 or older do not have it; for those,
+reject either a measured fault or incomplete coverage (including an empty set):
 
 ```python
 ok = env["summary"]["failed"] == 0 and env["summary"]["events"] > 0 and not env["summary"].get("not_scorable", 0)
@@ -423,7 +430,7 @@ verify --junit`. Exit codes: 0 within tolerance, 1 drift beyond tolerance,
 ## Feed the CI test widget: `--junit`
 
 `hotato prove --suite SUITE.yaml --agent ID --junit suite.xml` and
-`hotato prove --junit proof.xml` write the same JUnit XML the contract and baseline gates emit, so one
+`hotato prove --contracts contracts/ --junit proof.xml` write the same JUnit XML the contract and baseline gates emit, so one
 upload feeds GitLab's `artifacts.reports.junit`, Jenkins `junit`, Azure
 `PublishTestResults@2`, or CircleCI `store_test_results`:
 
@@ -432,10 +439,9 @@ hotato prove --suite ci.suite.yaml --agent support-v3 --junit suite.xml
 hotato prove --contracts contracts/ --gauntlet --junit proof.xml
 ```
 
-The file mirrors each command's grouping: one `<testsuite>` per dimension
-(suite run) or per evidence lane (prove), one `<testcase>` per test or
-lane. A scored FAIL is a `<failure>` carrying the measured reason; an
-INCONCLUSIVE dimension, a `SIMULATOR_INVALID` run, or a refused lane is an
+Each evidence lane is one `<testsuite>` with one `<testcase>`: the whole suite is
+one lane, the contracts are another, `--gauntlet` a third. A lane that fails is a
+`<failure>` carrying its measured counts; a refused or inconclusive lane is an
 `<error>` with the refusal reason preserved -- never a `<failure>` and
 never a silent pass, so the dashboard shows red exactly when the exit code
 gates. The XML carries no timestamp and renders byte-identically on a

@@ -12,7 +12,7 @@ incident list into
 * the page itself (``render_page``): verdict, scorecard, timeline, one card
   per problem, what went well, a feedback link.
 
-Fix suggestions come from ``hotato.fixmap`` and nowhere else.
+Platform suggestions come from ``hotato.fixline``; the fallback is ``hotato.fixmap``.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from . import channels as _channels
 from . import errors as _errors
 from . import fixmap as _fixmap
 from . import scan as _scan
+from . import words as _words
 from .handoff import CLIP_WARNING
 from .signal_check import is_judged as _is_judged
 
@@ -236,17 +237,18 @@ def turn_data(caller: List[bool], agent: List[bool], hop: float,
 
 
 def scan_turn_data(rms_c: List[float], rms_a: List[float], hop: float,
-                   cfg=None) -> dict:
+                   cfg=None, pitched=None) -> dict:
     """``turn_data`` on the scanner's own tracks (its adaptive gate and trimmed
     run ends) for one recording's frame RMS. The one place that decides how a
     recording's reply times are measured: ``run_autopsy`` (``hotato check``)
-    and the cloud timing layer both call it."""
+    and the cloud timing layer both call it. ``pitched`` is the file's
+    ``scan.pitch_reader``; without it, street noise stays in the caller's track."""
     from ._engine.score import ScoreConfig
 
     if cfg is None:
         cfg = ScoreConfig()
     scan_cfg = _scan.ScanConfig()
-    tracks = _scan.voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg)
+    tracks = _scan.voice_tracks(rms_c, rms_a, hop, cfg, scan_cfg, pitched)
     sv_c, sv_a = tracks.caller, tracks.agent
     if tracks.buried:
         # One channel holds next to nothing but the other voice: nobody replied.
@@ -448,6 +450,10 @@ def _resample(x: List[float], sr: int, rate: int, n_out: int) -> List[float]:
 # --- copy ----------------------------------------------------------------------
 
 def _title(p: dict) -> str:
+    return p.get("assumption", "") + _moment(p)
+
+
+def _moment(p: dict) -> str:
     inc = p["representative"]
     m = inc.get("measurements") or {}
     sk = inc.get("scan_kind")
@@ -456,16 +462,32 @@ def _title(p: dict) -> str:
         bm = [x for x in p["members"]
               if x.get("scan_kind") == "overlap_while_agent_talking"]
         w = max(bm, key=lambda x: (_crit(x), _size(x)))
-        ov = _size(w)
-        if not (w.get("agent_reaction") or {}).get("went_silent_within_search"):
+        if _stopped(w) == "agreement":
+            heard = (w.get("words") or {}).get("said")
+            return ("The agent stopped although the caller only agreed"
+                    + (f': "{heard}"' if heard else ""))
+        reaction = w.get("agent_reaction") or {}
+        if not reaction.get("went_silent_within_search"):
             return ("Missed barge-in: the caller tried to interrupt; the agent "
-                    f"kept talking {ov:.2f}\u00a0s")
+                    f"kept talking {_size(w):.2f}\u00a0s")
+        # A short caller word ends the overlap well before the agent stops.
+        after = reaction.get("after_sec")
+        if after is None:
+            return "Late barge-in: the caller interrupted; the agent stopped late"
         return (f"Late barge-in: the caller interrupted; the agent talked on for "
-                f"{ov:.2f}\u00a0s before stopping")
+                f"{after:.2f}\u00a0s before stopping")
     if sk == "agent_start_during_caller":
+        if _scan.stopped_at_own_pause(inc):
+            return ("Talk-over: the caller came in at a pause of the agent, and the "
+                    "agent stopped")
         return "Talk-over: the agent started talking before the caller finished"
     if sk == "long_response_gap":
-        return f'The caller waited {_sec(float(m.get("gap_sec") or 0))} for an answer'
+        wait = _sec(float(m.get("gap_sec") or 0))
+        if (inc.get("agent_reaction") or {}).get("wait_ended_by") == "caller":
+            return f"The caller waited {wait} and spoke again before the agent"
+        if _scan.no_reply_seen(p["representative"]):
+            return f"The caller waited {wait} and the recording ended with no answer"
+        return f"The caller waited {wait} for an answer"
     if sk == "agent_stop_no_caller":
         return (f'The agent went quiet for '
                 f'{_sec(float(m.get("trailing_silence_sec") or 0))} and nobody spoke')
@@ -477,9 +499,9 @@ def _title(p: dict) -> str:
 _GLOSS = {
     "barge-in": "barge-in (did not stop when interrupted: the caller cut in while the agent was talking)",
     "talk-over": "talk-over (started before the caller finished: the agent began speaking while the caller was still talking)",
-    "response gap": "response gap (silence between the caller finishing and the agent answering)",
+    "response gap": "response gap (the silence after the caller finishes)",
     "agent silence": "agent silence (the agent stops and nobody speaks)",
-    "echo": "echo (the agent's own voice comes back on the caller channel)",
+    "echo": "possible echo (the agent's own voice may be coming back on the caller channel)",
 }
 
 
@@ -502,6 +524,13 @@ def _smallprint(p: dict, seen: Optional[set] = None) -> str:
             s = f'{name} at {t}: overlap {d.get("overlap_sec", 0):.2f} s'
             if r.get("went_silent_within_search"):
                 s += f', agent stopped after {r.get("after_sec", 0):.2f} s'
+            elif r.get("paused_and_went_on_sec") is not None:
+                # The finding's own words (scan.candidate_detail), from its field.
+                s += (f', agent went silent for {r["paused_and_went_on_sec"]:.2f} s, '
+                      "then talked on")
+            elif r.get("recording_ended_after_sec") is not None:
+                s += (f', recording ended {r["recording_ended_after_sec"]:.2f} s later '
+                      "with no lasting stop by the agent")
             else:
                 s += ", agent did not stop within 3 s"
             bits.append(s)
@@ -511,7 +540,9 @@ def _smallprint(p: dict, seen: Optional[set] = None) -> str:
                 s += f', caller kept talking {d["caller_kept_talking_sec"]:.2f} s'
             bits.append(s)
         elif sk == "long_response_gap":
-            bits.append(f'{term("response gap")} at {t}: {d.get("gap_sec", 0):.2f} s')
+            bits.append(f'{term("response gap")} at {t}: {d.get("gap_sec", 0):.2f} s'
+                        + (", no reply before the recording ended"
+                           if _scan.no_reply_seen(m) else ""))
         elif sk == "agent_stop_no_caller":
             bits.append(f'{term("agent silence")} at {t}: {d.get("trailing_silence_sec", 0):.2f} s')
         elif sk == "echo_correlated_activity":
@@ -543,15 +574,20 @@ _WHY = {
 
 # A barge-in the agent stopped for: within the scanner's yield_ok_sec it
 # stopped promptly, so the problem is that it stopped for a short sound (the
-# scanner lists a prompt stop only for a burst of one word or less); later
+# scanner lists a prompt stop only for a noise; a short word is a note); later
 # than that it stopped, but slowly.
 _WHY_STOPPED_FAST = (
-    "The agent stopped for a short caller sound. If it was \"mhm\" or "
-    "\"okay\", the agent cut its own answer off and the caller has to wait "
+    "The agent stopped for a short sound on the caller's line that does not "
+    "sound like a voice. If it was a click or a cough, the agent cut its own answer off and the caller has to wait "
     "for it to start again.")
 _WHY_STOPPED_LATE = (
     "The agent did stop, but late: until it did, the caller was talking over "
     "it and may repeat themselves.")
+
+
+_WHY_STOPPED_AGREEMENT = (
+    "A short \"yes\" or \"mm-hm\" says go on. The agent cut its own answer off, and "
+    "the caller has to wait for it to start again.")
 
 
 def _worst_barge(p: dict) -> Optional[dict]:
@@ -562,7 +598,10 @@ def _worst_barge(p: dict) -> Optional[dict]:
 
 def _stopped(w: Optional[dict]) -> Optional[str]:
     """``"fast"`` / ``"late"`` for a barge-in the agent stopped for, by the
-    scanner's own yield_ok_sec; None when it did not stop."""
+    scanner's own yield_ok_sec, ``"agreement"`` when the caller's words only
+    agreed (check --words); None when it did not stop."""
+    if (w or {}).get("reason") == _words.STOPPED_FOR_AGREEMENT:
+        return "agreement"
     r = (w or {}).get("agent_reaction") or {}
     if not r.get("went_silent_within_search"):
         return None
@@ -576,6 +615,8 @@ def _why(p: dict) -> str:
     sk = p["representative"].get("scan_kind")
     if sk == "overlap_while_agent_talking":
         how = _stopped(_worst_barge(p))
+        if how == "agreement":
+            return _WHY_STOPPED_AGREEMENT
         if how == "fast":
             return _WHY_STOPPED_FAST
         if how == "late":
@@ -597,7 +638,7 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
     kw = dict(stack=stack)
     if sk == "overlap_while_agent_talking":
         how = _stopped(_worst_barge(p))
-        if how == "fast":
+        if how in ("fast", "agreement"):
             # Stopping for "mhm" is a discrimination problem with no setting
             # that fixes it (the threshold that ignores "mhm" also ignores
             # "stop"), so no setting is suggested.
@@ -618,6 +659,8 @@ def _fix(p: dict, stack: Optional[str]) -> Optional[Tuple[str, str, bool]]:
                                      reasons=["phantom yield"],
                                      echo_suspected=True, **kw)
     elif sk == "long_response_gap":
+        if _scan.no_reply_seen(inc):
+            return None  # no reply was seen, so no delay was measured
         fix = _fixmap.gap_fix("slow_reply", stack)
     elif sk == "agent_stop_no_caller":
         fix = _fixmap.gap_fix("agent_silence", stack)
@@ -658,6 +701,8 @@ def feedback_url(version: str, verdict: str, problems: List[dict]) -> str:
 
 
 def _family_name(p: dict) -> str:
+    if p["family"] == "wait" and _scan.no_reply_seen(p["representative"]):
+        return "no reply"
     return {"overlap": "talk-over or interruption", "wait": "slow reply",
             "quiet": "silence", "echo": "echo"}[p["family"]]
 
@@ -984,11 +1029,11 @@ def _tiles(card: dict, *, mono: bool = False, short: Optional[List[dict]] = None
     to = card.get("talk_over")
     if to:
         n = to["times"]
-        out.append(_tile("talk_over", to["severity"], "Talk-over: agent cut in",
+        out.append(_tile("talk_over", to["severity"], "Agent cut in on the caller",
                          f'{n} time{"" if n == 1 else "s"}' if n or judged else "not judged",
                          unclear if not n and not judged else
                          "the agent started while the caller was still talking; "
-                         "talking on through an interruption counts under barge-in"))
+                         "overlap after the caller cut in counts under barge-in"))
     sl = card.get("silence")
     if sl:
         n = sl["gaps"]
@@ -1012,8 +1057,13 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
     head += "</div></div>"
     parts = [f'<section class="card pcard {sev}" id="p{p["number"]}" data-incidents="'
              f'{_esc(" ".join(p["incident_ids"]))}" data-family="{p["family"]}">', head]
+    notice = p.get("advice_withheld")
     parts.append(f'<div class="row"><b>Why it matters.</b> {_esc(_why(p))}</div>')
-    platform_fixes = inc.get("fix") if isinstance(inc.get("fix"), list) else []
+    parts += [f'<div class="row">At {m["t_sec"]:.2f} s: {_esc(_words.would_clear(m))}.</div>'
+              for m in p["members"] if _words.would_clear(m)]
+    if notice == _channels.NOISE_NOTICE:
+        parts.append(f'<div class="row">{_esc(notice)}</div>')
+    platform_fixes = inc.get("fix") if not notice and isinstance(inc.get("fix"), list) else []
     for f in platform_fixes:
         name = _PLATFORM_NAMES.get(f["platform"], f["platform"])
         line = f["text"].split(": ", 1)[1] if ": " in f["text"] else f["text"]
@@ -1021,7 +1071,7 @@ def _problem_card(p: dict, stack: Optional[str], clip: Optional[dict],
                      f'<b>First setting to check ({_esc(name)}).</b> {_esc(line[0].upper() + line[1:])}.'
                      + (f' <a href="{_esc(f["doc"])}" rel="noopener">Docs</a>' if f.get("doc") else "")
                      + f' <span class="small">Applies if the agent runs on {_esc(name)}.</span></div>')
-    fx = None if platform_fixes else _fix(p, stack)
+    fx = None if notice or platform_fixes else _fix(p, stack)
     if fx:
         text, trade, generic = fx
         parts.append(f'<div class="row"><b>First setting to check.</b> {_esc(text)} {_esc(trade[0].upper() + trade[1:])}</div>')
@@ -1096,7 +1146,9 @@ def _tags_for(p: dict) -> List[Tuple[float, str, str]]:
         sk = m.get("scan_kind")
         ms = m.get("measurements") or {}
         t = float(m["t_sec"])
-        if sk == "overlap_while_agent_talking":
+        if m.get("reason") == _words.STOPPED_FOR_AGREEMENT:
+            out.append((t, "STOPPED FOR AN AGREEMENT", ""))
+        elif sk == "overlap_while_agent_talking":
             out.append((t, f"INTERRUPT, agent talked on {_sec(_span(m))}", ""))
         elif sk == "agent_start_during_caller":
             out.append((t, f"TALK-OVER {_sec(_span(m))}", ""))
@@ -1182,6 +1234,8 @@ def _fix_slot(p: dict) -> str:
     """SLOT: "Change this setting: X -> Y". Rendered only when the incident
     data carries a ``fix`` field (another builder fills it). A dict reads
     ``setting``/``from``/``to``; a string is shown as-is."""
+    if p.get("advice_withheld"):
+        return ""
     fx = p["representative"].get("fix")
     if not fx:
         return "<!-- SLOT change-this-setting: filled from incident['fix'] -->"
@@ -1300,6 +1354,8 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
         verdict = f'{n} problem{"" if n == 1 else "s"} a caller would notice'
     elif not judged:
         verdict = "Not judged: the recording is not clear enough"
+    elif _channels.assumption((result.get("channel_mapping") or {}).get("advice_withheld")):
+        verdict = "Check the channels first: caller and agent may be swapped"
     else:
         verdict = "No turn-taking problems found"
     hop_by_track = {name: (dur / len(rms) if rms else 0.01) for name, rms in tracks}
@@ -1325,22 +1381,29 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                     'Telling who talked over whom needs a two-channel recording '
                     '(caller and agent on separate channels).</p>')
     mapping = result.get("channel_mapping")
+    notice = (mapping or {}).get("advice_withheld")
+    assumption = _channels.assumption(notice)
     if mapping and mapping.get("caller_channel") is not None:
         swap = mapping.get("swap_check") or {}
         if swap.get("suspected"):
             body.append('<p class="note"><b>Check the channels.</b> '
                         f'{_esc(swap["reason"])}.</p>')
+    if notice:
+        if assumption:
+            body.append(f'<p class="note">{_esc(notice)}</p>')
+        problems = [dict(p, assumption=assumption, advice_withheld=notice) for p in problems]
     for fault in (result.get("signal_check") or {}).get("faults") or []:
         text = fault["message"]
         body.append(f'<p class="note"><b>Warning:</b> {_esc(text)}.</p>')
-    note = _scan.short_overlap_note(result.get("short_overlaps") or [])
-    if note:
+    for note in _scan.short_notes(result):
         body.append(f'<p class="note"><b>Note:</b> {_esc(note)}.</p>')
+    for line in _words.lines(result):
+        body.append(f'<p class="note">{_esc(line)}.</p>')
     for warning in result.get("input_warnings") or []:
         body.append(f'<p class="note"><b>Warning:</b> {_esc(warning)}</p>')
     body.append(_tiles(scorecard, mono=result["mode"] == "mono",
                        short=result.get("short_overlaps"), judged=judged))
-    if problems or judged:
+    if problems or (judged and not assumption):
         body.append(_incident_list(problems))
     # timeline
     if result["mode"] == "mono":
@@ -1351,7 +1414,8 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
             caller += f': {mapping["caller_side"]}'
             agent += f': {mapping["agent_side"]}'
             flag = _channels.swap_flag(mapping["caller_channel"], mapping["agent_channel"])
-            hint = f'<span>Reversed? Use <code>{_esc(flag)}</code></span>'
+            if not notice:
+                hint = f'<span>Reversed? Use <code>{_esc(flag)}</code></span>'
         legend = (f'<span><span class="sw" style="background:var(--caller)"></span>{_esc(caller)}</span>'
                   f'<span><span class="sw" style="background:var(--agent)"></span>{_esc(agent)}</span>'
                   + hint)
@@ -1385,7 +1449,7 @@ def render_page(result: dict, tracks, problems: List[dict], scorecard: dict,
                     f'{_esc(cost["source"])}.</div></section>')
     well = went_well(scorecard, problems, dur) if judged else None
     if well:
-        body.append(f'<section class="card well"><b>What went well.</b> {_esc(well)}</section>')
+        body.append(f'<section class="card well"><b>What went well.</b> {_esc(assumption + well)}</section>')
     url = feedback_url(version, verdict, problems)
     body.append(f'<p class="foot">Wrong verdict? <a href="{_esc(url)}" rel="noopener">Tell us</a></p>')
     ch = result["channels"]

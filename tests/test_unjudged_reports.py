@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from hotato import cli, scangate
+from tests._symlink import file_symlink
 
 DEMO = resources.files('hotato').joinpath('data/demo/failing/audio/fd-01-missed-interruption.example.wav')
 EXAMPLE = (Path(__file__).resolve().parents[1] / 'examples' / 'autopsy' / 'audio'
@@ -98,8 +99,9 @@ def test_prove_saved_runs_name_the_side_and_keep_old_runs(tmp_path, monkeypatch,
 
 
 def test_prove_and_ab_refuse_copied_replay(tmp_path, monkeypatch, capsys):
-    import shlex
     import sys
+
+    from hotato import replay
     monkeypatch.chdir(tmp_path)
     assert cli.main(['pin', '--stereo', str(DEMO), '--onset', '2', '--expect', 'yield',
                      '--id', 'test', '--out', 'pins']) == 0
@@ -107,7 +109,7 @@ def test_prove_and_ab_refuse_copied_replay(tmp_path, monkeypatch, capsys):
         'import os, sys\nn = int(os.environ["HOTATO_REPLAY_FRAME_BYTES"])\n'
         'while frame := sys.stdin.buffer.read(n):\n'
         '    sys.stdout.buffer.write(frame)\n    sys.stdout.buffer.flush()\n')
-    copy = 'cmd:' + shlex.join([sys.executable, 'copy.py'])
+    copy = 'cmd:' + replay._quote_path(sys.executable) + ' copy.py'
     capsys.readouterr()
     assert cli.main(['prove', '--contracts', 'pins', '--replay-agent', copy]) == 2
     text = capsys.readouterr().out
@@ -189,17 +191,22 @@ def test_a_leak_that_was_found_never_supports_a_pass(name, capsys):
     assert 'NOT SCORABLE' in out and 'crosstalk' in out
 
 
-def test_a_report_may_go_through_a_link_or_to_a_device(tmp_path, monkeypatch, capsys):
+def test_a_report_may_go_to_a_device(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(['prove', '--before', str(EXAMPLE), '--after', str(EXAMPLE),
+                     '--expect', 'hold', '--out', os.devnull]) == 0
+
+
+def test_a_report_may_go_through_a_link(tmp_path, monkeypatch, capsys):
     from hotato import cli
 
     monkeypatch.chdir(tmp_path)
     wav = str(EXAMPLE)
     (tmp_path / 'old.html').write_text('old report')
-    (tmp_path / 'latest.html').symlink_to('old.html')
-    (tmp_path / 'call.html').symlink_to(wav)
+    file_symlink(tmp_path / 'latest.html', 'old.html')
+    file_symlink(tmp_path / 'call.html', wav)
     prove = ['prove', '--before', wav, '--after', wav, '--expect', 'hold', '--out']
     assert cli.main(prove + ['latest.html']) == 0
-    assert cli.main(prove + [os.devnull]) == 0
     before = open(wav, 'rb').read()
     assert cli.main(prove + ['call.html']) == 2
     assert open(wav, 'rb').read() == before
