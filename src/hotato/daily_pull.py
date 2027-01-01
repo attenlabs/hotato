@@ -20,8 +20,9 @@ A cloud recording is an MP4 (``cloud-audio-only``: M4A) of the mixed room
 audio. Its channel layout is not documented, so hotato treats it as one mixed
 channel (``--allow-mono``, indicative timing); the file is saved as ``.m4a``
 and read through ffmpeg. A raw-tracks recording (one file per participant
-track) is refused with the reason: download its tracks and score them with
-``hotato capture --caller caller.wav --agent agent.wav``. Transcript cues
+track) is refused with the reason: download its tracks, export a two-channel
+WAV with the caller on the left and the agent on the right, then run
+``hotato check call.wav``. Transcript cues
 carry times but not a caller/agent role, so ``role`` stays ``null``.
 """
 
