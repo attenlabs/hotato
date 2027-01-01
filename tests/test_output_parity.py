@@ -1,5 +1,6 @@
 """Regression cases for disagreements between reports of one recording."""
 import json
+import os
 import random
 import struct
 import wave
@@ -63,7 +64,7 @@ def test_csv_passing_moment_does_not_hide_whole_call_failure(tmp_path, monkeypat
     assert env['whole_call']['incidents']
     assert 'call.wav' not in json.dumps(env['whole_call'])
     assert env['process_exit_code'] == 1
-    assert "report: tables/events.csv" in capsys.readouterr().out
+    assert "report: " + os.path.join("tables", "events.csv") in capsys.readouterr().out
 
 
 def test_csv_exit_field_is_the_exit_of_the_command(tmp_path, monkeypatch):

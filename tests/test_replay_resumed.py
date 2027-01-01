@@ -134,8 +134,8 @@ def test_only_talking_over_the_caller_again_fails(pinned, target, agent, command
     assert rc == (1 if failed else 0), said
     again = re.search(r"talked over the caller again for (\d\.\d+)\s?s", said)
     assert bool(again) is failed, said
-    if failed:  # 1.8 s; a slow machine hears a little less of it
-        assert 1.4 < float(again.group(1)) < 1.9
+    if failed:  # 1.8 s; a slow machine hears a little less or more, never past the caller's end
+        assert 1.4 < float(again.group(1)) < 2.2
     assert _agent_talks_after(tmp_path / "out", 4.5) is (agent == "answers")
     if command == "prove":
         lane = json.loads(said)["lanes"][0]

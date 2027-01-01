@@ -1,14 +1,15 @@
 # Trust gallery: eight recordings, eight verdicts
 
 Eight named input conditions, each with the `hotato` output it produces.
-Every block below is verbatim CLI output from hotato 2.12.0, offline. The rows
+Every block below is verbatim CLI output from hotato 2.12.1, offline. The rows
 correspond to the [trust matrix](TRUST-MATRIX.md).
 
 The clean and echo cases use the bundled examples
 `01-hard-interruption.example.wav` and `07-echo-bleed.example.wav` (shipped in
-`src/hotato/data/audio/`); the backchannel case uses `02-backchannel-mhm.example.wav`.
+`src/hotato/data/audio/`); the backchannel case uses `02-backchannel-mhm.example.wav`
+and `fd-02-backchannel-yielded.example.wav` (in `examples/funnel-demo/audio/`).
 The four defect cases (silent caller, silent agent, swap, mono) are
-deterministic synthetic two-channel fixtures pinned in `tests/test_trust.py`,
+deterministic synthetic fixtures pinned in `tests/test_trust.py`,
 each isolating one input defect, so every verdict reproduces byte-for-byte
 from the shipped builders.
 
@@ -22,10 +23,10 @@ Clean two-channel export, caller on ch0, agent on ch1. `trust` clears it.
 $ hotato check 01-hard-interruption.example.wav --trust-only
 hotato check --trust-only: 01-hard-interruption.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
-  caller (ch0): 2.46s speech, first at 2.39s, peak -4.4 dBFS
-  agent  (ch1): 2.71s speech, first at 0.19s, peak -4.4 dBFS
+  caller (ch0): 2.46s speech, first at 2.39s, peak -1.4 dBFS
+  agent  (ch1): 2.71s speech, first at 0.19s, peak -2.6 dBFS
   leading silence: 0.19s
-  crosstalk: coherence 0.306 (low) at 0.5s lag
+  crosstalk: coherence 0.325 (low) at 0.45s lag
   scorability: separated tracks yes, caller activity yes, agent activity yes
   => eligible for scan
 ```
@@ -111,7 +112,7 @@ restore verdict eligibility.
 
 ---
 
-## 5. Crosstalk / echo bleed: candidate-eligible, verdict pending confirmation
+## 5. Crosstalk / echo bleed: candidate-eligible, no verdict until each voice has its own channel
 
 The caller channel carries a delayed copy of the agent's own audio. Coherence
 pegs at 1.0 and the measured leakage is -9.1 dB.
@@ -120,9 +121,9 @@ pegs at 1.0 and the measured leakage is -9.1 dB.
 $ hotato check 07-echo-bleed.example.wav --trust-only
 hotato check --trust-only: 07-echo-bleed.example.wav
   recording: 6.0s, 16000 Hz, 2 channels
-  caller (ch0): 5.69s speech, first at 0.31s, peak -13.5 dBFS
-  agent  (ch1): 5.81s speech, first at 0.19s, peak -4.4 dBFS
-  leading silence: 0.19s
+  caller (ch0): 5.68s speech, first at 0.32s, peak -10.1 dBFS
+  agent  (ch1): 5.80s speech, first at 0.20s, peak -1.0 dBFS
+  leading silence: 0.20s
   crosstalk: coherence 1.0 (HIGH) at 0.12s lag
   leakage: -9.1 dB (agent->caller, HIGH)
   scorability: separated tracks yes, caller activity yes, agent activity yes
@@ -130,11 +131,11 @@ hotato check --trust-only: 07-echo-bleed.example.wav
   [!] not verdict-eligible (scan mode): channel mapping unconfirmed: suspected swap/crosstalk; confirm mapping or supply provider metadata
 ```
 
-**Verdict:** `scan with caution`, exit 0: candidate-eligible, verdict
-eligibility waiting on confirmation. The "caller" activity may be leaked
-TTS, so Hotato still surfaces candidates for review (example 8's scan names
-the specific moment) and holds the turn-taking verdict until the mapping is
-confirmed.
+**Verdict:** `scan with caution`, exit 0: candidate-eligible, with the
+turn-taking verdict held back. The "caller" activity may be leaked TTS, so
+Hotato still surfaces candidates for review (example 8's scan names the
+specific moment). Confirming the channels does not lift this one: export each
+voice on its own channel.
 
 ---
 
@@ -166,12 +167,13 @@ in for dual-channel. See [TRUST-MATRIX.md](TRUST-MATRIX.md) and
 
 A scan of a call where the caller says "mhm" three times over an agent that
 keeps talking. A backchannel the agent talks through is not a problem, so
-`scan` lists nothing.
+`scan` lists no moment and names the three sounds in a note.
 
 ```text
 $ hotato scan --stereo 02-backchannel-mhm.example.wav --top 5
 hotato scan: 02-backchannel-mhm.example.wav  (6.0s, 0 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
+Candidates are timing events. No pinnable barge-in or talk-over was found.
+  note: 3 short overlaps (0.34 s, 0.35 s, 0.38 s) not counted: each could be an "mm-hm" or a "stop"; listen at 2.10 s, 3.20 s, 4.30 s
   no candidate moments found (no overlap onsets, no response gaps over 2.0s)
 ```
 
@@ -188,8 +190,8 @@ Candidates are timing events. No pinnable barge-in or talk-over was found.
 ```
 
 **Verdict:** zero candidates on the first call, one on the second, exit 0
-both times. The note is the stop for "mhm": a "stop" would have measured the
-same, so whether the agent was right to stop is **your** call. `scan` reports
+both times. The second note is the stop for "mhm": a "stop" would have measured
+the same, so whether the agent was right to stop is **your** call. `scan` reports
 the timing; you label `hold` or `yield` (`hotato pin --stereo
 fd-02-backchannel-yielded.example.wav --onset 2.00 --expect hold --id one-word
 --out contracts`) -- the
@@ -205,17 +207,20 @@ second is Hotato flagging that the "caller" activity is leaked TTS.
 ```text
 $ hotato scan --stereo 07-echo-bleed.example.wav --top 5
 hotato scan: 07-echo-bleed.example.wav  (6.0s, 2 candidate moments)
-Candidates are timing events. You decide the expected behavior; label with: hotato pin --stereo WAV --onset 42.18 --expect yield --id ID --out DIR  (use --expect hold when the agent was right to keep talking)
-  [ 1] t=0.32s  overlap_while_agent_talking  overlap=3.00s  agent did not go silent within 3.0s
+Advisory timing only; the channel verdict was refused.
+  WARNING: not fully judged: crosstalk: the agent's voice is also on the caller's channel, 9 dB lower. The caller is heard only when clearly louder than that, so an interruption can be missed. Export each voice on its own channel
+  [ 1] t=0.32s  Did not stop when interrupted (barge-in) overlap=3.00s  agent did not go silent within 3.0s
+        not pinnable: echo suspected (possibly leaked audio; listen to this moment)
   [ 2] t=0.32s  echo_correlated_activity     WARNING possible agent echo: coherence=1.00 at lag 0.12s  (caller channel looks like leaked TTS; a yield here may be the agent hearing itself)
+        not pinnable: echo suspected (possibly leaked audio; listen to this moment)
 ```
 
 **Verdict:** two candidates, exit 0. Candidate 1 looks like a bad
 talk-over. Candidate 2 is Hotato telling you the overlap is probably the
 agent hearing its own audio, not the caller interrupting. This is candidate
 discovery's failure mode: the net is wide, and Hotato labels a
-likely-spurious candidate instead of hiding it. You label it `hold` (or fix
-the echo capture) and it never becomes a fixture.
+likely-spurious candidate instead of hiding it. Neither moment can become a
+test: `hotato pin` refuses it, exit 2, until the echo is out of the recording.
 
 ---
 
@@ -224,10 +229,11 @@ the echo capture) and it never becomes a fixture.
 The eight cases fall into three buckets:
 
 - **Score it** (1): clean stereo, verdict-eligible, full confidence.
-- **Candidate-eligible, verdict pending confirmation** (4, 5): swap and
-  crosstalk keep `scan` surfacing candidates (exit 0), with the turn-taking
-  verdict waiting on your confirmation of the channel mapping. Example 8 is
-  that same echo call under `scan`, naming the specific leaked moment.
+- **Candidate-eligible, verdict held back** (4, 5): swap and crosstalk keep
+  `scan` surfacing candidates (exit 0). For a suspected swap the verdict waits
+  for you to confirm the channel mapping; for crosstalk it waits for an export
+  with each voice on its own channel. Example 8 is that same echo call under
+  `scan`, naming the specific leaked moment.
 - **Refuse** (2, 3, 6): silent caller, silent agent, and mono are not
   scorable; Hotato names the reason and the next step, and exits 2.
 

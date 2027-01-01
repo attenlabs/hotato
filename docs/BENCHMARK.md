@@ -20,8 +20,8 @@ checkout. To measure a release
 instead, clone its tag and let `uvx` run the package from PyPI:
 
 ```bash
-git clone --depth 1 --branch v2.12.0 https://github.com/attenlabs/hotato && cd hotato
-uvx --from hotato==2.12.0 python -m hotato.benchmark
+git clone --depth 1 --branch v2.12.1 https://github.com/attenlabs/hotato && cd hotato
+uvx --from hotato==2.12.1 python -m hotato.benchmark
 ```
 
 The harness is a standalone measurement tool you run against fixtures; the
@@ -43,7 +43,7 @@ worked example.
 From the source root, with Python 3 and no network or optional packages.
 Use a fresh output directory each time. These modes generate their own
 **synthetic** probes, independent of the frozen default battery. These are
-actual outputs here (Hotato 2.12.0, Python 3.12.3, Linux x86_64).
+actual outputs here (Hotato 2.12.1, Python 3.12.3, Linux x86_64).
 
 ```console
 $ PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-clean

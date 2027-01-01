@@ -128,10 +128,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: attenlabs/hotato@v2.12.0
+      - uses: attenlabs/hotato@v2.12.1
         with:
           contracts: contracts/
-          hotato-version: 2.12.0
+          hotato-version: 2.12.1
           replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
 ```
 
