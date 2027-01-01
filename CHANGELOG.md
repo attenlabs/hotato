@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every entry reports millisecond measurement error and a confusion matrix. See `docs/BENCHMARK.md`.
 
-## [2.12.0](https://github.com/attenlabs/hotato/compare/v2.11.3...v2.12.0) (2027-01-01)
+## [2.12.1](https://github.com/attenlabs/hotato/compare/v2.11.3...v2.12.1) (2027-01-01)
+
+2.12.0 was tagged but not published: two of its tests failed on GitHub, one on Windows and one on macOS. 2.12.1 is the same code with those tests corrected. [docs/TRUST-GALLERY.md](https://github.com/attenlabs/hotato/blob/main/docs/TRUST-GALLERY.md) now shows what this version prints; four of its nine outputs came from an older one.
 
 **Read this before you update.** Update hotato everywhere your tests run, your build included, before you save new tests: 2.11.3 and earlier judge a test saved by this version by an older rule and do not say so. What can change in your build:
 

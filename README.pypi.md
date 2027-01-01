@@ -159,10 +159,10 @@ Run the demo in an empty directory so the test it saves (a “contract”) stays
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v4
-         - uses: attenlabs/hotato@v2.12.0
+         - uses: attenlabs/hotato@v2.12.1
            with:
              contracts: contracts/
-             hotato-version: 2.12.0
+             hotato-version: 2.12.1
              replay-agent: demo  # bundled stand-in, NOT your agent: put your agent here
    ```
 
@@ -197,11 +197,11 @@ On one clip, the detector joined a brief sound to the speech that followed and
 Reproduce it with the PyPI package on the clips in the same release:
 
 ```bash
-git clone --depth 1 --branch v2.12.0 https://github.com/attenlabs/hotato && cd hotato
-uvx --from hotato==2.12.0 python -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio
+git clone --depth 1 --branch v2.12.1 https://github.com/attenlabs/hotato && cd hotato
+uvx --from hotato==2.12.1 python -m hotato.benchmark --scenarios corpus/real/scenarios --audio corpus/real/audio
 ```
 
-Without uv, install as in [Quickstart](https://github.com/attenlabs/hotato#quickstart) step 1, with `hotato==2.12.0` as the package, and start the second line at `python`.
+Without uv, install as in [Quickstart](https://github.com/attenlabs/hotato#quickstart) step 1, with `hotato==2.12.1` as the package, and start the second line at `python`.
 
 [Measurement method](https://github.com/attenlabs/hotato/blob/main/METHODOLOGY.md) · [Benchmark guide](https://github.com/attenlabs/hotato/blob/main/docs/BENCHMARK.md) · [Evidence rules](https://github.com/attenlabs/hotato/blob/main/docs/EVIDENCE-CONTRACT.md)
 
