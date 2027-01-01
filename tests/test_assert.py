@@ -206,6 +206,33 @@ def test_forbidden_phrase_with_an_apostrophe_still_fails(regex):
     assert env["exit_code"] == 1
 
 
+@pytest.mark.parametrize("text, expected", [
+    # A ":" with no space after it is plain text, as in YAML.
+    ("- http://x.y", ["http://x.y"]),
+    ("- see http://x.y  # note", ["see http://x.y"]),
+    ("- a:b", ["a:b"]),
+    ("urls:\n  - https://x.y:8080/a", {"urls": ["https://x.y:8080/a"]}),
+    # A flow mapping as a list item is not split on its first ":".
+    ("- {id: a, url: http://x.y}", [{"id": "a", "url": "http://x.y"}]),
+    # These are still mappings.
+    ("- url: http://x.y\n  id: a", [{"url": "http://x.y", "id": "a"}]),
+    ("- http://x.y: up", [{"http://x.y": "up"}]),
+    ("- url:\n    - http://x.y", [{"url": ["http://x.y"]}]),
+    ("http://x.y: up", {"http://x.y": "up"}),
+])
+def test_parse_assertions_yaml_colon_inside_text(text, expected):
+    assert A.parse_assertions_yaml(text + "\n") == expected
+
+
+@pytest.mark.parametrize("text, line", [
+    ("version: 1\nid:foo\n", 2),
+    ("- id: a\n  url:x\n", 2),
+])
+def test_parse_assertions_yaml_refuses_a_key_without_a_space(text, line):
+    with pytest.raises(ValueError, match=f"line {line}: expected 'key: value'"):
+        A.parse_assertions_yaml(text)
+
+
 def test_parse_assertions_yaml_rejects_empty():
     with pytest.raises(ValueError):
         A.parse_assertions_yaml("   \n # just a comment\n")

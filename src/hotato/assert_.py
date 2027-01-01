@@ -614,8 +614,12 @@ def _parse_flow(text: str) -> Any:
 
 
 def _yaml_split_key(content: str) -> Tuple[str, str, str]:
-    """Split ``"key: value"`` on the first unquoted ``:``. Returns
-    ``(key, "", "")`` when no unquoted ``:`` is found."""
+    """Split ``"key: value"`` on the first unquoted ``:`` that ends the text or
+    has whitespace after it; the ``:`` in ``http://x`` or ``10:30`` is plain
+    text. Returns ``(content, "", "")`` when there is none, or when the text is
+    a flow collection (``{a: 1}``)."""
+    if content[:1] in ("[", "{"):
+        return content, "", ""
     quote = None
     for idx, ch in enumerate(content):
         if quote:
@@ -625,7 +629,7 @@ def _yaml_split_key(content: str) -> Tuple[str, str, str]:
         if ch in ("'", '"'):
             quote = ch
             continue
-        if ch == ":":
+        if ch == ":" and content[idx + 1:idx + 2] in ("", " ", "\t"):
             return content[:idx], ":", content[idx + 1:]
     return content, "", ""
 
