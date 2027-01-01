@@ -2479,8 +2479,11 @@ def _list_synthflow(creds, since, limit):
     if not model_id:
         raise ValueError(
             "synthflow list needs a model_id (the verified list endpoint "
-            "GET /v2/calls requires model_id): pass --model-id or set "
-            "SYNTHFLOW_MODEL_ID, or pull explicit --call-id values."
+            "GET /v2/calls requires model_id): save it with "
+            "`hotato connect synthflow --model-id MODEL_ID` (add --api-key "
+            "YOUR_API_KEY if the key is not saved or in SYNTHFLOW_API_KEY), "
+            "or set SYNTHFLOW_MODEL_ID, or check calls you name yourself "
+            "with --call-id."
         )
     params = {"model_id": model_id, "limit": str(limit)}
     if since is not None:
