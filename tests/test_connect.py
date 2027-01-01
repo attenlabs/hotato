@@ -155,6 +155,22 @@ def test_resolve_creds_falls_back_to_env(monkeypatch):
     assert cap.resolve_creds("vapi", {})["api_key"] == "from-env"
 
 
+def test_resolve_creds_millis_base_url_from_env_and_flag(monkeypatch):
+    """MILLIS_BASE_URL is honored, and an explicit --base-url wins over it."""
+    monkeypatch.setenv("MILLIS_API_KEY", "millis-env-key")
+    monkeypatch.setenv("MILLIS_BASE_URL", "https://api-eu.millis.ai")
+    creds = cap.resolve_creds("millis", {})
+    assert creds == {
+        "api_key": "millis-env-key",
+        "base_url": "https://api-eu.millis.ai",
+    }
+    override = cap.resolve_creds("millis", {"base_url": "https://custom.millis.ai"})
+    assert override == {
+        "api_key": "millis-env-key",
+        "base_url": "https://custom.millis.ai",
+    }
+
+
 def test_resolve_stack_infers_single_connection(monkeypatch):
     connections.save("bland", {"api_key": "k"})
     assert cap.resolve_stack(None) == "bland"

@@ -40,7 +40,7 @@ for eight more, including Amazon Connect and Ultravox:
 | bland | `--api-key` / `BLAND_API_KEY` |
 | elevenlabs | `--api-key` / `ELEVENLABS_API_KEY` (+ `--agent-id` / `ELEVENLABS_AGENT_ID` for one agent's conversations) |
 | synthflow | `--api-key` / `SYNTHFLOW_API_KEY` (+ `--model-id` / `SYNTHFLOW_MODEL_ID` to list) |
-| millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` for the EU region) |
+| millis | `--api-key` / `MILLIS_API_KEY` (+ `--base-url` / `MILLIS_BASE_URL` for the EU region; without it, `https://api-west.millis.ai`) |
 | cartesia | `--api-key` / `CARTESIA_API_KEY` (+ `--agent-id` / `CARTESIA_AGENT_ID` to list) |
 
 `connect retell` checks the key by listing one call through Retell's
