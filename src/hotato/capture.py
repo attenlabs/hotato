@@ -1699,13 +1699,17 @@ mixed cloud recording, which is scored offline. The only network egress is
 these requests from your machine to Daily and to the access-link host.
 API basis: docs.daily.co/docs/guides/features/recording.
 
-    1. Turn on cloud recording for the room or meeting token: set
-       enable_recording to "cloud" (or "cloud-audio-only"), or start it from
-       the call with startRecording(). Daily's REST API accepts:
+    1. Allow cloud recording on the room or the meeting token: set
+       enable_recording to "cloud" (or "cloud-audio-only"). Daily's REST API
+       accepts:
          POST https://api.daily.co/v1/rooms
          {"properties": {"enable_recording": "cloud"}}
-    2. Make a call and let it end.
-    3. Score it:
+       Setting enable_recording only allows a recording; it does not start one.
+    2. Start the recording: call startRecording() in the call, or set
+       start_cloud_recording on the meeting token, which starts it when the
+       holder joins.
+    3. Make a call and let it end.
+    4. Score it:
          export DAILY_API_KEY=YOUR_API_KEY
          hotato scan --from daily --allow-mono
 '''

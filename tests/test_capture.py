@@ -214,6 +214,8 @@ def test_setup_daily_names_cloud_recording_mixed_and_ends_with_the_pull(capsys):
     assert "mixed audio of the room" in text
     assert "cannot tell who talked over whom" in text
     assert "startRecording()" in text
+    assert "start_cloud_recording" in text
+    assert "enable_recording" in text
     assert "DAILY_API_KEY" in text
     assert "ffmpeg" in text
     assert "raw-tracks" in text and "two-channel WAV" in text
