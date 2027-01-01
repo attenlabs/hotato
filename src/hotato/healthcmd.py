@@ -116,7 +116,7 @@ def _window_cutoff(last: str) -> Optional[float]:
         return _capture.since_epoch(last)
     except ValueError as exc:
         raise ValueError(
-            f"--last {_capture.short_repr(last)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
+            f"--since {_capture.short_repr(last)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
             "(s=seconds, m=minutes, h=hours, d=days, w=weeks)."
         ) from exc
 
@@ -195,7 +195,7 @@ def run_health(
     if not res["listed"]:
         raise ValueError(
             f"no {stack} calls found in the last {last}. Widen the window "
-            "(--last 30d) or check the account; the health report needs at "
+            "(--since 30d) or check the account; the health report needs at "
             "least one call to measure."
         )
     if not res["pulled"]:
