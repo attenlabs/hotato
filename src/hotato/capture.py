@@ -112,11 +112,12 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 # which records mono on request, Cartesia, whose saved call recordings are
 # pulled as mono (channel layout unconfirmed, see MONO_STACKS above),
 # ElevenLabs, whose conversation audio is one mono mix, Synthflow, which
-# documents no dual-channel option, and Plivo, whose stereo channel order is
-# undocumented, so it is read as mixed audio; all six are pulled with
-# `hotato scan --from STACK`, not `hotato capture`.
+# documents no dual-channel option, Plivo, whose stereo channel order is
+# undocumented, so it is read as mixed audio, and Daily, whose cloud recording
+# is mixed room audio; all seven are pulled with `hotato scan --from STACK`,
+# not `hotato capture`.
 SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs",
-                         "synthflow", "plivo")
+                         "synthflow", "plivo", "daily")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1680,6 +1681,35 @@ plivo.com/docs/voice/xml/record/record-complete-session.
          hotato scan --from plivo --allow-mono
 '''
 
+_DAILY_SETUP_TEMPLATE = '''\
+Daily -- turn on cloud recording for the room. Daily's cloud recording is the
+mixed audio of the room, so hotato cannot tell who talked over whom: it reads
+the file as mixed audio, downloads and scores it only behind --allow-mono /
+HOTATO_ALLOW_MONO=1, and the results are indicative only. The recording is an
+MP4/M4A, so ffmpeg is needed to read it.
+
+hotato refuses a raw-tracks recording. To get caller/agent attribution, export
+a two-channel WAV with the caller on the left and the agent on the right, then
+run:
+         hotato check call.wav
+
+Under the hood: GET https://api.daily.co/v1/recordings lists the account's
+recordings (Bearer auth), then GET /recordings/<id>/access-link downloads the
+mixed cloud recording, which is scored offline. The only network egress is
+these requests from your machine to Daily and to the access-link host.
+API basis: docs.daily.co/docs/guides/features/recording.
+
+    1. Turn on cloud recording for the room or meeting token: set
+       enable_recording to "cloud" (or "cloud-audio-only"), or start it from
+       the call with startRecording(). Daily's REST API accepts:
+         POST https://api.daily.co/v1/rooms
+         {"properties": {"enable_recording": "cloud"}}
+    2. Make a call and let it end.
+    3. Score it:
+         export DAILY_API_KEY=YOUR_API_KEY
+         hotato scan --from daily --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1692,6 +1722,7 @@ _SETUP = {
     "elevenlabs": _ELEVENLABS_SETUP_TEMPLATE,
     "synthflow": _SYNTHFLOW_SETUP_TEMPLATE,
     "plivo": _PLIVO_SETUP_TEMPLATE,
+    "daily": _DAILY_SETUP_TEMPLATE,
 }
 
 

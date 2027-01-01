@@ -202,6 +202,29 @@ def test_setup_plivo_names_record_session_mixed_and_ends_with_the_pull(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_daily_names_cloud_recording_mixed_and_ends_with_the_pull(capsys):
+    """Daily setup names cloud recording and startRecording(), says the
+    recording is mixed room audio, names DAILY_API_KEY, ffmpeg and the
+    raw-tracks workaround, and ends with the pull;
+    `connect --setup daily` folds to the same text."""
+    assert "daily" in cap.SETUP_STACKS
+    assert "daily" not in cap.STACKS  # setup only; capture stays the five
+    text = cap.setup_text("daily")
+    assert "cloud recording" in text
+    assert "mixed audio of the room" in text
+    assert "cannot tell who talked over whom" in text
+    assert "startRecording()" in text
+    assert "DAILY_API_KEY" in text
+    assert "ffmpeg" in text
+    assert "raw-tracks" in text and "two-channel WAV" in text
+    assert "hotato check call.wav" in text
+    assert "--allow-mono" in text and "indicative" in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from daily --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "daily"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
