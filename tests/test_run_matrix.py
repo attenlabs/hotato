@@ -243,7 +243,8 @@ def test_simulator_invalid_is_bucketed_and_excluded_from_agent_pass_fail():
     # every invalid run is in the SEPARATE bucket, attributable, with its reason
     assert len(summary["simulator_invalid"]) == total
     for r in summary["simulator_invalid"]:
-        assert "A-1001" in r["reason"]
+        assert "'order_id'" in r["reason"]
+        assert "A-1001" not in r["reason"]  # the reason goes into shared files: the name, not the value
         assert "variation" in r and "seed" in r
     # ... and NONE of them was scored as an agent PASS/FAIL
     for rec in summary["runs"]:

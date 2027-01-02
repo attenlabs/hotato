@@ -23,6 +23,7 @@ import wave
 import pytest
 
 from hotato import audioin, autopsy, scan, trust
+from tests._symlink import file_symlink
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = os.path.join(ROOT, "src", "hotato", "data", "audio",
@@ -593,17 +594,29 @@ def test_decoder_budget_and_cleanup(tmp_path, monkeypatch, mode):
     assert len(calls) == 1 and not list(out.iterdir())
 
 
-def test_decode_rejects_outside_names_and_links(tmp_path, monkeypatch):
+def test_decode_rejects_windows_case_alias(tmp_path, monkeypatch):
+    import ntpath
+
+    source = tmp_path / 'CALL.ogg'
+    source.write_bytes(b'OggS')
+    monkeypatch.setattr(os.path, 'normcase', ntpath.normcase)
+    monkeypatch.setattr(shutil, 'which', lambda tool: pytest.fail('input also names output'))
+    with pytest.raises(ValueError, match='unsafe WAV output name'):
+        audioin.ffmpeg_to_wav(str(source), 'Ogg', str(tmp_path), 'call.ogg')
+
+
+@pytest.mark.parametrize('name', ['../a.ogg', None, 'link.wav'])
+def test_decode_rejects_outside_names_and_links(tmp_path, monkeypatch, name):
     out = tmp_path / 'stage'
     out.mkdir()
     source = tmp_path / 'a.ogg'
     source.write_bytes(b'OggS')
-    (out / 'link.wav').symlink_to(source)
+    if name == 'link.wav':
+        file_symlink(out / 'link.wav', source)
     monkeypatch.setattr(shutil, 'which', lambda tool: tool)
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: pytest.fail('unsafe output'))
-    for name in ('../a.ogg', str(source), 'link.wav'):
-        with pytest.raises(ValueError):
-            audioin.ffmpeg_to_wav(str(source), 'Ogg', str(out), name)
+    with pytest.raises(ValueError):
+        audioin.ffmpeg_to_wav(str(source), 'Ogg', str(out), name or str(source))
     assert source.read_bytes() == b'OggS'
 
 
@@ -662,7 +675,7 @@ def test_pair_does_not_publish_partial_or_follow_output_link(tmp_path):
     outside = tmp_path / 'existing'
     outside.write_bytes(b'keep')
     dest = stage / 'call.wav'
-    dest.symlink_to(outside)
+    file_symlink(dest, outside)
     with pytest.raises(ValueError, match='non-finite'):
         audioin.interleave_mono_pair(str(mono), str(bad), str(dest))
     assert outside.read_bytes() == b'keep' and dest.is_symlink()
@@ -692,3 +705,169 @@ def test_a_missing_final_pad_byte_is_read_but_a_missing_sample_is_not(tmp_path):
         path.write_bytes(broken)
         with pytest.raises(ValueError, match="truncated"):
             audioin.open_audio(str(path))
+
+
+# 8 kHz, two channels, 16 bit: 0.5 s of sound is 16,000 bytes.
+_LOUD = b'\x10\x20\xf0\xd0' * 8000
+_LIST = _chunk(b'LIST', b'INFO' + _chunk(b'ICMT', b'x' * 64000))
+
+
+@pytest.mark.parametrize('prefix', [
+    _riff(_fmt() + _DATA),
+    _riff(_fmt() + _chunk(b'data', _DATA[8:], 0)),
+    _rf64(),
+], ids=['riff', 'data-unset', 'rf64'])
+@pytest.mark.parametrize('rest', [_LOUD, bytes(32000)], ids=['sound', 'silence'])
+def test_sound_behind_the_stated_end_is_refused(tmp_path, prefix, rest):
+    p = tmp_path / 'stale.wav'
+    p.write_bytes(prefix + rest)
+    # Plain ffmpeg believes the header and would export the first part only.
+    with pytest.raises(audioin.InvalidWav,
+                       match=r'enough for 1\.0 s of sound.*ffmpeg -ignore_length 1 '):
+        scan.windowed_frame_rms(str(p))
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs ffmpeg')
+def test_the_advice_for_a_wrong_length_exports_the_whole_call(tmp_path):
+    p, out = tmp_path / 'stale.wav', tmp_path / 'whole.wav'
+    p.write_bytes(_riff(_fmt() + _DATA) + _LOUD)
+    subprocess.run(['ffmpeg', '-v', 'error', '-ignore_length', '1', '-i', str(p),
+                    '-acodec', 'pcm_s16le', str(out)], check=True)
+    with audioin.open_audio(str(out)) as w:
+        assert w.readframes(10 ** 6) == _DATA[8:] + _LOUD
+
+
+@pytest.mark.parametrize('rest', [
+    b'\0', bytes(4096), b'TAG' + bytes(125), _LIST, _LIST + bytes(512),
+    _chunk(b'ID3 ', b'ID3\x04' + bytes(40000)), _chunk(b'_PMX', b'x' * 32048),
+    b'ID3\x04\0\0\0\x02\0\0' + bytes(32768), _LOUD[:15996],
+], ids=['byte', 'padding', 'id3v1', 'list', 'list-padding', 'id3-chunk', 'xmp', 'id3v2', 'under-half-a-second'])
+def test_tags_and_padding_behind_the_stated_end_stay_readable(tmp_path, rest):
+    p = tmp_path / 'tagged.wav'
+    p.write_bytes(_riff(_fmt() + _DATA) + rest)
+    with audioin.open_audio(str(p)) as w:
+        assert w.readframes(100) == _DATA[8:]
+
+
+@pytest.mark.parametrize('rest', [
+    _LIST + _LOUD, _LOUD + _LIST, _chunk(b'ID3 ', b'ID3\x04' + bytes(36)) + _LOUD,
+    _chunk(b'data', _LOUD), _riff(_fmt() + _chunk(b'data', _LOUD)),
+], ids=['tag-first', 'tag-last', 'id3-chunk', 'second-data', 'second-recording'])
+def test_sound_among_tags_is_refused_without_the_converter(tmp_path, rest):
+    """ffmpeg -ignore_length would play the tags, and could shift the channels."""
+    p = tmp_path / 'mixed.wav'
+    p.write_bytes(_riff(_fmt() + _DATA) + rest)
+    with pytest.raises(audioin.InvalidWav, match='of sound.*Export the recording again') as exc:
+        audioin.open_audio(str(p))
+    assert 'ffmpeg' not in str(exc.value)
+
+
+def test_a_whole_chunk_with_a_binary_name_stays_a_chunk(tmp_path):
+    p = tmp_path / 'binary.wav'
+    p.write_bytes(_riff(_fmt() + _DATA + _chunk(b'\1\2\3\4', bytes(40000))))
+    with audioin.open_audio(str(p)) as w:
+        assert w.readframes(100) == _DATA[8:]
+
+
+def test_many_tags_behind_the_end_are_not_called_sound(tmp_path):
+    p = tmp_path / 'tags.wav'
+    p.write_bytes(_riff(_fmt() + _DATA) + _chunk(b'JUNK', b'') * 4000)
+    with pytest.raises(audioin.InvalidWav, match='chunk count exceeds'):
+        audioin.open_audio(str(p))
+
+
+@pytest.mark.parametrize('tag,silence', [(1, 0x80), (6, 0xd5), (7, 0xff)], ids=['pcm8', 'alaw', 'ulaw'])
+def test_short_data_length_before_8_bit_silence_names_the_length(tmp_path, tag, silence):
+    p = tmp_path / 'quiet.wav'
+    p.write_bytes(_riff(_fmt(tag, bits=8) + _DATA + bytes([silence]) * 16000))
+    with pytest.raises(audioin.InvalidWav, match='enough for 1.0 s of sound'):
+        audioin.open_audio(str(p))
+
+
+def test_silence_inside_and_a_tag_outside_are_counted_apart(tmp_path):
+    p = tmp_path / 'both.wav'
+    p.write_bytes(_riff(_fmt() + _DATA + bytes(8000)) + _chunk(b'iXML', b'x' * 20000))
+    with audioin.open_audio(str(p)) as w:
+        assert w.readframes(100) == _DATA[8:]
+
+
+def test_search_for_a_tag_stays_bounded(tmp_path, monkeypatch):
+    """Thousands of false starts must not each lead through the whole file."""
+    steps = []
+    real = audioin._after_tags
+    monkeypatch.setattr(audioin, '_after_tags',
+                        lambda *a: steps.append(real(*a)) or steps[-1])
+    p = tmp_path / 'hostile.wav'
+    for one in (_chunk(b'LIST', b'INFO'), b'bext' + bytes(4)):
+        steps.clear()
+        raw = one * 40000 + b'\1' * 8
+        p.write_bytes(_riff(_fmt() + _chunk(b'data', raw, 0)))
+        with audioin.open_audio(str(p)) as w:
+            assert w.getnframes() == len(raw) // 4
+        assert sum(count + 1 for _, count in steps) <= 2 * audioin._MAX_WAV_CHUNKS + 2
+
+
+def test_odd_sample_bytes_before_a_tag_keep_their_padding(tmp_path):
+    p = tmp_path / 'odd24.wav'
+    p.write_bytes(_riff(_fmt(channels=1, bits=24)
+                        + _chunk(b'data', b'\1\2\3' * 81 + b'\0', 0) + _LIST))
+    with audioin.open_audio(str(p)) as w:
+        assert w.getnframes() == 81
+
+
+def test_short_data_length_before_silence_names_the_length(tmp_path):
+    p = tmp_path / 'short.wav'
+    p.write_bytes(_riff(_fmt() + _DATA + bytes(32000)))
+    with pytest.raises(audioin.InvalidWav, match='enough for 1.0 s of sound'):
+        audioin.open_audio(str(p))
+    p.write_bytes(_riff(_fmt() + _DATA + bytes(4096)))
+    with audioin.open_audio(str(p)) as w:
+        assert w.getnframes() == len(_DATA[8:]) // 4
+
+
+def test_missing_padding_byte_is_named(tmp_path):
+    p = tmp_path / 'odd.wav'
+    p.write_bytes(_riff(_fmt() + struct.pack('<4sI', b'JUNK', 3) + b'abc' + _DATA))
+    with pytest.raises(audioin.InvalidWav, match='missing padding byte'):
+        audioin.open_audio(str(p))
+
+
+@pytest.mark.parametrize('marker', [0, 0xffffffff])
+@pytest.mark.parametrize('outer', [None, 0xffffffff])
+@pytest.mark.parametrize('tail', [
+    _LIST, _chunk(b'bext', bytes(604)), _LIST + _chunk(b'bext', bytes(604)),
+], ids=['list', 'bext', 'both'])
+def test_tag_behind_unset_data_length_is_not_sound(tmp_path, marker, outer, tail):
+    p = tmp_path / 'stream.wav'
+    raw = _DATA[8:]
+
+    def write(data):
+        chunks = _fmt() + _chunk(b'data', data, marker)
+        p.write_bytes(_riff(chunks) if outer is None
+                      else _chunk(b'RIFF', b'WAVE' + chunks, outer))
+
+    write(raw + tail)
+    with audioin.open_audio(str(p)) as w:
+        assert w.getnframes() * 4 == len(raw)
+        assert w.readframes(10 ** 6) == raw
+    # The same bytes in the middle of the sound are sound.
+    write(raw + tail + raw)
+    with audioin.open_audio(str(p)) as w:
+        assert w.readframes(10 ** 6) == raw + tail + raw
+
+
+def test_offset_refusal_does_not_claim_a_copy(tmp_path):
+    import random
+
+    rng = random.Random(1729)
+    sr = 16000
+    samples = bytearray()
+    for i in range(8 * sr):
+        caller = rng.randint(-9000, 9000) if 2 * sr <= i < 5 * sr else 0
+        agent = rng.randint(-9000, 9000) if i >= 5.3 * sr else 0
+        samples.extend(struct.pack('<hh', caller, agent + 2000))
+    p = tmp_path / 'offset.wav'
+    p.write_bytes(_riff(_fmt(rate=sr) + _chunk(b'data', samples)))
+    with pytest.raises(ValueError, match='constant offset') as exc:
+        autopsy.run_autopsy(str(p), require_verdict=True)
+    assert 'delayed copy' not in str(exc.value)

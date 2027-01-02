@@ -14,6 +14,8 @@ import hotato
 from hotato import audio_scan, cli, mcp_server
 from hotato import handoff as handoff_mod
 
+from ._one import only
+
 SRC = os.path.dirname(os.path.abspath(hotato.__file__))
 DEMO = os.path.join(SRC, "data", "demo", "failing", "audio",
                     "fd-01-missed-interruption.example.wav")
@@ -48,10 +50,9 @@ def _handoff_files(work):
 def test_default_check_report_embeds_audio_only_in_local_view(work, capsys):
     assert cli._dispatch(["check", DEMO]) == 0
     capsys.readouterr()
-    local = list((work / "hotato-output" / "local").glob("listen-apx-*.html"))
-    assert len(local) == 1
-    assert _count(local[0], b"data:audio") == 1
-    page = local[0].read_text(encoding="utf-8")
+    local = only((work / "hotato-output" / "local").glob("listen-apx-*.html"))
+    assert _count(local, b"data:audio") == 1
+    page = local.read_text(encoding="utf-8")
     assert "contains audio" in page.lower() and "not for sharing" in page.lower()
     assert cli._dispatch(["check", DEMO, "--handoff"]) == 0
     capsys.readouterr()
@@ -107,13 +108,12 @@ def test_include_audio_is_labelled(work, capsys, flag):
     assert code == 0
     # the view with audio sits under local/, never beside the handoff pair
     assert list((work / "hotato-output").glob("*contains-audio*")) == []
-    files = list((work / "hotato-output" / "local").glob("*contains-audio*.html"))
-    assert len(files) == 1
-    page = files[0].read_bytes()
+    labelled = only((work / "hotato-output" / "local").glob("*contains-audio*.html"))
+    page = labelled.read_bytes()
     assert b"Contains a recording of the call. Do not forward." in page
     assert b'<meta name="hotato-contains-audio" content="true">' in page
     assert audio_scan.scan_bytes(page)  # the no-audio scan reports hits
-    assert audio_scan.labelled_as_audio(str(files[0]))
+    assert audio_scan.labelled_as_audio(str(labelled))
     assert ("deprecated" in err) == (flag == "--embed-audio")
     if flag == "--embed-audio":
         assert err.count("deprecated") == 1
@@ -189,7 +189,11 @@ def test_handoff_json_has_required_fields(work, capsys):
     assert "source_path" not in text
     assert os.path.basename(DEMO) not in text and "fd-01" not in text
     assert str(work) not in text and SRC not in text
-    assert doc["source_file_name_hash"] != os.path.basename(DEMO)
+    # A hash of a guessable name confirms the name, so none is written.
+    import hashlib
+    assert "source_file_name_hash" not in doc
+    assert hashlib.sha256(os.path.basename(DEMO).encode()).hexdigest() not in text
+    assert "Run the retest command" in doc["how_to_reproduce"]
 
 
 def test_handoff_retest_is_null_with_reason_for_ineligible_kind(work, capsys):
@@ -202,6 +206,23 @@ def test_handoff_retest_is_null_with_reason_for_ineligible_kind(work, capsys):
         if inc["kind_key"] in ("dead-air", "latency-spike", "echo-suspected"):
             assert inc["retest"] is None
             assert inc["retest_unavailable_reason"]
+    assert not any(i["retest"] for i in doc["incidents"])
+    assert "Run the retest command" not in doc["how_to_reproduce"]
+    assert "holds no retest command" in doc["how_to_reproduce"]
+
+
+def test_handoff_command_names_swapped_channels(work, capsys, monkeypatch):
+    from hotato import handoff
+
+    monkeypatch.setattr(handoff, "_retest_for", lambda *a: (None, "no retest: test"))
+    for flags, tail in (([], "hotato check <recording>; "),
+                        (["--caller-channel", "1", "--agent-channel", "0"],
+                         "hotato check <recording> --caller-channel 1 --agent-channel 0; ")):
+        for old in _handoff_files(work)[1]:
+            old.unlink()
+        cli._dispatch(["check", DEAD_AIR, "--handoff", *flags])
+        capsys.readouterr()
+        assert tail in json.loads(_handoff_files(work)[1][0].read_text())["how_to_reproduce"]
 
 
 def test_retest_command_runs(work, capsys):
@@ -271,8 +292,8 @@ def test_hotato_output_folder_has_no_audio_file_without_local_view(work, capsys)
     for p in (work / "hotato-output").rglob("*"):
         if p.is_file():
             assert audio_scan.scan_bytes(p.read_bytes()) == [], p
-    local = list((work / "hotato-output" / "local").iterdir())
-    assert len(local) == 1 and json.loads(local[0].read_text()) == {"source_path": DEMO}
+    local = only((work / "hotato-output" / "local").iterdir())
+    assert json.loads(local.read_text()) == {"source_path": DEMO}
     # with the local view the audio file lives only in local/ and is labelled
     assert cli._dispatch(["check", DEMO]) == 0
     capsys.readouterr()
@@ -414,7 +435,7 @@ def private_call(work):
 
 def test_sidecar_pin_roundtrip(work, private_call):
     assert cli.main(['check', str(private_call), '--handoff']) == 0
-    env = next(work.glob('hotato-output/autopsy-*.json'))
+    env = only(work.glob('hotato-output/autopsy-*.json'))
     doc = json.loads(env.read_text())
     assert 'source_path' not in doc and 'secret-customer-937' not in env.read_text()
     sidecar = env.parent / 'local' / env.name
@@ -487,7 +508,7 @@ def test_listening_command_pins_only_the_eligible_moment(work, private_call, cap
     args = ["check", str(private_call)]
     code, out, err = _run([*args, "--format", "json"], capsys)
     assert code == 0, err
-    path = next(work.glob("hotato-output/local/listen-*.html"))
+    path = only(work.glob("hotato-output/local/listen-*.html"))
     page = path.read_bytes()
     assert cli.main(args) == 0
     assert path.read_bytes() == page
@@ -523,7 +544,7 @@ def test_clean_call_does_not_claim_to_contain_audio(work, capsys, extra):
     path = write_stereo_wav(work / "ID3.wav", *clean_call(), SR)
     code, out, err = _run(["check", str(path), *extra], capsys)
     assert code == 0, err
-    page = next(work.glob("hotato-output/local/listen-*.html")).read_text()
+    page = only(work.glob("hotato-output/local/listen-*.html")).read_text()
     assert "<audio" not in page
     assert audio_scan.AUDIO_META.decode() not in page
     assert "contains audio" not in (page + out).lower()
@@ -535,7 +556,7 @@ def test_listening_banners_match_rendered_clips(private_call):
 
     _, page = autopsy.run_autopsy(str(private_call), embed_audio=True)
     assert page.count(handoff_mod.CLIP_WARNING) == 1
-    assert "Talk-over: agent cut in" in page
+    assert "Agent cut in on the caller" in page
     for label, warning in [(handoff_mod.label_local_view, "Not for sharing"),
                            (handoff_mod.label_audio_view, "Contains a recording"),
                            (handoff_mod.label_demo_view, "Contains audio:")]:
@@ -707,3 +728,36 @@ def test_privacy_handoff_redaction_on_renderer_hit(work, private_call, monkeypat
     assert cli.main(['check', str(private_call), '--handoff']) == 2
     assert 'refusing' in capsys.readouterr().err
     assert _handoff_files(work) == ([], [])
+
+
+def test_handoff_keeps_the_short_interruptions_the_report_shows(work, capsys):
+    """The person who ran the check saw "2 short overlaps ... not counted"; the
+    engineer who got the file read only "No incidents were found"."""
+    import math
+
+    from hotato._engine import audio
+
+    def tone(spans, hz):
+        return [0.25 * math.sin(2 * math.pi * hz * i / 8000)
+                if any(a <= i / 8000 < b for a, b in spans) else 0.0 for i in range(72000)]
+
+    audio.write_wav("twice.wav", 8000, [tone([(1.5, 1.95), (4.2, 4.65)], 180), tone([(0.3, 8.0)], 240)])
+    code, out, _ = _run(["check", "twice.wav", "--handoff"], capsys)
+    assert code == 0 and "2 short overlaps" in out and "0 incidents" in out
+    page, data = (files[0].read_text() for files in _handoff_files(work))
+    doc = json.loads(data)
+    assert doc["incidents"] == []
+    rows = doc["not_counted"]["short_overlaps"]
+    assert [r["t_sec"] for r in rows] == pytest.approx([1.5, 4.2], abs=0.05)
+    assert [set(r) for r in rows] == [{"t_sec", "overlap_sec"}] * 2
+    assert len(doc["not_counted"]["notes"]) == 1
+    assert "Needs listening:</b> 2 short overlaps" in page
+    assert "twice.wav" not in page + data
+
+
+def test_handoff_without_short_moments_asks_for_no_listening(work, capsys):
+    assert _run(["check", DEMO, "--handoff"], capsys)[0] == 0
+    page, data = (files[0].read_text() for files in _handoff_files(work))
+    assert json.loads(data)["not_counted"] == {
+        "notes": [], "short_overlaps": [], "short_stops": [], "pause_starts": []}
+    assert "Needs listening" not in page

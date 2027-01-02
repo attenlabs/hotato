@@ -78,8 +78,8 @@ def test_pr_report_bytes():
         '\n'
         '| Status | Case | What failed | Evidence | Files |\n'
         '|---|---|---|---|---|\n'
-        '| **FAIL** | `escalate-not-handed-off-test` | policy check failed | policy: handoff: no handoff '
-        "to 'human\\_supervisor' span occurred in the trace; 0/3 runs passed | - |\n"
+        '| **FAIL** | `escalate-not-handed-off-test` | policy check failed | policy: The declared '
+        'assertion was not satisfied; 0/3 runs passed | - |\n'
         '\n'
         '### Compared with the base branch (`main`)\n'
         '\n'
@@ -132,8 +132,8 @@ def test_contract_summary_bytes():
         '| `callback-yield` | yield | n/a | n/a | n/a | the agent channel is silent for the whole window |\n'
         '| `greeting-hold` | hold | true | 0.36s | 0.36s |  |\n'
         '\n'
-        'FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (add '
-        'replay-agent / --replay-agent to replay the pinned caller against it).\n'
+        'FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (hotato prove --replay-agent, or replay-agent in the '
+        'GitHub Action, replays the pinned caller against it).\n'
     )
     assert actual.encode('utf-8') == expected.encode('utf-8')
 
@@ -154,8 +154,8 @@ def test_contract_comment_bytes():
         '\n'
         'Measured from call-audio timing (a transcript-only check carries no timing signal).\n'
         '\n'
-        'FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (add '
-        'replay-agent / --replay-agent to replay the pinned caller against it).\n'
+        'FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (hotato prove --replay-agent, or replay-agent in the '
+        'GitHub Action, replays the pinned caller against it).\n'
     )
     assert actual.encode('utf-8') == expected.encode('utf-8')
 
@@ -171,8 +171,8 @@ def test_contract_html_bytes():
         "font-size:13.5px}.mono{font-family:'SFMono-Regular',Menlo,Consolas,monospace}</style></head>"
         '<body><div class="wrap"><h1>hotato contract verify <span style="color:#f85149">FAILED</span>'
         '</h1><p>contracts: 1/3 contracts within limits.</p><p style="color:#d29922;font-weight:600">FROZEN CLIP: '
-        'this result re-scored the stored clip. It did not test the current agent (add replay-agent / '
-        '--replay-agent to replay the pinned caller against it).</p><table><thead><tr><th>id</th><th>'
+        'this result re-scored the stored clip. It did not test the current agent (hotato prove --replay-agent, or replay-agent in the '
+        'GitHub Action, replays the pinned caller against it).</p><table><thead><tr><th>id</th><th>'
         'expect</th><th>result</th><th>measured</th><th>integrity</th><th>assertions</th></tr></thead>'
         '<tbody><tr><td class="mono">callback-yield</td><td>yield</td><td style="color:#9aa4af;'
         'font-weight:700">NOT SCORABLE</td><td class="mono">the agent channel is silent for the whole '

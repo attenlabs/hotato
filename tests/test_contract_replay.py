@@ -14,6 +14,7 @@ import importlib.util
 import json
 import math
 import os
+import shlex
 import shutil
 import socket
 import struct
@@ -251,6 +252,32 @@ def test_prove_contracts_lane_in_replay_mode(pinned, tmp_path):
         _prove.run_prove(suite=None, replay=opts, gauntlet=True)
 
 
+def test_prove_rejects_critical_talk_over_after_stop(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    wav = _write_stereo(tmp_path / "incident.wav", [(2, 4.5)], [(0.3, 5.5)])
+    assert cli.main(["contract", "create", "--stereo", wav, "--id", "resume",
+                     "--onset", "2", "--expect", "yield", "--out", "contracts"]) == 0
+    # At 20 ms per frame: stop at 2 s, start again at 2.70 s.
+    agent = tmp_path / "agent.py"
+    agent.write_text("""import math, os, struct, sys
+n = int(os.environ['HOTATO_REPLAY_FRAME_BYTES'])
+tone = b''.join(struct.pack('<h', int(9000 * math.sin(math.pi * i / 16))) for i in range(n // 2))
+i = 0
+while sys.stdin.buffer.read(n):
+    sys.stdout.buffer.write(tone if 15 <= i < 100 or 135 <= i < 275 else bytes(n))
+    sys.stdout.buffer.flush()
+    i += 1
+""")
+    target = "cmd:" + shlex.join([sys.executable, str(agent)])
+    capsys.readouterr()
+    rc = cli.main(["prove", "--contracts", "contracts", "--replay-agent", target,
+                   "--replay-out", "replay", "--format", "json"])
+    lane = json.loads(capsys.readouterr().out)["lanes"][0]
+    assert lane["measurement"]["did_yield"]
+    assert cli.main(["check", "replay/resume.wav", "--fail-on", "critical"]) == 1
+    assert rc == 1 and lane["verdict"] == "fail"
+
+
 def test_prove_cli_replay_agent(pinned, tmp_path, capsys):
     rc = cli.main(["prove", "--contracts", str(pinned), "--replay-agent",
                    _agent("--buggy"), "--replay-out", str(tmp_path / "r"),
@@ -307,8 +334,8 @@ def _send_frame(conn, opcode, payload):
 class _BridgeServer:
     """A loopback hotato.replay.v1 bridge wrapping the same fake agent logic."""
 
-    def __init__(self, mode):
-        self.mode = mode
+    def __init__(self, mode, agent=None):
+        self.mode, self.agent = mode, agent  # agent.step(frame, rate) replaces the mode
         self.hellos = []
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
@@ -361,6 +388,9 @@ class _BridgeServer:
                 return
             if op == 0x1:
                 continue  # {"type": "end"}
+            if self.agent:
+                _send_frame(conn, 0x2, self.agent.step(data, rate))
+                continue
             caller = struct.unpack(f"<{n}h", data)
             rms = math.sqrt(sum(x * x for x in caller) / n)
             heard = heard + 1 if rms > 1000 else 0

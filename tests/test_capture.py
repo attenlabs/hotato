@@ -161,16 +161,16 @@ def test_setup_elevenlabs_names_record_voice_mono_and_ends_with_the_pull(capsys)
 def test_setup_synthflow_names_save_recordings_mono_and_ends_with_the_pull(capsys):
     """Synthflow setup names the documented Save Recordings setting and its API
     field, says the recording is mono and that listing calls needs
-    SYNTHFLOW_MODEL_ID, gives the recording endpoint that replaces the
-    deprecated recording_url, and ends with the pull command;
+    SYNTHFLOW_MODEL_ID, names the recording endpoint the pull uses (not the
+    recording_url that stopped downloading), and ends with the pull command;
     `connect --setup synthflow` folds to the same text."""
     assert "synthflow" in cap.SETUP_STACKS
     assert "synthflow" not in cap.STACKS  # setup only; capture stays the five
     text = cap.setup_text("synthflow")
     assert "Save Recordings" in text
     assert "/v2/assistants/" in text and '{"is_recording": true}' in text
-    assert "deprecated recording_url" in text
-    assert "/v2/calls/CALL_ID/recording" in text
+    assert "recording_url" not in text
+    assert "/v2/calls/<call-id>/recording" in text
     for env_name in cap.CONNECT_SPECS["synthflow"]["env"].values():
         assert env_name in text
     assert "Listing calls needs SYNTHFLOW_MODEL_ID" in text
@@ -202,11 +202,37 @@ def test_setup_plivo_names_record_session_mixed_and_ends_with_the_pull(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_daily_names_cloud_recording_mixed_and_ends_with_the_pull(capsys):
+    """Daily setup names cloud recording and startRecording(), says the
+    recording is mixed room audio, names DAILY_API_KEY, ffmpeg and the
+    raw-tracks workaround, and ends with the pull;
+    `connect --setup daily` folds to the same text."""
+    assert "daily" in cap.SETUP_STACKS
+    assert "daily" not in cap.STACKS  # setup only; capture stays the five
+    text = cap.setup_text("daily")
+    assert "cloud recording" in text
+    assert "mixed audio of the room" in text
+    assert "cannot tell who talked over whom" in text
+    assert "startRecording()" in text
+    assert "start_cloud_recording" in text
+    assert "enable_recording" in text
+    assert "DAILY_API_KEY" in text
+    assert "ffmpeg" in text
+    assert "raw-tracks" in text and "two-channel WAV" in text
+    assert "hotato check call.wav" in text
+    assert "--allow-mono" in text and "indicative" in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from daily --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "daily"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_ultravox_explains_mixed_audio_and_ends_with_the_pull(capsys):
     assert "ultravox" in cap.SETUP_STACKS
     assert "ultravox" not in cap.STACKS
     text = cap.setup_text("ultravox")
     assert '"recordingEnabled": true' in text
+    assert '"callTemplate": {"recordingEnabled": true}' in text
     assert "ULTRAVOX_API_KEY" in text
     assert "ULTRAVOX_AGENT_ID" in text and "optional" in text
     assert "mixed audio" in text and "cannot tell who talked over whom" in text

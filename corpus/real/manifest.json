@@ -102,8 +102,8 @@
       "measured": {
         "passed": false,
         "did_yield": true,
-        "seconds_to_yield": 0.0,
-        "talk_over_sec": 0.0,
+        "seconds_to_yield": 1.68,
+        "talk_over_sec": 0.18,
         "agent_talking_at_onset": true,
         "detected_onset_sec": 3.01,
         "onset_delta_sec": 0.01
@@ -125,8 +125,8 @@
       "measured": {
         "passed": false,
         "did_yield": true,
-        "seconds_to_yield": 0.11,
-        "talk_over_sec": 0.11,
+        "seconds_to_yield": 1.1,
+        "talk_over_sec": 0.14,
         "agent_talking_at_onset": true,
         "detected_onset_sec": 3.0,
         "onset_delta_sec": 0.0
@@ -284,10 +284,10 @@
       "sha256": "23f20d2a3f033b4725306f589059034d8e822a60250b6e605a67808e4229fc42",
       "bytes": 576044,
       "measured": {
-        "passed": false,
-        "did_yield": true,
-        "seconds_to_yield": 0.34,
-        "talk_over_sec": 0.32,
+        "passed": true,
+        "did_yield": false,
+        "seconds_to_yield": null,
+        "talk_over_sec": 0.35,
         "agent_talking_at_onset": true,
         "detected_onset_sec": 3.02,
         "onset_delta_sec": 0.02

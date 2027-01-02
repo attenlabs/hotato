@@ -16,7 +16,9 @@ Pinned here, on the bundled demo calls:
 """
 
 import array
+import math
 import os
+import random
 import wave
 
 import pytest
@@ -59,6 +61,68 @@ def test_echo_downgrade_keeps_the_measurement_and_says_what_it_was():
     text = autopsy.render_text(res)
     assert "CRITICAL" not in text
     assert "hearing itself" in text
+
+
+def _two_voices_one_rhythm(dst, agent_turns=((0.5, 5.5), (6.0, 6.8))):
+    """Caller and agent as two different sounds (noise and a tone) whose loudness
+    moves together for a while. No audio is copied from one to the other. The
+    agent speaks twice, because in a recording with one exchange the two waves
+    are compared and no echo is suspected here."""
+    sr, rng = 16000, random.Random(7)
+    out = array.array("h")
+    for i in range(int(7.0 * sr)):
+        t = i / sr
+        loud = 0.55 + 0.45 * math.sin(2 * math.pi * 1.7 * t)
+        talks = any(start <= t < end for start, end in agent_turns)
+        agent = 9000 * loud * math.sin(2 * math.pi * 210 * t) if talks else 0
+        caller = 9000 * loud * rng.uniform(-1, 1) if 2.0 <= t < 5.0 else 0
+        out.extend((int(caller), int(agent)))
+    with wave.open(dst, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(out.tobytes())
+    return dst
+
+
+def test_echo_is_reported_as_a_suspicion_never_as_a_fact(tmp_path):
+    """Two people in one rhythm set off the echo check too, so the report may
+    not say that the audio is a copy or that the agent was right to go on."""
+    for path in (ECHO, _two_voices_one_rhythm(str(tmp_path / "rhythm.wav"))):
+        down = [i for i in _run(path)["incidents"] if i.get("downgraded_from")]
+        assert down, path
+        for inc in down:
+            text = inc["plain_english"]
+            assert "may be the agent hearing itself" in text
+            assert "listen" in text
+            assert f"it is a real {inc['downgraded_from']['kind_key']}" in text
+            assert "is a lag-shifted copy" not in text
+            assert "keeping talking is correct" not in text
+            assert "possibly the agent's own audio" in inc["detail"]
+
+
+def test_no_surface_states_the_echo_as_a_fact(tmp_path, capsys):
+    from hotato import cli
+    from hotato.cloud import turns
+    wav = _two_voices_one_rhythm(str(tmp_path / "rhythm.wav"))
+    page = tmp_path / "report.html"
+    cli.main(["check", wav, "--no-audio", "--out", str(page)])
+    capsys.readouterr()
+    cli.main(["check", wav])
+    text = capsys.readouterr().out
+    assert "possibly leaked audio" in text and "caveat about leaked audio" not in text
+    html = page.read_text(encoding="utf-8")
+    assert "voice may be coming back on the caller channel" in html
+    assert "voice comes back on the caller channel" not in html
+    assert "may carry" in turns._not_exercised(next(iter(turns.EXPECTS)), True)[0]["explanation"]
+
+
+def test_two_voices_in_one_exchange_are_a_barge_in_not_an_echo(tmp_path):
+    """The same moment without the agent's second turn: the waves differ, so it
+    is the caller, and the agent talked on."""
+    path = _two_voices_one_rhythm(str(tmp_path / "one.wav"), agent_turns=((0.5, 5.5),))
+    found = [(i["kind_key"], i["severity"]) for i in _run(path)["incidents"]]
+    assert found == [("barge-in", "CRITICAL")]
 
 
 def test_echo_covered_only_flags_overlaps_inside_an_echo_run():

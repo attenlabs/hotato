@@ -278,6 +278,9 @@ class Context:
     spans: Optional[List[Dict[str, Any]]] = None
     timing: Any = None
     state_adapter: Any = None
+    # Why `hotato check` refuses the recording. ``timing`` is then None: nothing
+    # read from such a recording is a verdict.
+    timing_refused: Optional[str] = None
     # A capture log the state kinds append to as a side effect of evaluation:
     # each determinate (PASS/FAIL) ``state`` / ``state_change`` read records the
     # query descriptor + the observed projection here, so the conversation
@@ -611,8 +614,12 @@ def _parse_flow(text: str) -> Any:
 
 
 def _yaml_split_key(content: str) -> Tuple[str, str, str]:
-    """Split ``"key: value"`` on the first unquoted ``:``. Returns
-    ``(key, "", "")`` when no unquoted ``:`` is found."""
+    """Split ``"key: value"`` on the first unquoted ``:`` that ends the text or
+    has whitespace after it; the ``:`` in ``http://x`` or ``10:30`` is plain
+    text. Returns ``(content, "", "")`` when there is none, or when the text is
+    a flow collection (``{a: 1}``)."""
+    if content[:1] in ("[", "{"):
+        return content, "", ""
     quote = None
     for idx, ch in enumerate(content):
         if quote:
@@ -622,7 +629,7 @@ def _yaml_split_key(content: str) -> Tuple[str, str, str]:
         if ch in ("'", '"'):
             quote = ch
             continue
-        if ch == ":":
+        if ch == ":" and content[idx + 1:idx + 2] in ("", " ", "\t"):
             return content[:idx], ":", content[idx + 1:]
     return content, "", ""
 
@@ -673,6 +680,17 @@ def _yaml_parse_block(
     return _yaml_parse_mapping(lines, i, indent)
 
 
+def _yaml_parse_nested(
+    lines: List[Tuple[int, str, int]], i: int, key_col: int
+) -> Tuple[Any, int]:
+    """Parse the block value of a ``key:`` that starts at column ``key_col``.
+    It is indented deeper, except that the ``-`` of a list may also stand
+    right under the key."""
+    if i < len(lines) and lines[i][0] == key_col and _is_seq_item(lines[i][1]):
+        return _yaml_parse_sequence(lines, i, key_col)
+    return _yaml_parse_block(lines, i, key_col + 1)
+
+
 def _yaml_parse_sequence(
     lines: List[Tuple[int, str, int]], i: int, indent: int
 ) -> Tuple[list, int]:
@@ -706,7 +724,7 @@ def _yaml_parse_sequence(
         if valtext:
             mapping[key] = _yaml_value(valtext)
         else:
-            nested, i = _yaml_parse_block(lines, i, child_col + 1)
+            nested, i = _yaml_parse_nested(lines, i, child_col)
             mapping[key] = nested
         while (
             i < len(lines)
@@ -722,7 +740,7 @@ def _yaml_parse_sequence(
             if v2:
                 mapping[k2] = _yaml_value(v2)
             else:
-                nested, i = _yaml_parse_block(lines, i, child_col + 1)
+                nested, i = _yaml_parse_nested(lines, i, child_col)
                 mapping[k2] = nested
         out.append(mapping)
     return out, i
@@ -745,7 +763,7 @@ def _yaml_parse_mapping(
         if valtext:
             out[key] = _yaml_value(valtext)
         else:
-            nested, i = _yaml_parse_block(lines, i, indent + 1)
+            nested, i = _yaml_parse_nested(lines, i, indent)
             out[key] = nested
     return out, i
 
@@ -2639,7 +2657,9 @@ def _eval_outcome(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     preds = a.get(mode)
     values = [_eval_outcome_predicate(p, ctx) for p in preds]
 
-    if any(v is None for v in values):
+    # On a refused recording the transcript or the trace may decide it alone.
+    decided = ctx.timing_refused and (mode == "any_of") in values
+    if not decided and any(v is None for v in values):
         idxs = [i for i, v in enumerate(values) if v is None]
         result["status"] = "INCONCLUSIVE"
         result["met"] = sum(1 for v in values if v is True)
@@ -2648,6 +2668,11 @@ def _eval_outcome(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
             f"predicate(s) at index {idxs} could not be evaluated: required "
             "context (transcript/spans/timing) was not provided"
         )
+        if ctx.timing_refused:
+            other = [i for i in idxs if "field_present" not in preds[i]]
+            if len(other) < len(idxs):
+                result["reason"] = ctx.timing_refused + (
+                    f"; predicate(s) at index {other} also lack a transcript or a trace" if other else "")
         return result
 
     met = sum(1 for v in values if v)
@@ -3151,7 +3176,8 @@ def _eval_latency(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
         # Timing source: a numeric field (in its own unit) <= 'max'.
         if ctx.timing is None:
             result["status"] = "INCONCLUSIVE"
-            result["reason"] = "no timing context was provided for a latency field"
+            result["reason"] = (ctx.timing_refused
+                                or "no timing context was provided for a latency field")
             return result
         measured = _first_numeric_from_timing(ctx.timing, a["field"])
         if measured is None:
@@ -3213,6 +3239,8 @@ def _eval_timing_contract(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     from . import contract as _contract
     try:
         verdict = _contract.verify_contracts(bundle)
+    except _contract._attest.UnknownRule:
+        raise  # an INCONCLUSIVE assertion does not fail a build; this has to
     except ValueError as exc:
         result["status"] = "INCONCLUSIVE"
         result["reason"] = f"could not verify timing contract {bundle!r}: {exc}"
@@ -3571,6 +3599,8 @@ def _eval_custom(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     for key in ("measured", "claimed_status", "missing"):
         if key in outcome:
             block[key] = outcome[key]
+    if ctx.timing_refused and "timing" in (outcome.get("missing") or ()):
+        result["reason"] = ctx.timing_refused
     return result
 
 
@@ -4238,8 +4268,8 @@ def build_init_stub(
             "spans with a renderable name were found in "
             f"{source_trace!r} and no timing was supplied. Pass --stereo "
             "to score the recording and seed a timing-based starter, or "
-            "write assertions.yaml by hand (see docs/ASSERTIONS.md for the "
-            "shape)."
+            "write assertions.yaml by hand (docs/SIMULATE.md has a worked "
+            "example)."
         )
 
     doc = {"version": SUPPORTED_DOC_VERSION, "assertions": assertions}

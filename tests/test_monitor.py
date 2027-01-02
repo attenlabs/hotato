@@ -227,7 +227,7 @@ def test_restart_resumes_from_cursor_and_scores_only_new_calls(tmp_path):
     v.add("c2", 1_999_999_500.0, None, DEAD)
     m2, _ = _monitor(tmp_path, v, [], mon.Destinations())
     m2.run_cycle()
-    assert seen_since == [1_999_999_000.0]
+    assert seen_since == [1_999_999_000.0 - 3600]
     assert v.fetches == ["c1", "c2"]
 
 

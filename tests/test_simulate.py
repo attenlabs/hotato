@@ -167,7 +167,7 @@ def test_script_that_violates_its_facts_is_simulator_invalid():
     v = SIM.validate_simulation(doc, SIM.render(doc, 1))
     assert v["ok"] is False
     assert v["status"] == SIM.SIMULATOR_INVALID
-    assert "A-1001" in v["reason"]
+    assert "order_id" in v["reason"] and "A-1001" not in v["reason"]
 
 
 def test_agent_turn_is_simulator_invalid():

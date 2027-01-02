@@ -108,17 +108,33 @@ these rules (every onset, every gap, every tail).
 |---------------------------|---------|---------|--------|
 | `turn_end_silence_sec` | 0.70 s | caller must stay quiet this long for the turn to count as ended in the scan walk | inside LiveKit 0.5 s, Pipecat 0.8 s, Vapi 0.4-0.8 s; value tuned on the dev set |
 | `speech_range_db` | 30 dB | a frame further than this below the channel's own speech peak (99.5th percentile) is not speech; `None` turns it off | tuned on the dev set |
-| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
+| `min_overlap_sec` | 0.25 s | a talk-over or agent start with less overlap is not listed; both are judged on all the time in which both voices are heard, from the start until one of them gives up the floor: the speech after a short pause counts, the pause does not. An agent that starts in a pause of the caller is judged on its reported overlap, that pause included; one that starts within the detector's tail pad (0.15 s) after a caller sound is not listed | bracketed by Vapi 0.2 s and LiveKit 0.5 s; value tuned on the dev set |
 | `backchannel_max_sec` | 1.0 s | a caller burst this short that the agent talks through is a backchannel, not listed; a caller sound this short inside a wait ("hello?", a cough, a click) does not end the wait | Ward and Tsukahara 2000; Gravano and Hirschberg 2011 |
-| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is listed as an over-yield | tuned on the dev set |
+| `overyield_max_sec` | 0.5 s | the agent stopping for a burst this short is a note, not listed: right for a "stop", wrong for a "yes". It is listed when the sound has no voice's pitch (`min_voiced_share`), or when the stop is a slow yield | tuned on the dev set |
+| `same_start_sec` | 0.2 s | an agent that begins no later than this after the caller had not yet heard the caller; if it then stops within `yield_ok_sec` it gave way, and is not listed | the shortest gap taken for a reaction to speech (Heldner and Edlund 2010) |
 | `yield_ok_sec` | 0.75 s | the agent stopping within this long of a longer burst is a barge-in working, not listed | tuned on the dev set |
 | `slow_yield_max_sec` | 1.5 s | the agent stopping later than `yield_ok_sec` and within this, counted from any word of the cut-in, is a slow yield, listed whatever the burst length | tuned on the dev set |
 | `slow_yield_min_quiet_sec` | 0.5 s | the agent must stay quiet this long for that stop to count | tuned on the dev set |
-| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
+| `burst_bridge_sec` | 0.25 s | caller fragments closer than this are one burst; a pause this short in either voice (a breath, a comma) neither ends a talk-over nor starts a new one, and a talk-over is measured across it. The same holds for a longer pause of the agent that is not a stop (below) | tuned on the dev set; Brady 1968 fills pauses under 200 ms, NIST speaker-segmentation scoring merges same-speaker segments under 0.3 s |
 | `comma_pause_sec` | 0.35 s | words of one caller cut-in this close are one incident at its first word; a short sound further ahead of it than this is not its start | 0.25 s, the shortest pause heard as a hesitation (Goldman-Eisler 1968), plus 0.05 s hidden at each side by line noise |
 | `min_burst_sec` | 0.05 s | a caller burst shorter than this is a click | the engine's `onset_min_run_sec` |
-| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event | tuned on the dev set |
+| `min_voiced_share` | 0.10 | a caller sound over the agent in which less than this share repeats at a voice's pitch is a noise on the line: listed if the agent stopped for it, otherwise not; `None` turns it off | noise reaches 0.10; about 99 in 100 clips of real speakers are above 0.33, and 3 of 3,483 were under 0.10. A word can end without a pitch, so the whole sound is judged, not the part under the agent |
+| `noise_max_sec` | 1.5 s | a caller sound longer than this stays listed even without a pitch: a whisper has none either | a cautious limit, not tuned |
+| `noise_over_floor_db` | 20 dB | a caller sound closer than this to its channel's background stays listed: the background hides the pitch of a real voice | without it 6 of 126 real spoken events in noise 10 dB down were lost; with it none |
+| `pitch_share` | 0.20 | caller sound closer than `noise_over_floor_db` to its background, of which less than this share around a moment (0.25 s to each side) repeats at a voice's pitch, is noise and not the caller; `None` turns it off | in one street recording 0.13 or less had a pitch, in words spoken over it 0.21 or more |
+| `pitch_background_max` | 0.20 | where the background itself has more pitch than this (a cafe), or is steady, nothing is left out so | the street recording measured 0.02, at most 0.20 in one call; a cafe 0.23 or more |
+| `pitchless_min_sec` | 0.30 s | a stretch without a pitch shorter than this is kept: an "s" or a "t" has none either | a cautious limit, not tuned |
+| `merge_sec` | 1.0 s | overlap-kind candidates this close are one event, unless the second is a talk-over of its own: the agent stopped, or the caller's turn ended, between the two, and each has `min_overlap_sec` of both voices | tuned on the dev set |
 | `unbounded_tail_min_sec` | 15 s | silence that runs to the end of the recording and is shorter than this is not listed as an agent that stopped | tuned on the dev set; Vapi's silence timeout default is 30 s, which does not give 15 |
+
+One rule says whether the agent stopped, and it decides where a talk-over ends,
+how long it is and whether the agent's next sound starts a new one. A silence is
+a stop only if it is longer than `burst_bridge_sec` and the scorer's
+`yield_hangover_sec` (0.20 s) of it is left after the detector's tail pad
+(0.15 s): about 0.35 s in all. A shorter silence is a pause. Low sample rates
+need this: at 8 kHz a soft "s" is lost and looks like a silence of 0.3 s, and
+the call must read the same as at 16 kHz. A lost sound longer than that still
+reads as a stop.
 
 A response gap ends when the caller speaks again for longer than
 `backchannel_max_sec`, not only when the agent replies. Gap, yield and stop
@@ -156,6 +172,58 @@ to change a timing result and needs `faster-whisper`, so it is not used. Where
 a missed quiet interruption matters, score the moment with `hotato check`
 or `--expect yield`, which does not use the scan listing.
 
+The other half is a stop for one short word (up to 0.5 s). It is shown ("the
+agent stopped for one short word, not counted: right if it was a "stop", wrong
+if it was a "yes" or an "mm-hm"; listen at 2.00 s", `short_stops` in the JSON)
+and never counted. Until 2.11.3 it was a warning. On test calls with a
+Pipecat agent on its default settings, that warning came up on stops
+for a "stop" or "no", which were right, and on stops for a "yes" or
+"right", which were wrong: it did not tell the two apart. So a wrong stop for
+one word is no longer an incident by itself. The silence after it still is.
+To hold the agent to such a moment, listen and pin it by its time: `hotato pin
+--stereo call.wav --onset 2.00 --expect hold --id one-word --out contracts`.
+
+With a transcript that has times, `hotato check call.wav --words FILE` counts such a
+stop when the caller only agreed, and leaves out one for other words. On the same 57
+calls, with the words the agent's own recogniser heard, 26 of 41 wrong stops for an
+agreement were found, against 9 from sound alone, and no further good turn was
+flagged. The caller there says only "yes" or "right" to agree and "stop" or "no" to
+interrupt, so real calls will do worse. The rules and their limits are in
+[docs/AUTOPSY.md](docs/AUTOPSY.md#with-the-callers-words---words-file).
+
+An answer begun too early is shown the same way. When the agent first speaks
+0.5 to 2.0 s after the caller stopped (later is a slow reply), the caller goes on
+over it within 1.5 s and for 1 s or more, and the agent stops within 0.5 s of that
+and stays quiet for 0.5 s, the report says "the agent may
+have answered before the caller had finished, not counted: it began in a pause
+and stopped when the caller went on; listen at 1.80 s" (`pause_starts` in the
+JSON). On the same test calls it marked some of the times the agent cut into a
+caller's pause, missed others, and marked no other moment. It is not an incident
+because a caller who had finished and cuts in at once looks the same, and no such
+caller was in those calls.
+
+### Keypad tones
+
+A caller who presses keys makes telephone keypad tones (DTMF): one of four low
+and one of four high frequencies at once. `src/hotato/_keypad.py` looks for them
+on the caller's channel before the activity threshold is set, in windows of
+40 ms. Two strong frequencies are not enough: the whole wave must be the sum of
+those two steady tones, but for a common change in level, clipping, a constant
+offset of the line, the noise a telephone codec adds, and noise as loud as the
+line has around it. What is left must not repeat at a voice's pitch. Only the
+samples of the tone are taken out, so speech right beside it keeps its level.
+The report gives the times (`keypad_tones` in the JSON) and never the keys,
+which can be a card number.
+
+In doubt it is speech. Keypad tones that went through strong compression, such
+as Opus at 48 kbit/s or less, are still taken for speech, and so are tones under
+a voice or in loud changing noise: they can still give a false interruption. A
+tone that went through two different telephone codecs in turn (mu-law and A-law)
+is mostly taken for speech too, because what they leave over is as loud as a
+quiet voice under the tone. A voice more than about 36 dB quieter than the tone
+over it can be lost with the tone. `hotato check --onset`, `--score-yield` and
+saved tests do not look for tones and count them as sound.
+
 ### When a recording is not judged
 
 `src/hotato/signal_check.py` asks, for every two-channel recording, whether each
@@ -168,7 +236,47 @@ nothing.
 |---|---|---|
 | a voice too quiet against its background | the level its loudest 0.30 s reaches, minus the 30th percentile level of the channel | under 10 dB over steady noise (10th to 30th percentile within 2 dB), under 26 dB over noise with bursts (2 to 4 dB); wider than that the quieter part is speech, and nothing is concluded. A party who talks nearly all the time fills that part too: when it repeats at a voice's pitch (80 to 400 Hz) it is speech, and the 2nd to 8th percentile is read instead. Also when the background itself, though not a voice, was counted as talking |
 | a voice recorded too quietly | the same loud level | under -60 dBFS, the activity gate |
-| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. A quieter copy is taken out, the call is judged on what is louder than the copy, and the fault is reported with its level |
+| one voice on the other's channel (crosstalk) | a fixed gain and delay (up to 0.5 s) at which the other voice is heard | the receiving party's own speech stands less than 18 dB above the copy (75th percentile levels), or there is under 0.30 s of it. Without `--onset`, a quieter copy is taken out and the call is judged on what is louder than it. The fault is reported with its level |
+
+A lasting sound with a pitch behind a voice, such as other people talking or a hum,
+passes the noise test. The call carries the warning `background_sound`, for the caller
+or the agent, when no fault above and no left-out noise was found on that channel and
+all of this holds: the recording has at least 5 s; the quiet half-seconds are at least
+6 dB under the loud ones; in at least 95% of the recording there is sound at most 22 dB
+under the loud parts and at most 6 dB under the quiet ones, and above -60 dBFS; at least
+15% of the quieter sound has a voice's pitch; and at least a quarter of it was counted
+as talking. The findings, their severity and the exit code stay, and the call can be
+pinned only when you name the time yourself with `--onset`. The level in the warning
+compares the loud and the quiet half-seconds; in 201 of the 234 warned calls below it was
+within 2 dB of the true gap between the speaker and the background sound.
+
+Measured in December 2026 on calls mixed by a program: the voices of the bundled calls,
+7 to 16 s, 8 kHz, with a hum or other voices 8 to 20 dB under the caller or the agent for
+the whole call. "Changed" means that an incident came, went or moved by more than 0.3 s.
+The last column counts the changed calls that got neither this
+warning nor any other fault described in this section.
+
+| Sound | Behind | Calls | Changed | This warning | of these changed | Changed and no fault named |
+|---|---|---|---|---|---|---|
+| none | - | 80 | 0 | 0 | 0 | 0 |
+| a hum of 60 to 300 Hz | caller | 200 | 95 | 48 | 47 | 28 |
+| a hum of 60 to 300 Hz | agent | 200 | 76 | 79 | 63 | 3 |
+| 3 to 32 voices with their own pauses | caller | 160 | 137 | 31 | 30 | 82 |
+| 3 to 32 voices with their own pauses | agent | 160 | 110 | 26 | 25 | 64 |
+| 3 to 32 voices, pauses cut out | caller | 160 | 88 | 24 | 24 | 24 |
+| 3 to 32 voices, pauses cut out | agent | 160 | 83 | 26 | 25 | 8 |
+
+**hotato named no fault in 178 of the 418 calls that other voices had changed, and in 31
+of the 171 that a hum had changed. So no warning does not mean a quiet room, and nothing
+about the sound stops you from pinning a finding of such a call: listen to it first.**
+Some of these calls still got the notice that the two channels may be swapped. Voices that
+pause are missed most when there are few: with three, 67 of 68. The hum of 60 Hz made for
+this table never got this warning, because its pitch is lower than a voice's; of the 34
+such calls that it changed, 27 got one of the other faults.
+
+This warning never appeared on 1,600 channels without a crowd or a hum, among them people
+who hardly pause and steady noise. Singing, music under the voice and a very echoing room
+can give the warning. It has not been measured on real calls.
 
 The 10 dB and 26 dB limits were set on 864 calls made by adding noise to
 synthetic two-channel calls: over steady noise every answer was wrong below 8 dB
@@ -181,13 +289,44 @@ copy 20 dB down or more passes that test. A call in which nothing was found afte
 a copy was taken out is "not judged" at any level, because the copy may be what
 hid it. The same goes for one in which only silences were found.
 
-What this does not catch: noise that comes and goes, such as loud typing (peaks
-15 dB under the voice) or passing traffic. It can hide a talk-over or make one up
-with no warning, because its level moves the way speech does. Typing right before
+Traffic behind the caller comes and goes as speech does, so its level cannot tell
+the two apart. Its pitch can: a voice has one. Sound near the caller's background
+without a pitch is left out (`pitch_share` above), and the call says how many
+seconds were (`noise_left_out`; its `left_out` lists where, in seconds). A whisper goes with it, so such a call is
+no pass: without a finding that counts it is "not judged". That is the price: of
+87 test calls with a Pipecat agent, some with street noise put in, 9 are not judged
+for this reason alone, and in 5 of the 9 less than 2 s were left out. `hotato check --onset` and saved tests count all
+sound on the caller's channel, so such a call can be pinned only at a moment you
+name. On 57 test calls with a Pipecat agent the findings that match no fault fell
+from 34 to 8, and the bad turns found rose from 14 to 15 of 73 (measured in
+December 2026 on the development code after 2.11.1, before and after this change).
+
+It was set on one street recording and then checked on others: 96 made calls a
+place, a real voice cutting in 10 and 16 dB above the noise. "Kept" counts the
+cut-ins listed over a quiet background that are still listed over the noise.
+
+| Noise behind the caller | Kept, before and after | Overlaps listed elsewhere, before and after |
+|---|---|---|
+| street | 75 and 76 of 80 | 150, 11 |
+| park | 72 and 73 of 78 | 157, 117 |
+| square | 73 and 72 of 80 | 157, 117 |
+| metro | 72 and 73 of 78 | 146, 127 |
+| bus | 73 and 73 of 80 | 121, 121 |
+
+So it helps most in a street, less elsewhere and not on a bus. Over a phone line
+(300 to 3400 Hz, 8 kHz) less traffic is heard as talking to begin with, and it
+changes little. Whispers have no pitch and are lost more often: in the street 75 of
+78 were kept before and 35 after. Every such call said that noise was left out or
+that it was not judged.
+
+What this does not catch: noise with a pitch (voices, music), noise more
+than 20 dB above the background, one car on an otherwise steady line, noise on a
+channel where the caller says nothing with a pitch, and loud typing (peaks 15 dB
+under the voice). It can hide a talk-over or make one up
+with no warning. Typing right before
 the caller cuts in can put the start of the talk-over up to 2.7 s too early: a key
 press and a short word ("no, no") last about as long, and dropping both would lose
-real interruptions. A caller who starts in a breath of the agent's of about 0.2 s,
-and is then talked over, can also be missed.
+real interruptions.
 
 The level of a recording does not matter by itself: the same call from -6 to
 -48 dBFS gives the same incidents at the same times.
@@ -199,14 +338,25 @@ What "not judged" does:
   With `--fail-on`, an incident at that level is still exit 1, otherwise exit 2.
 - `hotato check FILE --onset SEC --expect yield|hold` still prints the timing it
   measured. A pass becomes "not scorable" with the reason and exits 2; a fail
-  stays a fail, exits 1 and carries the warning.
+  stays a fail, exits 1 and carries the warning. When the caller's voice is found on
+  the agent's channel, a passed `hold` is measured again with that leak silenced. If the
+  agent then stops, the pass is "not scorable", exit 2, because the leak may be what was
+  counted as talking on. An agent that did go on is sometimes
+  not judged either, when it goes on about as quietly as the leak or pauses briefly.
+  `hotato contract verify --replay` does not make this check. A failed `yield` stays a fail for that reason: such an agent did not
+  stop. With the crosstalk warning, listen before you believe a failed `yield`. A leak
+  can be found when at least 0.5 s of it, counted over the whole recording, is loud
+  enough to hear and the agent is silent in at least 40% of that. If the agent talks over
+  more of it, or the leak sounds dull or echoes, it can be missed without a warning, and
+  a `hold` can pass an agent that stopped.
 - A folder check lists the call as `[not judged]`, apart from `[clean]` and from
   `[silence only]` (one mixed channel, where only silences can be measured). The
   call leaves the Voice Stability Score unless it holds a critical incident.
   `--fail-on` exits 2 for it.
 - The page, the folder report and the `--handoff` file say "not judged" too.
-- A call with crosstalk cannot be pinned, because the contract scorer measures
-  the raw channels and would count the copy as speech.
+- `hotato pin` refuses a call in which crosstalk is found, because the contract scorer
+  measures the raw channels and would count the copy as speech. `hotato contract create`
+  does not refuse it.
 
 ### Step 1, per-frame RMS
 
@@ -310,16 +460,22 @@ hotato's own layer, refuses it when all three hold:
  `onset_min_run_sec`;
 - it is shorter than `PAUSE_MAX_SEC`, 0.70 s;
 - when the agent comes back the caller's turn is over: the caller is silent, in
- a silence long enough to end a turn by `turn_end_silence_sec`.
+ a silence long enough to end a turn by `turn_end_silence_sec`. The last 0.20 s
+ of the caller's sound counts as over (`PAUSE_TAIL_SEC`) when the agent talks on
+ past it, so a next sentence that begins while a "right" is still dying away is
+ no stop. A sound on the agent's channel that ends with the caller's does not
+ count as talking on: it can be the caller's own voice, leaked.
 
 The search then goes on from where the agent came back, so a yield later in the
 window is still found, and `time_to_yield_sec` and `talk_over_sec` are measured
-to that later point. An agent that comes back while the caller is still talking
-did stop for the caller: still a yield. A silence that runs to the end of the
+to that later point. An agent that comes back while the caller still talks for
+longer than that did stop for the caller: still a yield. A silence that runs to the end of the
 recording is still a yield.
 
 0.70 s is the silence that ends a turn in the scan layer
-(`ScanConfig.turn_end_silence_sec`). It was not fitted to the clips below.
+(`ScanConfig.turn_end_silence_sec`), and 0.20 s is the shortest time taken for a
+reaction to speech (`ScanConfig.same_start_sec`). Neither was fitted to the clips
+below.
 
 `signals.pause` is present only when a pause was refused. It lists each one and
 keeps the reading it replaced (`counted_as_yield`).
@@ -330,7 +486,8 @@ transcript are scored without it.
 Measured on moments of the AMI Meeting Corpus: people talking to people. The
 labels were mined from the word timings and not reviewed by a person, and one
 speaker is in both halves. The script that mined them is not in this repository.
-Each cell is how many read as a yield:
+The table was made before the 0.20 s was added. Each cell is how many read as a
+yield:
 
 | Moments | Step off | Step on |
 |---|---|---|
@@ -339,9 +496,9 @@ Each cell is how many read as a yield:
 | Holds, 6 other meetings, scored once afterwards | 82 of 113 | 48 of 113 |
 | Real yields, same other meetings | 40 of 43 | 40 of 43 |
 
-**What it does not fix.** 48 of those 113 holds, and 4 of the 7 in
+**What it does not fix.** 48 of those 113 holds, and 3 of the 7 in
 `corpus/real`, still read as a yield. Their silences last 0.70 s or longer, or
-end while the caller is still making a sound, and timing alone does not separate
+end while the caller is still talking, and timing alone does not separate
 them from a real stop. The other side of the rule: an agent that is cut off for
 under 0.70 s by a caller who has already finished now passes a hold.
 `signals.pause` still shows it.
@@ -601,7 +758,7 @@ artifacts, never audio energy.
  agent said "your refund is on its way" *and* the `issue_refund` span is in
  the trace.
 - **Deterministic, no model.** Every `assert.v1` kind is a regex, checksum,
- or span/dict lookup (`docs/ASSERTIONS.md`); every result carries
+ or span/dict lookup (`src/hotato/assert_.py`); every result carries
  `deterministic: true`, and `run_assertions` is byte-stable across repeated
  calls on identical input. The model-judged rubric lane is structurally
  quarantined in its own count and never blends in.
@@ -625,7 +782,7 @@ byte-identical conversation artifacts, pinned by
 **Where the five dimensions stand.** The dimensions (outcome, policy,
 conversation, speech, reliability) are scored lanes: each Failure Record
 carries all five, each with its own status and never a blended score
-(`docs/CARDS.md`, `src/hotato/failure_record.py`). Timing (the conversation
+(`src/hotato/failure_record.py`). Timing (the conversation
 and speech lanes) is the dimension family with a frozen physics benchmark:
 measurement error against rendered and hand-labelled ground truth
 (`docs/BENCHMARK.md`). Say-do (the outcome and policy lanes) is the

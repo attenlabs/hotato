@@ -59,8 +59,13 @@ hotato prove --contracts contracts
 
 ## What a cycle does
 
-1. List calls newer than the stored cursor. The first cycle, when the store
-   has no cursor yet, pulls the history window instead (below).
+1. List calls and score those it has not scored. The first cycle lists the history
+   window (below). Every later cycle lists from one hour before the time of the
+   newest call seen so far, so a call that appears after a newer one is still found
+   if its own time is at most one hour before that newer call's. No cycle lists
+   calls from before the history window, or, with `--since skip`, from before the
+   first start. On a platform that lists the newest calls first, the late call must
+   be among the newest `--limit` calls.
 2. Fetch each recording with the same adapters as `hotato scan --from`, so credentials
    resolve identically (flag, then the stored connection, then `VAPI_API_KEY` /
    `RETELL_API_KEY`). For LiveKit and Pipecat, copy the session's two-channel
@@ -72,8 +77,8 @@ A call is scored once: an existing event file means it is done, so restarting
 resumes from the cursor without rescoring. A recording that cannot be fetched
 yet (the call may still be running) is retried each cycle for 5 attempts, then
 recorded with a null score. Alerts are at-least-once: a crash between a send and
-the event write can repeat that one alert; the cooldown and PagerDuty's dedup
-key absorb it. If more than `--limit` calls arrive between cycles the oldest are
+the save that follows it can repeat that one alert; PagerDuty's dedup key absorbs
+it there. If more than `--limit` calls arrive between cycles the oldest are
 skipped and a warning says so.
 
 ### The first pull: history
@@ -162,7 +167,7 @@ windows, cooldowns, channels and `monitor pin`. What the adapter reads:
   windows and PagerDuty keys then group all sessions together);
 - `started_at` is the `summary.txt` time minus the recording length.
 
-Sessions are taken oldest first after the cursor, so a backlog larger than
+Sessions not scored yet are taken oldest first, so a backlog larger than
 `--limit` is caught up over the next cycles. The folder is read, never
 changed. Run one store per stack (or `--all`, for the platforms saved with
 `hotato connect`). Per-stage latency from OpenTelemetry spans
@@ -170,12 +175,31 @@ changed. Run one store per stack (or `--all`, for the platforms saved with
 report; the monitor's rules read the recording's timing (`latency_gap_s`,
 `dead_air_s`, `talk_over_s`).
 
+### When a channel does not take an alert
+
+Each channel is tried on its own. One that fails is tried again on every cycle,
+also when no new call came in or the platform did not answer, for up to 24 hours; the channels that took the
+alert are not sent it again. A newer alert of the same rule and agent takes the
+place of the waiting one, and so does the message that closes a PagerDuty
+incident. At most 32 messages wait in one store; the oldest is dropped first. The alert
+log says how each one ended: `RETRIED` (sent later) or `GAVE_UP`, with the reason
+`expired`, `superseded`, `disabled` (the rule, its channel or its agent is gone from
+the rules) or `capacity`. With `--all` a waiting alert goes out when its own
+platform is polled.
+
+One monitor works on a store at a time. A second one, also with `--once`, stops
+with "another monitor is working on this store". The lock ends with the program,
+also after a crash. On a folder that has no file locks, such as some network
+folders, the monitor says so on stderr and runs without one.
+
 ## The store
 
 ```
-STORE/state.json            cursor, retry queue, call -> autopsy id, rule state
+STORE/state.json            cursor, retry queues, call -> autopsy id, rule state
 STORE/events/<call>.json    one event per call
-STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED)
+STORE/alerts.jsonl          one line per alert transition (FIRING / RESOLVED) and per
+                            message sent later or given up (RETRIED / GAVE_UP)
+STORE/.monitor.lock         held by the monitor that is running
 STORE/audio/                the downloaded recordings (hotato monitor pin needs them)
 STORE/autopsy/              autopsy-<id>.html report and .json envelope
 ```
@@ -277,7 +301,10 @@ has not saved rules of its own.
 | `failed-call-rate` | a critical fault (a failed check) in 25% or more of the last 20 calls | 60 min |
 
 Each judges nothing before 10 calls, and resolves on its own once it has not
-matched for its cooldown.
+matched for its cooldown. The call that makes the window complete can bring the
+alert even if that call itself is clean: one dead-air fault in the first ten
+calls is 10%. A share leaves out a two-channel call that is too unclear to judge
+and has no critical finding: it is neither a fault nor a clean call.
 
 ### Alert state
 
@@ -288,6 +315,11 @@ retries it. An open incident resolves once its last scored call was clean and
 at the end of every cycle, so it resolves without waiting for another call. A
 rule that flaps (a match, a clean call, a match) inside its cooldown stays one
 incident.
+
+A rule whose `when` or `window` changed starts afresh for every agent, also when it
+keeps its `id`: earlier calls no longer count, an open incident of the old rule is
+closed (unless the rule says `"resolve": false`) and its waiting messages are given
+up. If the message that closes it cannot be sent, it is tried again like any other. A change of the channels, agents or cooldown keeps the history.
 
 ## Channels
 

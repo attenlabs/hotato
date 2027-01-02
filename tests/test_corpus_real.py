@@ -28,6 +28,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -285,3 +286,18 @@ def test_run_suite_over_real_scenarios():
         assert ev["verdict"]["did_yield"] == want["did_yield"], ev["event_id"]
     failed = [e["event_id"] for e in env["events"] if not e["verdict"]["passed"]]
     assert env["exit_code"] == (1 if failed else 0)
+
+
+def test_sample_report_draws_the_committed_measurement():
+    path = os.path.join(_REAL, "sample-report.html")
+    if not os.path.exists(path):
+        pytest.skip("sample-report.html is not in the source package")
+    with open(path, encoding="utf-8") as fh:
+        text = " ".join(re.sub(r"<[^>]+>", " ", fh.read()).split())
+    measured = next(
+        c["measured"] for c in _manifest()["clips"]
+        if c["id"] == "ami-en2002b-take-0149"
+    )
+    assert "time to yield %.2fs" % measured["seconds_to_yield"] in text
+    assert "talk-over %.2fs" % measured["talk_over_sec"] in text
+    assert "AMI Meeting Corpus" in text

@@ -21,13 +21,15 @@ swapped.
   `hotato pin` follows it.
 
 Every `hotato check` report, folder `hotato scan` report and `hotato scan
---stereo` result states the mapping it used and why: a terminal line such as
+--stereo` result holds the mapping it used and why, as a `channel_mapping`
+block in the JSON (`caller_channel`, `agent_channel`, `caller_side`,
+`agent_side`, `source` = `default` or `flag`, `why`, `swap_check`) and a row in
+the HTML report. The terminal shows it when you choose the channels yourself,
+and with `hotato check --verbose`:
 
     channels: caller = left (channel 0), agent = right (channel 1); the default; no voice platform documents the order, so check it once
 
-a `channel_mapping` block in the JSON (`caller_channel`, `agent_channel`,
-`caller_side`, `agent_side`, `source` = `default` or `flag`, `why`,
-`swap_check`), and a row in the HTML report. A one-channel recording reports
+A one-channel recording reports
 `caller_channel: null`: the caller and the agent are not separated.
 
 `source` is `browser-toggle` only in a report made on the hotato.dev/try page

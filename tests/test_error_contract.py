@@ -185,13 +185,15 @@ def test_cli_text_still_prints_error_line(tmp_path, capsys):
 # --- CLI and MCP agree on the error_code for the same class -----------------
 
 
-# --- SUCCESS path is byte-identical on both surfaces (no ok key) ------------
+# --- SUCCESS path is byte-identical on both surfaces (no ok key), apart from
+# --- the process status, which only the printed copy carries ----------------
 
 def test_cli_success_envelope_byte_identical(capsys):
     code = cli._dispatch(["run", "--suite", "barge-in", "--format", "json"])
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
+    assert env.pop("process_exit_code") == code
     assert json.dumps(env, sort_keys=True) == json.dumps(
         run_suite(suite="barge-in"), sort_keys=True)
 
@@ -202,6 +204,7 @@ def test_cli_success_single_envelope_byte_identical(capsys):
     assert code == 0
     env = json.loads(capsys.readouterr().out)
     assert "ok" not in env
+    assert env.pop("process_exit_code") == code
     assert json.dumps(env, sort_keys=True) == json.dumps(
         run_single(stereo=wav, expect="yield"), sort_keys=True)
 
@@ -225,3 +228,22 @@ def test_error_schema_rejects_unknown_code():
     obj["error_code"] = "totally_made_up"
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(instance=obj, schema=_error_schema())
+
+
+# --- abbreviated --format still takes the structured error path (#345) ------
+
+@pytest.mark.parametrize("fmt", [["--format", "json"], ["--form", "json"], ["--form=json"]])
+def test_abbreviated_json_format_gives_the_same_usage_error(fmt, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli._dispatch(["check", *fmt, "--bogus"])
+    assert exc.value.code == 2
+    _assert_error_shape(json.loads(capsys.readouterr().out), "usage_error")
+
+
+def test_format_text_still_gives_a_usage_error_on_stderr(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli._dispatch(["check", "--format", "text", "--bogus"])
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "error: unrecognized arguments: --bogus" in captured.err

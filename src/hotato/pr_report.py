@@ -43,6 +43,7 @@ from . import _markdown as _md
 from . import attribution as _attribution
 from . import evidence_mode as _evidence_mode
 from .errors import open_regular
+from .pause import resumed_text as _resumed_text
 
 __all__ = [
     "MARKER",
@@ -170,6 +171,31 @@ def _unit(key: str, case: str, status: str, what: str, evidence: str,
     }
 
 
+def _public_reason(text: Any, kind: Any, status: str) -> str:
+    """The share-safe reason of a check that did not pass. A result file
+    written before that field existed gets a fixed sentence for its kind. The
+    raw ``reason`` is never quoted: it can hold a phrase pattern, a tool
+    argument or the value a lookup was filtered by."""
+    if text:
+        return str(text)
+    from .failure_record import _conservative_public_fallback
+    return _conservative_public_fallback(
+        kind if isinstance(kind, str) else "declared", status)
+
+
+def unscored_reason(reason: Any) -> str:
+    """Why a suite test was not scored, with the scenario's path cut as every
+    other path here (:func:`_rel`). The rest of the sentence is hotato's own."""
+    text = str(reason)
+    m = re.match(r"(not run: write what the caller says in \S+ of )(.+)", text, re.S)
+    return m.group(1) + _rel(m.group(2), None) if m else text
+
+
+def _joined(bits: Sequence[str]) -> str:
+    """One cell from several parts; only the last keeps its full stop."""
+    return "; ".join([b.rstrip(".") for b in bits[:-1]] + list(bits[-1:]))
+
+
 def _suite_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     for t in doc.get("tests") or []:
@@ -178,7 +204,8 @@ def _suite_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
         tid = str(t.get("test_id") or "?")
         raw = str(t.get("status") or "")
         dims = t.get("dimensions") or {}
-        reasons = t.get("dim_reason") or {}
+        public, kinds = ({} if not isinstance(t.get(k), dict) else t[k]
+                         for k in ("dim_public_reason", "dim_failure_kind"))
         failing = sorted(k for k, v in dims.items() if v == "FAIL") \
             if isinstance(dims, dict) else []
         inconclusive = sorted(k for k, v in dims.items()
@@ -197,7 +224,7 @@ def _suite_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
         if status == PASS:
             what = "all checks pass"
         elif raw == "not_scored" or (t.get("reason") and not failing):
-            what = f"nothing was scored: {t.get('reason')}"
+            what = f"nothing was scored: {unscored_reason(t.get('reason'))}"
         elif failing:
             what = ", ".join(failing) + (" check failed" if len(failing) == 1
                                          else " checks failed")
@@ -209,14 +236,12 @@ def _suite_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
         else:
             what = f"test status {raw or 'missing'}"
         bits = []
-        if isinstance(reasons, dict):
-            for k in sorted(reasons):
-                if reasons[k]:
-                    bits.append(f"{k}: {reasons[k]}")
+        for k in failing:
+            bits.append(f"{k}: {_public_reason(public.get(k), kinds.get(k), FAIL)}")
         rel = t.get("reliability") or {}
         if isinstance(rel, dict) and rel.get("n") not in (None, ""):
             bits.append(f"{rel.get('passes')}/{rel.get('n')} runs passed")
-        out.append(_unit(tid, tid, status, what, "; ".join(bits)))
+        out.append(_unit(tid, tid, status, what, _joined(bits)))
     return out
 
 
@@ -237,8 +262,8 @@ def _test_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
         bits = []
         if r.get("measured_ms") is not None:
             bits.append(f"measured {r['measured_ms']} ms")
-        if r.get("reason"):
-            bits.append(str(r["reason"]))
+        if status != PASS and (r.get("public_reason") or r.get("reason")):
+            bits.append(_public_reason(r.get("public_reason"), r.get("kind"), status))
         out.append(_unit(f"{tid}:{aid}", f"{tid} / {aid}", status, what,
                          "; ".join(bits), record_key=tid,
                          card_source="self"))
@@ -263,6 +288,8 @@ def _contract_evidence(r: Dict[str, Any]) -> str:
     m = r.get("measurement") or {}
     if not isinstance(m, dict):
         m = {}
+    if isinstance(m.get("resumed_overlap_sec"), (int, float)):
+        return f"agent {_resumed_text(m['resumed_overlap_sec'])}"
     stt, tov = _sec(m.get("seconds_to_yield")), _sec(m.get("talk_over_sec"))
     if m.get("did_yield") is True:
         head = f"agent yielded after {stt}" if stt else "agent yielded"
@@ -313,8 +340,8 @@ def _contract_units(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
                      and str(a.get("status", "")).upper() == FAIL]
             ok = env.get("exit_code") == 0
             first = fails[0] if fails else {}
-            ev = (f"{first.get('id', '?')}: {first.get('reason') or 'FAIL'}"
-                  if fails else "")
+            why = _public_reason(first.get("public_reason"), first.get("kind"), FAIL)
+            ev = f"{first.get('id', '?')}: {why}" if fails else ""
             # A SEPARATE axis, never blended into the timing row above.
             out.append(_unit(
                 f"{cid}#assertions", f"{cid} / embedded assertions",
@@ -419,14 +446,21 @@ def _posix(path: str) -> str:
 
 def _rel(path: str, root: Optional[str]) -> str:
     """``path`` relative to ``root`` (the uploaded artifact's root) when it
-    lies beneath it, POSIX-separated; else the path unchanged."""
+    lies beneath it, POSIX-separated. An absolute path, or one that leaves the
+    folder, is cut to its last part: the rest can name a user or a customer."""
     if root:
         try:
             rel = os.path.relpath(path, root)
         except ValueError:
             rel = path
-        if not rel.startswith(".."):
-            return _posix(rel)
+        if rel.replace("\\", "/").split("/")[0] != "..":
+            path = rel
+    # The result can come from another system than this one, so both separators
+    # count here. ``ntpath.isabs("/x")`` is False from Python 3.13 on.
+    parts = path.replace("\\", "/").split("/")
+    if parts[0] == "" or re.match(r"[A-Za-z]:", parts[0]) or ".." in parts:
+        named = [p for p in parts if p not in ("", ".", "..")]
+        return named[-1] if named else "."
     return _posix(path)
 
 
@@ -511,7 +545,8 @@ def render_cards(doc: Dict[str, Any], cards_dir: str, *,
 # rendering
 # ---------------------------------------------------------------------------
 
-def _count_line(kind: str, units: Sequence[Dict[str, Any]], mode: Optional[str]) -> str:
+def _count_line(kind: str, units: Sequence[Dict[str, Any]], mode: Optional[str],
+                contracts: Optional[int] = None) -> str:
     one, many = _KIND_NOUN[kind]
     n = len(units)
     counts = {s: 0 for s in _STATUS_ORDER}
@@ -522,6 +557,10 @@ def _count_line(kind: str, units: Sequence[Dict[str, Any]], mode: Optional[str])
     for s in _STATUS_ORDER:
         if s != PASS and counts.get(s):
             parts.append(f"{counts[s]} {s.lower().replace('_', ' ')}")
+    # An embedded assertion block adds a check, not a second contract.
+    if contracts is not None and contracts != n:
+        return (f"{contracts} {one if contracts == 1 else many}, {n} checks with "
+                "embedded assertions: " + ", ".join(parts))
     return f"{n} {one if n == 1 else many}: " + ", ".join(parts)
 
 
@@ -539,7 +578,8 @@ def _subject(doc: Dict[str, Any]) -> str:
         if doc.get("agent"):
             s += f", agent {_code(doc.get('agent'))}"
         return s
-    return f"Contract verification of {_code(doc.get('dir'))}"
+    folder = doc.get("dir")
+    return f"Contract verification of {_code(_rel(str(folder), None) if folder else folder)}"
 
 
 def _advisory_line(doc: Dict[str, Any]) -> Optional[str]:
@@ -666,8 +706,6 @@ def _contract_moment(doc: Dict[str, Any]) -> List[str]:
     """The caught moment for a contract run: the first non-passing contract's
     measured number and its ASCII barge-in timeline (the same block
     ``hotato contract verify --pr-comment`` renders)."""
-    from . import contract as _contract
-
     results = [r for r in doc.get("results") or [] if isinstance(r, dict)]
     red = [r for r in results if r.get("authenticity") == "tampered"
            or (r.get("scorable", True) and r.get("verdict_eligible", True)
@@ -678,6 +716,8 @@ def _contract_moment(doc: Dict[str, Any]) -> List[str]:
     hero = (red or amber or [None])[0]
     if hero is None:
         return []
+    from . import contract as _contract
+
     if hero.get("authenticity") == "tampered":
         said = "the bundle was edited after creation"
     elif not hero.get("scorable", True):
@@ -734,15 +774,17 @@ def render_pr_report(
                  if u["status"] in _STATUS_ORDER else 0)
 
     mode = _evidence_mode.of(doc)
-    if verdict == "pass":
+    if verdict == "pass" and mode != _evidence_mode.DEMO:
         verdict = _evidence_mode.success(mode)
-    md: List[str] = [MARKER, f"## hotato: {verdict.upper()}", ""]
+    demo = f": {_evidence_mode.LINE[mode]}" if mode == _evidence_mode.DEMO else ""
+    md: List[str] = [MARKER, f"## hotato: {verdict.upper()}{demo}", ""]
     code = doc.get("exit_code")
-    md.append(f"{_subject(doc)}. {_count_line(kind, units, mode)}."
+    contracts = len(doc.get("results") or []) if kind == "contract-verify" else None
+    md.append(f"{_subject(doc)}. {_count_line(kind, units, mode, contracts)}."
               f" Exit code {code if isinstance(code, int) else '?'}.")
     md.append("")
-    evidence = _evidence_mode.sentence(_evidence_mode.of(doc))
-    if evidence:
+    evidence = _evidence_mode.sentence(mode)
+    if evidence and not demo:
         md.extend([evidence + ".", ""])
 
     if failing:
@@ -797,7 +839,7 @@ def render_pr_report(
         md.append("Reproduce locally:")
         md.append("")
         md.append("```bash")
-        md.append(_md.line(reproduce).replace("`", "'"))
+        md.append(_md.fenced_command(reproduce.strip()))
         md.append("```")
         md.append("")
     md.append("<sub>Deterministic checks decide this verdict; it re-renders"

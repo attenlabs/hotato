@@ -259,6 +259,8 @@ class Playout:
             self.interrupts += 1
             self.dropped += len(self._buf)
             self._buf.clear()
+            # Taken as given: what follows an interruption starts on a whole sample.
+            self._odd = b""
 
     def take(self, n: int) -> bytes:
         with self._lock:

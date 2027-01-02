@@ -97,3 +97,22 @@ def comment(lines):
         if not fenced:
             end = i + 1
     return "\n".join(lines[:end]) + "\n" + notice
+
+
+def fenced_command(command: str, *, from_argv: bool = False) -> str:
+    """Keep shell quoting intact inside a fixed triple-backtick fence."""
+    if (not from_argv and "\n" in command) or '```' in command or re.search(r'[\r\x00\ud800-\udfff]', command):
+        return '# Command omitted: cannot display it literally in this code block.'
+    return command
+
+
+_XML = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+                      "\t": "&#9;", "\n": "&#10;", "\r": "&#13;"})
+# XML 1.0 has no way to write these, not even as numbers.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def xml(value) -> str:
+    """Text for a JUnit file, which stays readable whatever a test is called."""
+    text = _NOT_XML.sub(lambda m: ascii(m[0])[1:-1], str(value if value is not None else ""))
+    return text.translate(_XML)

@@ -43,6 +43,7 @@ report on every run.
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import tempfile
@@ -53,6 +54,7 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 __all__ = [
     "DEFAULT_LIMITS",
     "Check",
+    "NotJudgedError",
     "TurnTakingError",
     "TurnTakingReport",
     "check_recording",
@@ -75,9 +77,19 @@ DEFAULT_LIMITS: Dict[str, Optional[float]] = {
 }
 
 
+class NotJudgedError(ValueError):
+    """Nothing was found in a recording too unclear to judge. ``.report`` is the
+    :class:`TurnTakingReport`, which did not pass and says why."""
+
+    def __init__(self, message: str, report: "TurnTakingReport"):
+        self.report = report
+        super().__init__(message)
+
+
 class TurnTakingError(AssertionError):
-    """A turn-taking check failed. An ``AssertionError``, so pytest reports it
-    as a test failure with the message below, not as an error."""
+    """A turn-taking check failed, or the recording was too unclear for a pass.
+    An ``AssertionError``, so pytest reports it as a test failure with the
+    message below, not as an error."""
 
     def __init__(self, report: "TurnTakingReport"):
         self.report = report
@@ -108,7 +120,9 @@ class Check:
 
 @dataclass
 class TurnTakingReport:
-    """The measured result of :func:`check_recording`."""
+    """The measured result of :func:`check_recording`. ``not_judged`` is why
+    the recording is too unclear for a pass (None when it is clear): no check
+    failed, but something can have been missed."""
 
     source: str
     duration_sec: float
@@ -118,10 +132,11 @@ class TurnTakingReport:
     response_latencies: List[Dict[str, float]]
     unbounded_gaps: List[Dict[str, Any]] = field(default_factory=list)
     label: Optional[str] = None
+    not_judged: Optional[str] = None
 
     @property
     def passed(self) -> bool:
-        return all(c.passed for c in self.checks)
+        return self.not_judged is None and all(c.passed for c in self.checks)
 
     @property
     def failures(self) -> List[Check]:
@@ -135,21 +150,27 @@ class TurnTakingReport:
 
     def assert_ok(self) -> "TurnTakingReport":
         """Raise :class:`TurnTakingError` (an ``AssertionError``) when any
-        check failed; return ``self`` otherwise, so it chains."""
+        check failed or the recording was not judged; return ``self``
+        otherwise, so it chains."""
         if not self.passed:
             raise TurnTakingError(self)
         return self
 
     def failure_message(self) -> str:
-        head = f"hotato turn-taking: {len(self.failures)} check(s) failed"
+        head = ("hotato turn-taking: "
+                + (f"{len(self.failures)} check(s) failed" if self.failures
+                   or not self.not_judged else "no check failed, but this is no pass"))
         if self.label:
             head += f" in {self.label}"
         lines = [head + f" ({self.source}, {self.duration_sec:.2f}s)"]
         for c in self.failures:
             at = f" at {c.at_sec:.2f}s" if c.at_sec is not None else ""
             measured = "n/a" if c.measured_sec is None else f"{c.measured_sec:.3f}s"
-            lines.append(f"  {c.name}: {measured} over the {c.limit_sec:.3f}s limit{at}"
+            relation = "at" if c.measured_sec == c.limit_sec else "over"
+            lines.append(f"  {c.name}: {measured} {relation} the {c.limit_sec:.3f}s limit{at}"
                          + (f" -- {c.detail}" if c.detail else ""))
+        if self.not_judged:
+            lines.append(f"  {self.not_judged}")
         if os.path.exists(self.source):
             lines.append("  inspect: hotato check " + self.source)
         else:
@@ -158,13 +179,15 @@ class TurnTakingReport:
         return "\n".join(lines)
 
     def summary(self) -> str:
-        status = "PASS" if self.passed else "FAIL"
+        status = "PASS" if self.passed else "FAIL" if self.failures else "NOT JUDGED"
         lines = [f"hotato turn-taking {status}: {self.source} "
                  f"({self.duration_sec:.2f}s, {self.metrics['turns']} turns)"]
         for c in self.checks:
             measured = "-" if c.measured_sec is None else f"{c.measured_sec:.3f}s"
             lines.append(f"  {'ok  ' if c.passed else 'FAIL'} {c.name:<17} "
                          f"{measured:>8} (limit {c.limit_sec:.3f}s)")
+        if self.not_judged:
+            lines.append(f"  {self.not_judged}")
         p50 = self.metrics.get("response_latency_p50_sec")
         if p50 is not None:
             lines.append(f"  response latency p50 {p50:.3f}s, max "
@@ -180,6 +203,8 @@ class TurnTakingReport:
             "label": self.label,
             "duration_sec": self.duration_sec,
             "passed": self.passed,
+            # Only when set: the report of a clear recording is unchanged.
+            **({"not_judged": self.not_judged} if self.not_judged else {}),
             "checks": [c.to_dict() for c in self.checks],
             "metrics": dict(self.metrics),
             "response_latencies": list(self.response_latencies),
@@ -214,8 +239,9 @@ def _resolve_limits(overrides: Dict[str, Optional[float]]) -> Dict[str, Optional
             raise TypeError(f"unknown turn-taking limit {key!r}; "
                             f"known: {', '.join(sorted(DEFAULT_LIMITS))}")
         if value is not None:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-                raise ValueError(f"{key} must be a non-negative number of seconds; got {value!r}")
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or value < 0 or not math.isfinite(value)):
+                raise ValueError(f"{key} must be a non-negative finite number of seconds; got {value!r}")
             value = float(value)
         limits[key] = value
     return limits
@@ -261,7 +287,8 @@ def write_stereo_wav(
     parent = os.path.dirname(p)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with wave.open(p, "wb") as wf:
+    # Open first: a failed open can leave Wave_write only partially initialized.
+    with open(p, "wb") as stream, wave.open(stream, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
         wf.setframerate(int(sample_rate))
@@ -282,7 +309,10 @@ def check_recording(
 ) -> TurnTakingReport:
     """Measure one two-channel recording (caller ch0, agent ch1) and return a
     :class:`TurnTakingReport`. Pass ``None`` for a limit to report that check
-    without gating on it. Never asserts; call ``.assert_ok()`` for that."""
+    without gating on it. Never asserts; call ``.assert_ok()`` for that. A
+    recording too unclear to judge never passes: ``.not_judged`` says why, and
+    one in which nothing was found raises :class:`NotJudgedError`, a
+    ``ValueError`` with the report in ``.report``."""
     from . import scan as _scan
     from . import trust as _trust
     from ._engine.score import ScoreConfig
@@ -312,9 +342,6 @@ def check_recording(
     # Pass 1: the scanner at its default reportable-gap floor, exactly the
     # walk `hotato check` runs, so incidents match the autopsy report.
     scan = _scan.scan_recording(p, cfg=cfg)
-    if not scan["candidates"] and not scan["signal_check"]["judged"]:
-        # Nothing was found because nothing could be heard: not a pass.
-        raise ValueError(f"{p!r}: {scan['signal_check']['message']}")
     # Pass 2: every caller turn end with its response gap (a floor of one
     # hop), read ONLY for the per-turn response latency list.
     hop = cfg.hop_ms / 1000.0
@@ -341,7 +368,10 @@ def check_recording(
         if kind == "agent_start_during_caller":
             talk_over.append((float(d.get("overlap_sec") or 0.0), t, inc["detail"]))
         elif kind == "overlap_while_agent_talking":
-            if not r.get("went_silent_within_search"):
+            # A pause the agent talked on after is a warning in `hotato check`,
+            # often a late stop with a quick answer, so it fails no test here.
+            if (not r.get("went_silent_within_search")
+                    and r.get("paused_and_went_on_sec") is None):
                 barge_in.append((float(d.get("overlap_sec") or 0.0), t, inc["detail"]))
         elif kind == "long_response_gap":
             gap = float(d.get("gap_sec") or 0.0)
@@ -413,11 +443,16 @@ def check_recording(
         "incident_count": len(incidents),
         "critical_count": sum(1 for i in incidents if i["severity"] == "CRITICAL"),
     }
-    return TurnTakingReport(
+    report = TurnTakingReport(
         source=p, duration_sec=round(duration, 3), checks=checks,
         metrics=metrics, incidents=incidents, response_latencies=latencies,
         unbounded_gaps=unbounded, label=label,
+        not_judged=scan["signal_check"]["message"],
     )
+    if report.not_judged and not scan["candidates"]:
+        # Nothing was found because nothing could be heard: not a pass.
+        raise NotJudgedError(f"{p!r}: {report.not_judged}", report)
+    return report
 
 
 def check_tracks(

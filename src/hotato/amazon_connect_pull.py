@@ -16,9 +16,9 @@ this build):
     the LEFT channel and the agent on the RIGHT; on an IVR recording the
     customer is on the RIGHT and the system prompts on the LEFT.
 
-hotato's channel order is caller on channel 0 (left), agent on channel 1
-(right), which matches an agent-interaction recording. For an IVR / bot
-recording, score with ``--caller-channel 1 --agent-channel 0``.
+An explicit recording kind sets the channel order. If it is missing or
+ambiguous, listen to the file and set ``--caller-channel left`` (agent
+interaction) or ``--caller-channel right`` (IVR).
 
 Every request is signed with AWS Signature Version 4 (stdlib ``hmac``), the
 recording is fetched with an S3 ``GetObject`` signed the same way, and the
@@ -141,14 +141,14 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
 
     end = time.time()
     start = since if since is not None else end - _DEFAULT_WINDOW_SEC
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     token = None
     for _ in range(100):  # hard bound on pages
         body: Dict[str, Any] = {
             "InstanceId": creds["instance_id"],
             "TimeRange": {"Type": "INITIATION_TIMESTAMP", "StartTime": int(start),
                           "EndTime": int(end)},
-            "MaxResults": max(1, min(int(limit) - len(out), 100)),
+            "MaxResults": 100,  # contacts of every channel; only the voice ones are kept
         }
         if token:
             body["NextToken"] = token
@@ -161,11 +161,15 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
                 continue
             if c.get("Channel") not in (None, "VOICE"):
                 continue
-            out.append({"id": str(c["Id"]), "created": _cap._as_epoch(c.get("InitiationTimestamp"))})
+            ident = str(c["Id"])
+            created = _cap._as_epoch(c.get("InitiationTimestamp"))
+            by_id.setdefault(ident, {"id": ident, "created": created})
         token = data.get("NextToken")
-        if len(out) >= limit or not rows or not isinstance(token, str) or not token:
+        if len(by_id) >= limit or not rows or not isinstance(token, str) or not token:
             break
-    return out
+    else:
+        _cap._page_limit_note(STACK, 100, len(by_id))
+    return list(by_id.values())
 
 
 def describe_contact(ident: str, creds: dict) -> dict:
@@ -211,17 +215,27 @@ def fetch(ident: str, creds: dict, out_path: Optional[str] = None, *,
           allow_mono: bool = False, timeout: int = 60) -> str:
     from . import capture as _cap
 
-    bucket, key = split_location(pick_recording(describe_contact(ident, creds))["Location"])
+    contact = describe_contact(ident, creds)
+    rec = pick_recording(contact)
+    bucket, key = split_location(rec["Location"])
     region, path = _region(creds), quote(key, safe="/-_.~")
     # A bucket name with a dot does not match the *.s3 wildcard certificate as a
     # virtual host, so it is addressed path-style.
     url = (f"https://s3.{region}.amazonaws.com/{bucket}/{path}" if "." in bucket
            else f"https://{bucket}.s3.{region}.amazonaws.com/{path}")
     dest = _cap._out_wav(out_path, "hotato-amazon-connect-")
-    return _cap._download(
+    downloaded = _cap._download(
         url, dest, headers=_sign(creds, "GET", url, "s3"), timeout=max(timeout, 120),
         validate=None if allow_mono else (
             lambda tmp: _cap._require_two_channels(tmp, "Amazon Connect (S3 recording)")))
+    # A second DescribeContact can return a different first recording after
+    # a transfer. Keep only the projected record from this exact snapshot.
+    record = to_call_record({**contact, "Id": ident}, audio_path=str(downloaded))
+    if allow_mono and _cap._wav_channels(downloaded) == 1:
+        record["audio"].update(channels="mono", caller_channel=None, agent_channel=None)
+    path = _cap._RecordingPath(downloaded, record["audio"]["caller_channel"])
+    path.record = record
+    return path
 
 
 def to_call_record(contact: dict, *, audio_path: Optional[str] = None) -> dict:
@@ -244,7 +258,7 @@ def to_call_record(contact: dict, *, audio_path: Optional[str] = None) -> dict:
         v = d.get(k)
         return v.strip() if isinstance(v, str) and v.strip() else None
 
-    return build_call_record(
+    record = build_call_record(
         stack=STACK, call_id=cid, authority="provider_reported",
         agent_id=_s(agent, "Id"), status=None, started_at=iso_utc(start),
         duration_sec=round(end - start, 3) if start is not None and end is not None
@@ -254,6 +268,16 @@ def to_call_record(contact: dict, *, audio_path: Optional[str] = None) -> dict:
                   "initiation_method": _s(contact, "InitiationMethod"),
                   "recording_participant_type": _s(rec, "ParticipantType")},
     )
+    # Amazon Connect Administrator Guide, "When, what, and where for contact
+    # recordings": customer left for agent interactions, right for IVR.
+    # https://docs.aws.amazon.com/connect/latest/adminguide/about-recording-behavior.html
+    # Less certain which API versions expose an explicit IVR label. Never
+    # infer IVR from absence of AgentInfo, SYSTEM, or the contact as a whole.
+    kind = _s(rec, "ParticipantType")
+    caller = {"AGENT": 0, "IVR": 1}.get(kind)
+    record["audio"].update(caller_channel=caller,
+                           agent_channel=None if caller is None else 1 - caller)
+    return record
 
 
 def call_record(ident: str, creds: dict, audio_path: Optional[str]) -> dict:

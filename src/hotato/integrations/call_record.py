@@ -24,7 +24,9 @@ one shape:
 --transcript`` already reads, nested under ``transcript``, so the record file
 can be passed to it directly. ``role`` is ``"caller"`` or ``"agent"``;
 ``start``/``end`` are seconds into the call, or ``null`` when the provider did
-not report them. Nothing here is measured by hotato: every value is copied or
+not report them. A segment can also carry ``reported_by_platform``: what the
+provider says about that turn (``interrupted``, ``original_message``,
+``ignored_as_backchannel``), where it says anything. Nothing here is measured by hotato: every value is copied or
 mapped from what the provider or event log reported.
 
 Stdlib only; no network.
@@ -56,7 +58,10 @@ def number(value: Any) -> Optional[float]:
     """A finite int/float as float, else ``None`` (bools are not numbers)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:  # an integer with hundreds of digits
+        return None
     if v != v or v in (float("inf"), float("-inf")):
         return None
     return v

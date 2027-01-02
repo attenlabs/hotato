@@ -33,6 +33,14 @@ TOOL_NAMES = CORE_TOOL_NAMES + mcp_tools.AGENT_TOOL_NAMES
 
 _EXITS = ("Exit codes: 0 pass, 1 a failure was found (a result, not a tool error), "
           "2 refused or bad input (isError; the stderr field says why).")
+#: ``check`` and ``scan`` list findings: without a gate option they exit 0 on any.
+_FINDING_EXITS = (
+    "Exit codes: 0 means the check ran, NOT that the call is fine: read `incidents`. "
+    "A recording that was refused (`counts.refused`) or not judged (`signal_check.judged` "
+    "false; for a folder `calls[].judged` false) is unknown, not clean. 1 with %s, 2 refused "
+    "or bad input (isError; the stderr field says why).")
+#: ``pin`` and ``init`` write files.
+_DONE_EXITS = _EXITS.replace("0 pass", "0 done, which says nothing about the agent")
 
 #: tool -> (description, {property: (flag, json type, description)}).
 #: A flag of "" is the command's positional argument. Enums come from the
@@ -50,7 +58,8 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "sharing. Start with demo=true to see a finding on a "
         "bundled call. Needs a two-channel recording (caller on one channel, "
         "agent on the other) for talk-over; mono gets dead air and gaps only. "
-        "With platform set, each incident carries the setting to check. " + _EXITS,
+        "With platform set, a possible channel swap delays setting advice "
+        "until you confirm caller_channel. " + _FINDING_EXITS % "fail_on, or when a moment named with --onset fails",
         {
             "recording": ("", "string", "path to a call recording (WAV; FLAC, MP3 and "
                           "others through ffmpeg) or a folder of them"),
@@ -85,7 +94,7 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "worst calls, per-category counts and each call's eligible `pin_refs`. "
         "demo=true with from=vapi runs on bundled calls with no key and no network. "
         "Platform pulls read the API key from the environment (VAPI_API_KEY, "
-        "RETELL_API_KEY, TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN). " + _EXITS,
+        "RETELL_API_KEY, TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN). " + _FINDING_EXITS % "fail_on_worse",
         {
             "directory": ("", "string", "a folder of call recordings"),
             "from": ("--from", "string", "pull recent calls from this platform "
@@ -109,7 +118,7 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "limits), so `prove` holds it red in CI until the agent is fixed. ref is "
         "the autopsy id `check` returned (apx-<id> for the top critical barge-in or talk-over, "
         "apx-<id>#<rank> for a row with eligible_actions.pin). Run it in the same directory as the check, or "
-        "pass from. " + _EXITS,
+        "pass from. " + _DONE_EXITS,
         {
             "ref": ("", "string", "apx-<id> or apx-<id>#<rank>, as check printed it"),
             "expect": ("--expect", "string", "yield: the agent should have stopped "
@@ -148,7 +157,7 @@ _SPECS: Dict[str, Tuple[str, Dict[str, Tuple[str, str, str]]]] = {
         "contracts/. dry_run=true lists the files and writes nothing. Existing "
         "files are never overwritten unless force. subcommand=ci with system "
         "writes the same gate for GitLab, Jenkins, Azure Pipelines or CircleCI; "
-        "subcommand=starter writes a whole starter kit. " + _EXITS,
+        "subcommand=starter writes a whole starter kit. " + _DONE_EXITS,
         {
             "subcommand": ("", "string", "starter or ci; leave out for the default "
                            "wiring"),
@@ -359,10 +368,17 @@ def run_argv(argv: List[str]) -> dict:
         elif code == 2 and not (isinstance(result, dict) and result.get("incidents") is not None
                                 and result.get("kind") in ("autopsy", "scan-folder")):
             message = "Check failed. Use one readable recording or demo=true; check the options locally."
-            if isinstance(result, dict) and "cross-channel leakage" in str(result.get("message")):
-                from .trust import LEAKAGE_REASON
+            told = str(result.get("message")) if isinstance(result, dict) else ""
+            from .trust import LEAKAGE_REASON, NO_SPEECH_REASONS
 
+            # Only our own fixed sentences: the full message names a local path.
+            if "cross-channel leakage" in told:
                 message = f"Not judged: {LEAKAGE_REASON}."
+            else:
+                for reason in NO_SPEECH_REASONS.values():
+                    if f" is NOT SCORABLE: {reason}." in told:
+                        message = (f"Not judged: {reason}. Verify the channel mapping "
+                                   "or export the two channels again.")
             if isinstance(result, dict) and result.get("error_code"):
                 payload["result"] = dict(result, message=message)
             payload["stderr"] = message

@@ -69,7 +69,7 @@ _WHY_HOLD = ("Created from a real call moment. The label says the agent "
 
 
 def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel,
-                   aligned=False):
+                   aligned=False, lazy=False):
     """Resolve the input form into (caller_samples, agent_samples,
     sample_rate, source_name). Malformed input raises ValueError (exit 2)."""
     if stereo and (caller or agent):
@@ -78,7 +78,17 @@ def _load_channels(*, stereo, caller, agent, caller_channel, agent_channel,
             "and --agent FILE, not both forms at once"
         )
     if stereo:
-        signal = _read_wav(stereo)
+        if lazy:
+            # Keep source length for the onset/clip arithmetic below, but
+            # decode only the slices that will actually be written.
+            from ._engine.audio import Signal
+            from .trust import _ChannelView, _LazyChannels, _validated_shape
+
+            channels, rate, count = _validated_shape(stereo)
+            reader = _LazyChannels(stereo, caller_channel, agent_channel, count)
+            signal = Signal(rate, [_ChannelView(reader, i) for i in range(channels)])
+        else:
+            signal = _read_wav(stereo)
         if signal.num_channels < 2:
             raise ValueError(
                 "--stereo file has one channel; a single mixed mono call is "
@@ -267,7 +277,7 @@ def create_fixture(
     caller_samples, agent_samples, sample_rate, source = _load_channels(
         stereo=stereo, caller=caller, agent=agent,
         caller_channel=caller_channel, agent_channel=agent_channel,
-        aligned=aligned,
+        aligned=aligned, lazy=not no_clip,
     )
     n = min(len(caller_samples), len(agent_samples))
     duration = n / sample_rate

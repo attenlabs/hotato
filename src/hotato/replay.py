@@ -70,10 +70,12 @@ import json
 import os
 import queue
 import re
+import secrets
 import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import threading
 import time
 import wave
@@ -102,6 +104,8 @@ DEFAULT_TIMEOUT_SEC = 10.0
 DEFAULT_START_TIMEOUT_SEC = 60.0
 _ALLOWED_FRAME_MS = (10, 20, 40, 60)
 _STDERR_TAIL_BYTES = 2000
+_EXTRA = "extra bytes on agent stdout; answer each frame once and write logs to stderr"
+_WS_EXTRA = "extra audio from the replay bridge; answer each caller frame once"
 
 
 class ReplayError(RuntimeError):
@@ -114,7 +118,8 @@ _PUBLIC_ERRORS = (
     (("the agent did not answer",),
      "frame timeout; flush one reply per caller frame"),
     (("extra bytes",),
-     "extra stdout bytes; send logs to stderr"),
+     "extra stdout bytes; answer each frame once and send logs to stderr"),
+    ((_WS_EXTRA,), _WS_EXTRA),
     (("the agent failed after", "the agent did not exit",
       "the agent did not close stdout"),
      "agent did not shut down cleanly after the last frame"),
@@ -131,10 +136,16 @@ def public_error(error: str) -> str:
     for starts, words in _PUBLIC_ERRORS:
         if error == words or error.startswith(starts):
             return "replay failed: " + words
-    return "replay failed: no recording scored; check the target and docs/REPLAY.md"
+    return ("replay failed: no recording scored; check the target and "
+            "https://github.com/attenlabs/hotato/blob/main/docs/REPLAY.md")
 
 
 # --- target ------------------------------------------------------------------
+
+def _quote_path(path: str) -> str:
+    """One file argument for _split_command, not for a shell."""
+    return f'"{path}"' if os.name == "nt" else shlex.quote(path)
+
 
 def _split_command(text):
     """Split a cmd: target into argv. POSIX rules everywhere except Windows,
@@ -172,8 +183,8 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
     if spec in ("demo", "demo:fixed", "demo:buggy"):
         # The bundled stand-in agent (hotato.demo_agent), run with the
         # interpreter running hotato now: `demo` and `demo:fixed` yield to
-        # the caller, `demo:buggy` keeps talking. Same as the cmd: form
-        # `hotato pin` prints, without the interpreter path to type.
+        # the caller, `demo:buggy` keeps talking. `hotato pin` prints this
+        # short name, so there is no interpreter path to type.
         from .demo_agent import demo_replay_target
         mode = "--buggy" if spec == "demo:buggy" else "--fixed"
         spec = demo_replay_target(mode)
@@ -242,6 +253,23 @@ def parse_target(spec: str, *, allow_remote: bool = False) -> dict:
         f"ws://host:port/path for a bridge speaking {SCHEMA}; see docs/REPLAY.md.")
 
 
+def is_demo_target(target: dict) -> bool:
+    """Whether a parsed target runs hotato's own stand-in agent. The short names
+    expand to ``python -m hotato.demo_agent``: match that, not text in a command."""
+    argv = list(target.get("argv") or [])
+    if target.get("kind") != "cmd":
+        return False
+    if argv and os.path.basename(argv[0]) == "env":
+        del argv[0]
+    rest = argv[1:]
+    while rest and re.fullmatch(r"-[BEIOPSsuvq]+", rest[0]):  # flags without a value
+        del rest[0]
+    if rest[:2] != ["-m", "hotato.demo_agent"] and rest[:1] != ["-mhotato.demo_agent"]:
+        return False
+    return argv[0] == sys.executable or bool(re.fullmatch(
+        r"python(?:\d+(?:\.\d+)?)?(?:\.exe)?", os.path.basename(argv[0]), re.I))
+
+
 def default_seed(contract_id: str) -> int:
     """A stable per-contract seed: never time- or randomness-derived."""
     digest = hashlib.sha256(("hotato-replay:" + str(contract_id)).encode("utf-8")).digest()
@@ -278,13 +306,43 @@ def _write_stereo(path: str, caller: bytes, agent: bytes, rate: int) -> None:
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    tmp = path + ".tmp"
-    with wave.open(tmp, "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(_interleave(caller, agent))
-    os.replace(tmp, path)
+    tmp = own_path(path)
+    try:
+        with wave.open(tmp, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(_interleave(caller, agent))
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def own_path(path: str) -> str:
+    """A name beside ``path`` that no other run uses. Two runs can write to one
+    folder: each scores its recording under a name of its own and then moves it
+    to ``path``, so neither can score the other's."""
+    return os.path.join(os.path.dirname(path), f".hotato-replay-{secrets.token_hex(8)}.wav")
+
+
+def move_own(own: str, path: str) -> None:
+    """Move a recording from its ``own_path`` to ``path``, if there is one (not
+    when the call broke off). If that fails, no hidden file stays, and the error
+    names ``path``."""
+    if not os.path.exists(own):
+        return
+    try:
+        os.replace(own, path)
+    except OSError as exc:
+        try:
+            os.unlink(own)
+        except OSError:
+            pass
+        raise OSError(exc.errno, exc.strerror, path) from exc
 
 
 def _sha(b: bytes) -> str:
@@ -316,7 +374,6 @@ class _PipeAgent:
         self._timeout = timeout
         # allowed for the first answer, which includes starting the process
         self._next_timeout = start_timeout or timeout
-        self._buf = bytearray()
         self._q: "queue.Queue[Optional[bytes]]" = queue.Queue()
         self._stderr = bytearray()
         try:
@@ -371,6 +428,12 @@ class _PipeAgent:
         self._err_reader.join(timeout=1.0)
 
     def exchange(self, frame: bytes) -> bytes:
+        # Only this thread takes from the queue. What is there before the frame
+        # is sent cannot be the answer to it; None is the end of the output.
+        if not self._q.empty():
+            if self._q.get_nowait() is not None:
+                raise ReplayError(_EXTRA)
+            self._q.put(None)
         try:
             self._proc.stdin.write(frame)
             self._proc.stdin.flush()
@@ -380,7 +443,8 @@ class _PipeAgent:
         need = len(frame)
         allowed, self._next_timeout = self._next_timeout, self._timeout
         deadline = time.monotonic() + allowed
-        while len(self._buf) < need:
+        reply = bytearray()
+        while len(reply) < need:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ReplayError(self._why(
@@ -395,10 +459,10 @@ class _PipeAgent:
                 raise ReplayError(self._why(
                     "the agent process closed its output before the call ended "
                     f"(exit code {self._proc.poll()})"))
-            self._buf += chunk
-        out = bytes(self._buf[:need])
-        del self._buf[:need]
-        return out
+            reply += chunk
+        if len(reply) > need:
+            raise ReplayError(_EXTRA)
+        return bytes(reply)
 
     def close(self, *, check=False) -> None:
         try:
@@ -422,11 +486,10 @@ class _PipeAgent:
                 self._err_reader.join(timeout=1.0)
                 raise ReplayError(self._why(
                     f"the agent failed after the last frame (exit code {self._proc.returncode})"))
-            # Excess output can be in the last read or still in the pipe.
             # Require the reader's EOF marker, not just a momentarily empty queue.
             try:
-                if self._buf or self._q.get(timeout=self._timeout) is not None:
-                    raise ReplayError("extra bytes on agent stdout; write logs to stderr")
+                if self._q.get(timeout=self._timeout) is not None:
+                    raise ReplayError(_EXTRA)
             except queue.Empty:
                 raise ReplayError("the agent did not close stdout") from None
         finally:
@@ -479,12 +542,33 @@ class _WsAgent:
             raise ReplayError(f"the replay bridge reported an error: {str(doc.get('message'))[:300]}")
         return doc
 
+    def _check_extra(self, *, end=False) -> None:
+        # Without frame IDs only data already here before a send is conclusive.
+        # Injected connectors may not support nonblocking lookahead.
+        peek = getattr(self._client, "pending_data_kind", None)
+        while kind := peek() if peek else None:
+            if kind == "binary":
+                raise ReplayError(_WS_EXTRA)
+            msg = self._client.receive()
+            if end:
+                # A bridge may say goodbye after its last answer, in any words:
+                # no audio, no fault. Only an error of its own counts.
+                try:
+                    doc = json.loads(msg.data)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(doc, dict) or doc.get("type") != "error":
+                    continue
+            self._json(msg)  # raises the bridge's own error
+            raise ReplayError("the replay bridge sent an unexpected text message")
+
     def exchange(self, frame: bytes) -> bytes:
         try:
             self._arm()
+            self._check_extra()
             self._client.send_binary(frame)
             msg = self._client.receive()
-        except self._ws_mod.WebSocketError as exc:
+        except (OSError, self._ws_mod.WebSocketError) as exc:
             raise ReplayError(f"the replay bridge connection failed mid-call ({exc})") from exc
         if msg.kind != "binary":
             self._json(msg)
@@ -494,11 +578,16 @@ class _WsAgent:
                 f"the replay bridge returned {len(msg.data)} bytes for a {len(frame)}-byte frame")
         return bytes(msg.data)
 
-    def close(self) -> None:
+    def close(self, *, check=False) -> None:
         try:
             self._arm()
+            if check:
+                self._check_extra(end=True)
             self._client.send_text(json.dumps({"schema": SCHEMA, "type": "end"}))
             self._client.close()
+        except ReplayError:
+            self._client.abort()
+            raise
         except Exception:
             try:
                 self._client.abort()
@@ -611,10 +700,7 @@ def replay_call(
             agent_pcm += agent.exchange(frame)
         complete = True
     finally:
-        if target["kind"] == "cmd":
-            agent.close(check=complete)
-        else:
-            agent.close()
+        agent.close(check=complete)
     if echo_used:
         return _finish(out_wav, bytes(sent[:len(caller)]), bytes(agent_pcm), src,
                        target, rate=rate, frame_ms=frame_ms, n_frames=n_frames,

@@ -12,6 +12,8 @@ import datetime as dt
 import math
 from typing import Any, Optional
 
+from ..incident_actions import PIN_FLAGS
+
 TESTRUN_SCHEMA = "hotato.testrun.v1"
 EVENT_SCHEMA = "hotato.monitorevent.v1"
 SEVERITIES = ("info", "low", "medium", "warning", "high", "critical")
@@ -49,7 +51,7 @@ INCIDENT_FAULT_KEY = {"talk-over": "talk-over", "barge-in": "missed-interruption
 METRIC_LABELS = {
     "talk_over_s": "Longest talk-over or missed interruption (s)",
     "dead_air_s": "Longest dead air (s)",
-    "latency_gap_s": "Longest response gap, slow reply or dead air (s)",
+    "latency_gap_s": "Longest slow reply or dead air (s)",
     "critical_count": "Critical faults",
     "warning_count": "Warning faults",
     "incident_count": "Faults and caveats, any severity",
@@ -258,7 +260,9 @@ def validate_event(body: Any, path: str = "$") -> dict:
         ev["incidents"].append({
             "type": _str(inc, "type", ip, max_len=100),
             "severity": _str(inc, "severity", ip, max_len=50),
-            "at_s": _num(inc, "at_s", ip), "detail": _str(inc, "detail", ip)})
+            "at_s": _num(inc, "at_s", ip), "detail": _str(inc, "detail", ip),
+            # whether it may be pinned: without these a refused one is offered
+            **{k: inc[k] for k in PIN_FLAGS if isinstance(inc.get(k), bool)}})
     for i, a in enumerate(_list(o, "alerts_fired", path, max_len=1000)):
         if not isinstance(a, str):
             _fail(f"{path}.alerts_fired[{i}]", "must be a string")

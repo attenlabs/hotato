@@ -100,10 +100,16 @@ def test_frames_csv_suite_covers_every_event(tmp_path):
     assert len(rows) == expected
 
 
-def test_envelope_json_matches_plain_run(tmp_path):
+def test_envelope_json_matches_plain_run(tmp_path, capsys):
     out = tmp_path / "research"
     assert cli._dispatch(["export", "--suite", "barge-in", "--out", str(out)]) == 0
     written = json.loads((out / "envelope.json").read_text(encoding="utf-8"))
+    capsys.readouterr()
+    assert cli._dispatch(["run", "--suite", "barge-in", "--format", "json"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert json.dumps(written, sort_keys=True) == json.dumps(printed, sort_keys=True)
+    # The measured result plus the process status, and nothing else.
+    assert written.pop("process_exit_code") == 0
     assert json.dumps(written, sort_keys=True) == json.dumps(
         run_suite(suite="barge-in"), sort_keys=True)
 

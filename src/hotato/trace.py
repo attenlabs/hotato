@@ -10,7 +10,7 @@ proves root cause; it renders findings alongside an explicit "does not prove
 root cause" note and an "Unknowns" line whenever a client-side playout trace
 was not attached (see ``_findings_lines``).
 
-Three commands, per ``docs/TRACE.md`` / ``docs/OTEL.md``:
+Three commands (span names: ``docs/OTEL-VOICE-CONVENTIONS.md``):
 
 * ``trace ingest --otel FILE --out voice_trace.jsonl`` parses an OTel-flavored
   source into ``hotato.voice_trace.v1`` and writes it as JSONL (one meta line,
@@ -55,6 +55,7 @@ from . import otel_dialects as _dialects
 from . import otel_voice as _otel_voice
 from . import report as _report
 from . import theme as _theme
+from ._advice import quote_path
 from ._engine.score import ScoreConfig
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
@@ -515,7 +516,8 @@ def _parse_bridge_jsonl(text: str, *, include_text: bool = False) -> tuple:
     if not spans:
         raise ValueError(
             "no spans found in the OTel bridge JSONL (every line looked "
-            "like a meta/resource line); see docs/OTEL.md for the shape"
+            "like a meta/resource line). A span is one JSON object per line "
+            "with a \"type\"; hotato/schema/voice_trace.v1.json lists the fields"
         )
     return spans, resource, call_id
 
@@ -606,8 +608,8 @@ def parse_otel_source(otel_path: str, *, include_text: bool = False) -> dict:
         # a clear refusal, never a traceback.
         raise ValueError(
             f"{otel_path!r} is not a recognized OTel shape (expected a "
-            "resourceSpans export or hotato's bridge JSONL; see "
-            f"docs/OTEL.md): {exc}"
+            "resourceSpans export, see docs/OTEL-VOICE-CONVENTIONS.md, or "
+            f"hotato's bridge JSONL, see hotato/schema/voice_trace.v1.json): {exc}"
         ) from exc
     return {"spans": raw_spans, "resource": resource, "call_id": src_call_id,
             "format": "otel-jsonl-bridge", "dialects": {}, "warnings": [],
@@ -720,7 +722,7 @@ def render_ingest_text(result: dict) -> str:
     for w in vt["source"].get("warnings") or []:
         lines.append(f"  warning: {w}")
     lines.append("next:")
-    lines.append(f"  hotato check CALL.wav --trace {result['path']}")
+    lines.append(f"  hotato check CALL.wav --trace {quote_path(result['path'])}")
     return "\n".join(lines)
 
 

@@ -97,18 +97,21 @@ from that validated fetch, not the raw payload.
 
 For **livekit / pipecat**, the recording lands in *your* infra, so the
 event carries the locator directly: `recording_url` (downloaded) or
-`recording_path` (read locally). A Pipecat event is whatever you emit:
+`recording_path` (read locally). A Pipecat event is whatever you emit, for
+example this `event.json`, saved beside `captured.wav`:
 
 ```json
 { "recording_path": "captured.wav" }
 ```
 
-Or skip the payload entirely with a direct id:
+Vapi and Twilio also take a direct ID instead of an event. A local
+`recording_path` is read only from the directory named in `HOTATO_INGEST_DIR`;
+run the last command in the directory that holds the recording:
 
 ```bash
 hotato ingest --stack vapi   --call-id  <id>   --out candidates.html   # + VAPI_API_KEY
 hotato ingest --stack twilio --recording-sid RE... --format json       # + TWILIO_*
-hotato ingest --stack pipecat --event event.json                        # local file
+HOTATO_INGEST_DIR="$PWD" hotato ingest --stack pipecat --event event.json
 ```
 
 ### Deepgram Voice Agent: the agent's own recording and event log

@@ -593,13 +593,13 @@ def render(
 
     shown_exit = exit_code if exit_code is not None else meta.get("fallback_exit", 2)
     mode = _em.of(doc) if _em else None
-    title = _em.success(mode) if status == "pass" and mode else status.upper()
-    evidence = _em.sentence(mode) if _em else None
+    title = _em.headline(mode) if status == "pass" and mode else status.upper()
+    evidence = _em.sentence(mode) if _em and mode != _em.DEMO else None
     if not _em and isinstance(doc, dict) and doc.get("kind") == "contract-verify":
         if status == "pass":
             title = "CHECKED"
         evidence = "Evidence mode unavailable; do not infer that the agent ran."
-    md: List[str] = [f"## hotato conversation QA: {title}", ""]
+    md: List[str] = [f"## hotato voice agent tests: {title}", ""]
     if evidence:
         md.extend([evidence, ""])
     md.extend(header)

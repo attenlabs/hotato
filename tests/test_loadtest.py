@@ -12,6 +12,8 @@ from jsonschema import Draft7Validator
 from hotato import loadtest
 from hotato.telephony import CallHandle
 
+from ._one import only
+
 
 class FakeClient:
     def __init__(self, *, gate=None, complete_evidence: bool = True):
@@ -401,7 +403,7 @@ def test_verifier_refuses_unlisted_child_file(tmp_path):
         str(tmp_path / "out"),
         client=FakeClient(),
     )
-    child = next((tmp_path / "out" / "calls").iterdir())
+    child = only((tmp_path / "out" / "calls").iterdir())
     (child / "unlisted-secret.txt").write_text("must not verify", encoding="utf-8")
     verification = loadtest.verify(str(tmp_path / "out"))
     assert verification["ok"] is False
@@ -427,7 +429,7 @@ def test_verifier_rehashes_child_and_recomputes_observations(tmp_path):
         slos={"min_lifecycle_completion_rate": 1},
     )
     loadtest.run(str(_write(tmp_path / "plan.json", plan)), str(tmp_path / "out"), client=FakeClient())
-    child = next((tmp_path / "out" / "calls").iterdir())
+    child = only((tmp_path / "out" / "calls").iterdir())
     receipt = child / "create-receipt.json"
     receipt.write_text(receipt.read_text() + " ", encoding="utf-8")
     verdict = loadtest.verify(str(tmp_path / "out"))

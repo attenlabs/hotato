@@ -13,6 +13,7 @@ import argparse
 import os
 import sys
 
+from .._advice import quote_path
 from . import Command
 
 _EXIT = (
@@ -111,7 +112,7 @@ def _scenario_init(args) -> int:
             "agent": args.agent}, indent=2))
     else:
         print(f"wrote a starter conversation-test file: {args.out}")
-        print(f"next: edit it, then hotato scenario validate {args.out}")
+        print(f"next: edit it, then hotato scenario validate {quote_path(args.out)}")
     return 0
 
 
@@ -394,7 +395,7 @@ def _suite_run(args) -> int:
     if not args.agent:
         raise ValueError(
             "suite run needs --agent ID: any name for your agent, written on the report as a "
-            f"label, for example: hotato suite run {args.suite_file} --agent my-agent. It does "
+            f"label, for example: hotato suite run {quote_path(args.suite_file)} --agent my-agent. It does "
             "not contact the agent: the suite plays offline against each scenario's mock agent. "
             "To test a running agent: hotato simulate SCENARIO --chat URL; to check a call you "
             "recorded: hotato check CALL.wav")

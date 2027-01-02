@@ -21,6 +21,7 @@ from hotato import commands, llm, mcp_server, mcp_tools
 from hotato.mcp_tools import build_argv, call
 
 from ._hang import guarded, run_process
+from ._one import only
 from .test_monitor import BARGE, DEAD, Receiver
 from .test_monitor_sessions import _rules, _session
 
@@ -544,7 +545,7 @@ def test_monitor_cycle_trends_alerts_promote_and_pin(chdir):
     assert call("monitor", {"action": "alerts"})["ok"] is True
     plan = call("monitor", {"action": "promote", "out": "contracts"})
     assert plan["ok"] is True and not (chdir / "contracts").exists()
-    call_id = next(iter(os.listdir(chdir / "hotato-monitor" / "events"))).rsplit(".", 1)[0]
+    call_id = only(os.listdir(chdir / "hotato-monitor" / "events")).rsplit(".", 1)[0]
     pinned = call("monitor", {"action": "pin", "call_id": call_id, "out": "contracts"})
     assert pinned["ok"] is True, pinned
     assert (chdir / "contracts").is_dir() and os.listdir(chdir / "contracts")
@@ -1049,3 +1050,12 @@ def test_mcp_session_and_batch_limits(monkeypatch):
     batch, ok, end = _rpc_stream(server, data)
     assert batch['error']['code'] == end['error']['code'] == rpc.INVALID_REQUEST
     assert ok['result'] == {}
+
+
+def test_improve_exit_code_sentence_names_both_missing_trial_verdicts():
+    text = mcp_tools.tool_description(mcp_tools.get_tool("improve"))
+    sentence = text[text.index("Exit codes:"):]
+    assert "not_judged" in sentence
+    assert "no_trials" in sentence
+    assert "read the verdict" in sentence
+    assert "2 refused or bad input" in sentence

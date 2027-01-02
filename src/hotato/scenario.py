@@ -790,7 +790,7 @@ def validate_scenario_doc(doc: Any) -> Dict[str, Any]:
         if kind == "hotato.conversation-test":
             what = (
                 " -- that is a conversation-test file (what `hotato scenario "
-                "init` writes; `hotato test run` consumes it), NOT a simulate "
+                "init` writes; `hotato scenario validate` checks it), NOT a simulate "
                 "scenario"
             )
         elif kind == "hotato.test-case":

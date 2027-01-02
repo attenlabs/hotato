@@ -213,16 +213,16 @@ def test_filters_sort_and_empty_states(app, alice):
         call(pid, "a2", ago(days=19), agent="sales", faults=[("talk-over", 1.0)]),
         call(pid, "b1", ago(days=1), agent="support", faults=[("latency-spike", 1.0)]))
     body = alice.c.get(f"/p/{pid}/issues").text
-    assert body.index("talked over the caller</a>") < body.index("answered late</a>")  # more calls first
+    assert body.index("talked over the caller</a>") < body.index("Silence of 2 to 5 s on the call</a>")  # more calls first
     body = alice.c.get(f"/p/{pid}/issues?sort=recent").text
-    assert body.index("answered late</a>") < body.index("talked over the caller</a>")
+    assert body.index("Silence of 2 to 5 s on the call</a>") < body.index("talked over the caller</a>")
     only = alice.c.get(f"/p/{pid}/issues?agent=a:support").text
-    assert "answered late" in only and "talked over the caller</a>" not in only
+    assert "Silence of 2 to 5 s on the call" in only and "talked over the caller</a>" not in only
     only = alice.c.get(f"/p/{pid}/issues?fault=talk-over").text
-    assert "talked over the caller</a>" in only and "answered late</a>" not in only
+    assert "talked over the caller</a>" in only and "Silence of 2 to 5 s on the call</a>" not in only
     since = (m.utcnow() - dt.timedelta(days=5)).strftime("%Y-%m-%d")
     only = alice.c.get(f"/p/{pid}/issues?since={since}").text
-    assert "answered late</a>" in only and "talked over the caller</a>" not in only
+    assert "Silence of 2 to 5 s on the call</a>" in only and "talked over the caller</a>" not in only
     assert "No issues match these filters" in alice.c.get(
         f"/p/{pid}/issues?fault=dead-air").text
     assert "It was ignored" in alice.c.get(f"/p/{pid}/issues?since=yesterday").text

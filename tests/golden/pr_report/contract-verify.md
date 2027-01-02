@@ -22,7 +22,7 @@ agent   ============XXXXXX............
 = speaking   X both talking (talk-over)   . silent
 ```
 
-FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (add replay-agent / --replay-agent to replay the pinned caller against it).
+FROZEN CLIP: this result re-scored the stored clip. It did not test the current agent (hotato prove --replay-agent, or replay-agent in the GitHub Action, replays the pinned caller against it).
 
 ### Compared with the base branch (`main`)
 

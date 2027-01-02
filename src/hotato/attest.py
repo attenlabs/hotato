@@ -46,6 +46,7 @@ from typing import Optional, Tuple
 
 from . import __version__
 from .errors import open_regular as _open_regular
+from .pause import PAUSE_TAIL_SEC
 
 SCHEMA_VERSION = "1"
 STATEMENT = "hotato contract canonical identity digest v1"
@@ -63,7 +64,10 @@ DEFAULT_SCORER_CONFIG_MARKER = "default-score-config"
 # Default config plus the pause rule (pause.py). A two-channel contract created
 # since that rule carries this marker; any other contract keeps the reading it
 # was pinned under.
-PAUSE_RULE_SCORER_CONFIG_MARKER = "default-score-config+pause-rule-0.70"
+PAUSE_RULE_SCORER_CONFIG_MARKER = "default-score-config+pause-rule-0.70+caller-tail-0.20"
+# The same rule as 2.11.1 had it: any caller sound at the agent's return, even
+# the end of a word, meant a caller still talking.
+PAUSE_RULE_NO_TAIL_SCORER_CONFIG_MARKER = "default-score-config+pause-rule-0.70"
 
 
 def _now_iso() -> str:
@@ -109,7 +113,35 @@ def _scorer_config_marker(contract: dict) -> str:
 def short_pauses_yield(contract: dict) -> bool:
     """Whether this contract was pinned before the pause rule, when any short
     agent silence near the caller counted as a yield."""
-    return _scorer_config_marker(contract) != PAUSE_RULE_SCORER_CONFIG_MARKER
+    return _scorer_config_marker(contract) not in (
+        PAUSE_RULE_SCORER_CONFIG_MARKER, PAUSE_RULE_NO_TAIL_SCORER_CONFIG_MARKER)
+
+
+class UnknownRule(ValueError):
+    """A newer hotato saved this contract. The text is fixed: safe in a proof."""
+
+
+def require_known_rule(contract: dict) -> None:
+    """Raise :class:`UnknownRule` for a contract that names a timing rule this version
+    does not know. A later hotato saved it, so any reading here would be a guess.
+    An edited contract is left to the digest check, which fails it as tampered."""
+    if _scorer_config_marker(contract) in (
+            DEFAULT_SCORER_CONFIG_MARKER, PAUSE_RULE_SCORER_CONFIG_MARKER,
+            PAUSE_RULE_NO_TAIL_SCORER_CONFIG_MARKER):
+        return
+    if assess_contract(contract)["authenticity"] == "tampered":
+        return
+    raise UnknownRule(
+        "a saved test was made by a newer hotato and uses a timing rule that this "
+        "version does not know. No verdict was given. Update hotato here, then run "
+        "this again")
+
+
+def pause_tail_sec(contract: dict) -> float:
+    """How long the caller's last sound may still run when the agent comes back
+    from a pause, by the rule this contract was pinned under."""
+    old = _scorer_config_marker(contract) == PAUSE_RULE_NO_TAIL_SCORER_CONFIG_MARKER
+    return 0.0 if old else PAUSE_TAIL_SEC
 
 
 def canonical_contract_digest(contract: dict) -> Tuple[str, list]:
@@ -456,7 +488,11 @@ __all__ = [
     "ATTEST_KEY_FILE",
     "DEFAULT_SCORER_CONFIG_MARKER",
     "PAUSE_RULE_SCORER_CONFIG_MARKER",
+    "PAUSE_RULE_NO_TAIL_SCORER_CONFIG_MARKER",
     "short_pauses_yield",
+    "UnknownRule",
+    "require_known_rule",
+    "pause_tail_sec",
     "canonical_json",
     "canonical_contract_digest",
     "sign",

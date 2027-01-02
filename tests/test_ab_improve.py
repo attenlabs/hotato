@@ -145,6 +145,16 @@ def test_ab_labels_tell_two_versions_of_one_command_apart(contracts, tmp_path, c
 
 # ---- the before/after page ------------------------------------------------------
 
+@pytest.mark.parametrize("variants", [0, 3])
+def test_the_interval_is_called_too_sure_only_with_variants(monkeypatch, tmp_path, variants):
+    """The variants of one call are not calls of their own."""
+    monkeypatch.setattr(ab, "collect_trials", lambda *a, **k: {"c": True, "d": False})
+    (tmp_path / "c").mkdir()
+    res = ab.run_ab(str(tmp_path / "c"), _agent("buggy"), _agent("fixed"), variants=variants, out_dir=str(tmp_path / "o"))
+    for text in (ab.render_text(res), ab.render_md(res), res["note"]):
+        assert text.count(ab.VARIANTS_NOTE) == (1 if variants else 0)
+
+
 def _one_pin(tmp_path):
     wav = _write_stereo(tmp_path / "private-call-name.wav", [(2.0, 4.0)], [(0.3, 5.5)])
     out = tmp_path / "one"
@@ -220,6 +230,30 @@ def test_ab_and_its_page_agree_on_an_altered_pin(tmp_path, capsys):
     said = ("looks at timing only. Pinned calls it counts as held although a usable result is missing "
             "or another saved check failed: 1 for B.")
     assert said in ab.render_text(res) and said in ab.render_md(res)
+
+
+def test_ab_leaves_out_a_call_whose_pin_changed_between_the_two_runs(tmp_path, monkeypatch, capsys):
+    pins, real, runs = _one_pin(tmp_path), ab.collect_trials, []
+    f, = (os.path.join(d, "contract.json") for d, _, names in os.walk(pins) if "contract.json" in names)
+
+    def edit_after_the_first(*args, **kw):
+        out = real(*args, **kw)
+        if not runs:
+            doc = json.loads(open(f, encoding="utf-8").read())
+            doc["policy"]["pass_conditions"]["max_time_to_yield_sec"] = 9.0
+            with open(f, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+        runs.append(dict(out))
+        return out
+
+    monkeypatch.setattr(ab, "collect_trials", edit_after_the_first)
+    capsys.readouterr()
+    assert cli.main(["ab", "--contracts", pins, "--agent-a", _agent("buggy"), "--agent-b", _agent("fixed"),
+                     "--out", str(tmp_path / "o"), "--format", "json"]) == 2
+    res = json.loads(capsys.readouterr().out)
+    assert [list(r.values()) for r in runs] == [[False], [True]]
+    assert res["verdict"] == "no_trials" and [(t["a"], t["b"]) for t in res["trial_results"]] == [(None, None)]
+    assert "pair: the pin was altered between the two runs" in res["not_judged"]
 
 
 def test_ab_says_nothing_about_timing_when_the_pass_rate_and_the_page_agree():
@@ -665,3 +699,15 @@ def test_a_cmd_proposer_keeps_windows_backslashes(monkeypatch):
     monkeypatch.setattr(replay.os, "name", "nt")
     improve.cmd_proposer(r'"C:\Py 3\python.exe" C:\a\prop.py')({"config": "{}"})
     assert seen == [[r"C:\Py 3\python.exe", r"C:\a\prop.py"]]
+
+
+def test_ab_help_explains_exit_codes(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["ab", "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Without --fail-on-worse, 0 only means the comparison ran" in help_text
+    assert "read the verdict" in help_text
+    assert "2 = unusable input" in help_text
+    assert "unjudged recordings could change the answer" in help_text
+    assert "with --fail-on-worse, an agent did not complete its calls" in help_text

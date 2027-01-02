@@ -8,6 +8,7 @@ import os
 import pytest
 
 from hotato import cli
+from hotato._advice import quote_path
 
 
 def _refused(argv):
@@ -61,7 +62,7 @@ def test_bare_recording_offers_check(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "my call.wav").write_bytes(b"x")
     _refused(["my call.wav"])
-    assert "hotato check 'my call.wav'" in capsys.readouterr().err
+    assert f"hotato check {quote_path('my call.wav')}" in capsys.readouterr().err
 
 
 def test_unknown_command_in_json(capsys):

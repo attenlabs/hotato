@@ -90,6 +90,59 @@ def test_parse_assertions_yaml_accepts_equivalent_json():
     assert doc["assertions"][0]["regex"] == "hello"
 
 
+def test_parse_assertions_yaml_accepts_a_list_level_with_its_key():
+    # What yaml.safe_dump and many editors write: "-" stands under the key.
+    text = """\
+version: 1
+assertions:
+- id: disclosure
+  kind: phrase
+  regex: recorded for quality
+- id: tool-order
+  kind: tool_call
+  require_order:
+  - verify_identity
+  - issue_refund
+  never_before:
+    tool: issue_refund
+    until: verify_identity
+"""
+    doc = A.parse_assertions_yaml(text)
+    assert doc == {
+        "version": 1,
+        "assertions": [
+            {"id": "disclosure", "kind": "phrase", "regex": "recorded for quality"},
+            {
+                "id": "tool-order",
+                "kind": "tool_call",
+                "require_order": ["verify_identity", "issue_refund"],
+                "never_before": {"tool": "issue_refund", "until": "verify_identity"},
+            },
+        ],
+    }
+    A.validate_assertions_doc(doc)
+
+
+@pytest.mark.parametrize("text, expected", [
+    # The list ends at the next key of the same mapping.
+    ("a:\n- x\n- y\nb: 1\n", {"a": ["x", "y"], "b": 1}),
+    ("- a:\n  - x\n  b: 1\n- c\n", [{"a": ["x"], "b": 1}, "c"]),
+    # Also when that list belongs to a later key of a list item.
+    ("- k: 1\n  a:\n  - x\n- c\n", [{"k": 1, "a": ["x"]}, "c"]),
+    # A key without a value stays empty; the outer list goes on.
+    ("- a:\n- b:\n", [{"a": None}, {"b": None}]),
+    ("a:\nb: 1\n", {"a": None, "b": 1}),
+])
+def test_parse_assertions_yaml_list_level_with_its_key_ends(text, expected):
+    assert A.parse_assertions_yaml(text) == expected
+
+
+@pytest.mark.parametrize("text", ["a: 1\n- x\n", "a:\n  - x\n- y\n"])
+def test_parse_assertions_yaml_still_rejects_a_stray_list(text):
+    with pytest.raises(ValueError, match="unexpected indentation"):
+        A.parse_assertions_yaml(text)
+
+
 def test_parse_assertions_yaml_rejects_tabs():
     with pytest.raises(ValueError, match="tab"):
         A.parse_assertions_yaml("version: 1\n\tassertions: []\n")
@@ -151,6 +204,33 @@ def test_forbidden_phrase_with_an_apostrophe_still_fails(regex):
     turns = [{"role": "agent", "text": "Sorry, we don't offer refunds."}]
     env = A.run_assertions(doc, A.build_context(transcript=turns))
     assert env["exit_code"] == 1
+
+
+@pytest.mark.parametrize("text, expected", [
+    # A ":" with no space after it is plain text, as in YAML.
+    ("- http://x.y", ["http://x.y"]),
+    ("- see http://x.y  # note", ["see http://x.y"]),
+    ("- a:b", ["a:b"]),
+    ("urls:\n  - https://x.y:8080/a", {"urls": ["https://x.y:8080/a"]}),
+    # A flow mapping as a list item is not split on its first ":".
+    ("- {id: a, url: http://x.y}", [{"id": "a", "url": "http://x.y"}]),
+    # These are still mappings.
+    ("- url: http://x.y\n  id: a", [{"url": "http://x.y", "id": "a"}]),
+    ("- http://x.y: up", [{"http://x.y": "up"}]),
+    ("- url:\n    - http://x.y", [{"url": ["http://x.y"]}]),
+    ("http://x.y: up", {"http://x.y": "up"}),
+])
+def test_parse_assertions_yaml_colon_inside_text(text, expected):
+    assert A.parse_assertions_yaml(text + "\n") == expected
+
+
+@pytest.mark.parametrize("text, line", [
+    ("version: 1\nid:foo\n", 2),
+    ("- id: a\n  url:x\n", 2),
+])
+def test_parse_assertions_yaml_refuses_a_key_without_a_space(text, line):
+    with pytest.raises(ValueError, match=f"line {line}: expected 'key: value'"):
+        A.parse_assertions_yaml(text)
 
 
 def test_parse_assertions_yaml_rejects_empty():

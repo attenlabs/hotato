@@ -100,7 +100,7 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
     host = api_host(creds)
     end = time.time()
     start = since if since is not None else end - _DEFAULT_WINDOW_SEC
-    out: List[Dict[str, Any]] = []
+    by_id: Dict[str, Dict[str, Any]] = {}
     page = 1
     # One page size for every page: pageNumber counts in pages of this size,
     # so a smaller last page would re-read rows already listed.
@@ -118,12 +118,15 @@ def list_calls(creds: dict, since: Optional[float], limit: int) -> List[Dict[str
             raise _cap._bad_payload(STACK, "conversations[] array")
         for c in rows:
             if isinstance(c, dict) and c.get("conversationId"):
-                out.append({"id": str(c["conversationId"]),
-                            "created": _cap._as_epoch(c.get("conversationStart"))})
-        if len(out) >= limit or len(rows) < size:
+                ident = str(c["conversationId"])
+                created = _cap._as_epoch(c.get("conversationStart"))
+                by_id.setdefault(ident, {"id": ident, "created": created})
+        if len(by_id) >= limit or len(rows) < size:
             break
         page += 1
-    return out[: int(limit)]
+    else:
+        _cap._page_limit_note(STACK, 100, len(by_id))
+    return list(by_id.values())[: int(limit)]
 
 
 def pick_media_uri(recordings: Any) -> str:

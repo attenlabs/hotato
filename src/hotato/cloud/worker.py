@@ -154,11 +154,10 @@ def run_once(state, *, budget_s: float = DEFAULT_BUDGET_S, phases=PHASES,
 
 
 def main(argv=None) -> int:
-    import argparse
-
+    from .._safe_args import SafeParser
     from .config import ConfigError
 
-    p = argparse.ArgumentParser(prog="python -m hotato.cloud worker")
+    p = SafeParser(prog="python -m hotato.cloud worker")
     p.add_argument("--budget-s", type=float, default=DEFAULT_BUDGET_S,
                    help="stop draining test runs after this many seconds")
     p.add_argument("--phase", action="append", choices=PHASES,

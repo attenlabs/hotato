@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://hotato.dev/schema/voice_trace.v1.json",
   "title": "hotato voice trace, schema hotato.voice_trace.v1",
-  "description": "An observability bridge: a timeline of discrete voice-pipeline events (audio activity, TTS cancel/stop, ASR partials, tool calls, ...) attached alongside a failure contract's frame-level timing evidence. Built by `hotato trace ingest --otel` from an OTel-flavored source and written as JSONL (one meta line then one line per span; see docs/TRACE.md). Additive-only: new span types and new fields may appear without a version bump; a consumer must ignore unknown fields and unknown span types. A voice trace is supporting evidence, not a verdict: Hotato does not prove root cause from a trace, only that a pattern of events coincided with the measured timing.",
+  "description": "An observability bridge: a timeline of discrete voice-pipeline events (audio activity, TTS cancel/stop, ASR partials, tool calls, ...) attached alongside a failure contract's frame-level timing evidence. Built by `hotato trace ingest --otel` from an OTel-flavored source and written as JSONL (one meta line then one line per span). Additive-only: new span types and new fields may appear without a version bump; a consumer must ignore unknown fields and unknown span types. A voice trace is supporting evidence, not a verdict: Hotato does not prove root cause from a trace, only that a pattern of events coincided with the measured timing.",
   "type": "object",
   "required": ["schema", "created_at", "created_by", "call_id", "deployment", "spans", "source"],
   "additionalProperties": true,
@@ -38,7 +38,7 @@
       "properties": {
         "format": {
           "type": "string",
-          "description": "How the spans below were parsed from the ingested file: 'otel-json' (a standard OTel resourceSpans export, best-effort span/event flattening) or 'otel-jsonl-bridge' (hotato's own documented per-line span shape; see docs/OTEL.md). Never claims full OTel wire-protocol coverage."
+          "description": "How the spans below were parsed from the ingested file: 'otel-json' (a standard OTel resourceSpans export, best-effort span/event flattening) or 'otel-jsonl-bridge' (hotato's own documented per-line span shape; see the span fields in this schema). Never claims full OTel wire-protocol coverage."
         },
         "input_span_count": { "type": "integer", "minimum": 0 }
       }

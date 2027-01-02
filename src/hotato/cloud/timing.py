@@ -86,7 +86,8 @@ FAULT_WORDS = {
     "talk-over": "The agent talked over the caller",
     "missed-interruption": "The agent kept talking when the caller cut in",
     "dead-air": "Long silence on the call",
-    "slow-reply": "The agent answered late",
+    # one channel shows a silence, not who was waiting: a title true on both
+    "slow-reply": f"Silence of {SLOW_REPLY_S:g} to {DEAD_AIR_S:g} s on the call",
 }
 FAULT_PHRASES = {
     "any": "any fault", "talk-over": "a talk-over", "missed-interruption": "a missed interruption",
@@ -143,7 +144,8 @@ GLOSSARY: Dict[str, Dict[str, Any]] = {
     "slow_reply": {
         "name": "Slow reply", "unit": "", "fault": True, "threshold_s": SLOW_REPLY_S,
         "definition": f"The caller finished and the agent stayed silent for {SLOW_REPLY_S:g} s "
-                      f"up to {DEAD_AIR_S:g} s.",
+                      f"up to {DEAD_AIR_S:g} s. On a one-channel recording: any silence of that "
+                      "length, whoever was to speak next.",
         "how": f"The latency-spike incidents of `hotato check` (gaps of {SLOW_REPLY_S:g} s or "
                f"more, measured from the caller's last sound). A gap of {DEAD_AIR_S:g} s or "
                "more is dead air instead.",
@@ -190,8 +192,10 @@ GLOSSARY: Dict[str, Dict[str, Any]] = {
     },
     "slow_reply_rate": {
         "name": "Slow-reply rate", "unit": "%",
-        "definition": "Slow replies per measured reply.",
-        "how": "Slow replies on calls whose replies were measured, divided by those replies.",
+        "definition": "Share of the measured replies that were slow.",
+        "how": f"Replies that ended a silence of {SLOW_REPLY_S:g} s up to {DEAD_AIR_S:g} s, "
+               "divided by all measured replies. A wait no reply ended is counted as a slow "
+               "reply on its call, not in this rate.",
     },
     "longest_silence": {
         "name": "Longest silence", "unit": "s",
@@ -238,7 +242,7 @@ def fault_of(inc: Dict[str, Any]) -> Optional[str]:
     the four (an echo caveat, or an interruption the agent yielded to)."""
     kind = inc.get("kind_key") or inc.get("type")
     fault = INCIDENT_FAULT.get(str(kind or ""))
-    if fault == MISSED and "agent went silent" in str(inc.get("detail") or ""):
+    if fault == MISSED and _scan.says_yielded(str(inc.get("detail") or "")):
         return None
     return fault
 
@@ -271,7 +275,7 @@ def _events(incidents: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
         except (TypeError, ValueError):
             continue
         size = _size(inc)
-        yielded = kind == "barge-in" and "agent went silent" in str(inc.get("detail") or "")
+        yielded = kind == "barge-in" and _scan.says_yielded(str(inc.get("detail") or ""))
         out.append({"fault": fault_of(inc), "type": kind, "at_s": round(at, 3),
                     "size_s": None if size is None else round(size, 3),
                     "end_s": None if size is None else round(at + size, 3),
@@ -412,9 +416,10 @@ def _replies_for(wav_path: str) -> List[Dict[str, Any]]:
     from .._engine.score import ScoreConfig
 
     cfg = ScoreConfig()
-    rms_c, rms_a, hop, _sr, _dur = _scan.windowed_frame_rms(wav_path, 0, 1, cfg.frame_ms,
-                                                             cfg.hop_ms)
-    td = _view.scan_turn_data(rms_c, rms_a, hop, cfg)
+    rms_c, rms_a, hop, sr, _dur = _scan.windowed_frame_rms(wav_path, 0, 1, cfg.frame_ms,
+                                                            cfg.hop_ms)
+    td = _view.scan_turn_data(rms_c, rms_a, hop, cfg,
+                              _scan.pitch_reader(wav_path, 0, hop, sr))
     values = list(td["reply_times_sec"])
     spans = list(td.get("reply_spans_sec") or [])
     if len(spans) != len(values):
@@ -675,9 +680,11 @@ def summarize(blocks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         return sum(vals) if vals else None
 
     slow = pooled(b.get("slow_reply_count") for b in blocks)
-    # the rate: slow replies on the calls whose replies were measured, per reply
-    slow_measured = pooled(b.get("slow_reply_count") for b in blocks
-                           if b.get("replies") is not None)
+    # the rate: the measured replies that ended a slow-reply gap, per measured
+    # reply. A wait nobody answered is in the count above, never in the rate.
+    slow_measured = sum(1 for b in blocks for r in (b.get("replies") or [])
+                        if r.get("reply_s") is not None and r.get("gap_s") is not None
+                        and SLOW_REPLY_S <= float(r["gap_s"]) < DEAD_AIR_S)
     return {
         "calls": n,
         "calls_with_replies": sum(1 for b in blocks if b.get("replies")) if n else None,
@@ -686,7 +693,7 @@ def summarize(blocks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         "reply_p95_s": _percentile(replies, 0.95),
         "reply_max_s": round(max(replies), 3) if replies else None,
         "slow_reply_count": slow,
-        "slow_reply_rate": (round((slow_measured or 0) / len(replies), 4) if replies else None),
+        "slow_reply_rate": (round(slow_measured / len(replies), 4) if replies else None),
         "talk_over_s": round(talk, 3) if stereo else None,
         "call_minutes": round(minutes, 3) if stereo else None,
         "talk_over_rate": round(talk / minutes, 3) if minutes else None,

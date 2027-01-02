@@ -28,6 +28,7 @@ from hotato import replay_hosted as _hosted
 from hotato import websocket_transport as _ws
 
 from ._hang import guarded
+from ._one import only
 from .test_replay_vapi import (
     ASSISTANT,
     SR,
@@ -147,6 +148,8 @@ class FakeEleven:
         self.base = f"http://127.0.0.1:{self.http.server_address[1]}"
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
 
+    talks = staticmethod(FakeVapi.talks)
+
     def close(self):
         self.http.shutdown()
         self.sock.close()
@@ -202,8 +205,7 @@ class FakeEleven:
                 for j in range(80):
                     audio(chunk(j))
             elif self.mode in ("fixed", "buggy", "late", "ping", "reuse", "greeting") \
-                    and 10 <= k < 90 \
-                    and not st["yielded"]:
+                    and self.talks(k, st["yielded"]):
                 audio(chunk(k - 10))
 
         # Do not pipeline metadata with the upgrade: wait for the client hello.
@@ -318,7 +320,7 @@ def test_the_new_recording_keeps_the_pinned_caller_and_a_fresh_agent(pinned, tmp
     el_env("fixed")
     assert _verify(pinned, tmp_path) == 0
     rec = _result(capsys)["results"][0]["replay"]
-    src = _replay.read_caller_channel(str(next(pinned.glob("*.hotato")) / "audio" / "event.wav"))
+    src = _replay.read_caller_channel(str(pinned / "barge-el-001.hotato" / "audio" / "event.wav"))
     out = _replay.read_caller_channel(str(tmp_path / "out" / "barge-el-001.wav"))
     assert out["caller"] == src["caller"]
     assert rec["caller_pcm_sha256"] == hashlib.sha256(src["caller"]).hexdigest()
@@ -477,7 +479,7 @@ def test_cap_refuses_before_any_call(pinned, tmp_path, el_env, capsys):
     fake = el_env("fixed")
     both = tmp_path / "two"
     both.mkdir()
-    src = next(pinned.glob("*.hotato"))
+    src = pinned / "barge-el-001.hotato"
     shutil.copytree(src, both / "a.hotato")
     shutil.copytree(src, both / "b.hotato")
     rc = cli.main(["contract", "verify", str(both), "--replay", "--agent", f"elevenlabs:{AGENT}",
@@ -702,7 +704,7 @@ def test_echo_really_reaches_the_agent_and_the_recording(pinned, tmp_path, el_en
 
     from hotato import contract
     fake = el_env("buggy", in_fmt=in_fmt)
-    bundle = Path(contract.discover_bundles(str(pinned))[0])
+    bundle = Path(only(contract.discover_bundles(str(pinned))))
     doc = json.loads((bundle / "contract.json").read_text())
     audio = str(bundle / doc["bundle"]["paths"]["audio"])
     irate = _rate(in_fmt)

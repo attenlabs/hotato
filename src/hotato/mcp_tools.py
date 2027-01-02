@@ -445,13 +445,17 @@ IMPROVE = AgentTool(
     description=(
         "Compare or tune agent versions on your pinned calls. mode=ab replays the same pinned callers (plus "
         "variants caller-timing variants of each) against agent_a and agent_b and returns the pass-rate "
-        "difference with a confidence interval and a verdict: b_better, b_worse or no_difference_detected. "
+        "difference with a confidence interval and a verdict: b_better, b_worse, no_difference_detected (not proof "
+        "that they are equal), or not_judged or no_trials (trials are missing: no answer, not a pass). "
         "mode=tune changes one setting or prompt in config each round (proposer: sweep:KEY=a,b,c, llm for the "
         "local model, or cmd:<command> for your coding agent), reruns the pinned calls and keeps the better "
         "version; it writes improve.patch and the best file, and never edits config or your voice platform. "
         "agent_a and agent_b are written as for prove replay_agent: cmd:<command> or ws://127.0.0.1:PORT/PATH; "
         "agent (mode=tune) is a cmd:<command>, since the loop starts the agent with each candidate config. "
-        "Exit codes: 0 compared or the loop ran, 1 with fail_on_worse, B is worse, 2 refused or bad input."),
+        "Exit codes: 0 compared or the loop ran (also when the verdict is not_judged or no_trials "
+        "without missing results that could change the answer, so read the verdict as well), 1 with "
+        "fail_on_worse, B is worse, 2 refused or bad input, or not_judged/no_trials when missing "
+        "results could change the answer (not_judged results, or excluded trials with fail_on_worse)."),
     annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
     routes={
         "ab": Route(("ab",), {

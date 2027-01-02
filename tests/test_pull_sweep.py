@@ -162,8 +162,15 @@ def test_list_synthflow_single_response_nesting_also_parses(monkeypatch):
 
 def test_list_synthflow_without_model_id_is_clean_error(monkeypatch):
     _install(monkeypatch, {"api.synthflow.ai/v2/calls": b"{}"})
-    with pytest.raises(ValueError, match="model_id"):
+    with pytest.raises(ValueError, match="model_id") as excinfo:
         cap.list_calls("synthflow", {"api_key": "k"}, limit=50)
+    msg = str(excinfo.value)
+    # the suggested command is one `hotato scan` does not refuse: --model-id
+    # belongs to `hotato connect synthflow`, so it is named in full
+    assert "`hotato connect synthflow --model-id MODEL_ID`" in msg
+    assert "SYNTHFLOW_MODEL_ID" in msg
+    assert "--call-id" in msg
+    assert "pass --model-id" not in msg
 
 
 def test_list_millis_parses_histories(monkeypatch):
@@ -347,12 +354,30 @@ def test_capture_elevenlabs_downloads_audio_endpoint(tmp_path, monkeypatch):
     assert seen[0].get_header("Xi-api-key") == "k"
 
 
-def test_capture_synthflow_extracts_recording_url(tmp_path, monkeypatch):
+def test_capture_synthflow_asks_the_recording_endpoint(tmp_path, monkeypatch):
+    # recording_url on the calls endpoints stopped downloading on 14 Dec 2026.
     mono = _mono_bytes(tmp_path)
-    body = {"response": {"response": {"calls": [{"recording_url": "https://m.test/s1.wav"}]}}}
-    _install(monkeypatch, {"/v2/calls/s1": json.dumps(body).encode(), "s1.wav": mono})
-    out = cap.capture_synthflow(call_id="s1", api_key="k", out_path=str(tmp_path / "o.wav"))
+    body = {"url": "https://m.test/s1.wav?sig=x", "expire_at": None}
+    seen = []
+    _install(monkeypatch, {"/v2/calls/s1/recording?format=json": json.dumps(body).encode(),
+                           "s1.wav": mono}, seen)
+    cap.capture_synthflow(call_id="s1", api_key="k", out_path=str(tmp_path / "o.wav"))
     assert (tmp_path / "o.wav").read_bytes() == mono
+    assert seen[0].get_header("Authorization") == "Bearer k"
+    assert seen[1].get_header("Authorization") is None  # never to the storage host
+
+
+def test_capture_synthflow_names_an_mp3_by_its_bytes(tmp_path, monkeypatch):
+    _install(monkeypatch, {"/recording": json.dumps({"url": "https://m.test/a"}).encode(),
+                           "m.test/a": b"ID3\x04rest"})
+    out = cap.capture_synthflow(call_id="s1", api_key="k", out_path=str(tmp_path / "o.wav"))
+    assert out == str(tmp_path / "o.mp3")
+
+
+def test_capture_synthflow_without_a_link_says_so(tmp_path, monkeypatch):
+    _install(monkeypatch, {"/recording": b'{"expire_at": null}'})
+    with pytest.raises(ValueError, match="no recording link for Synthflow call 's1'"):
+        cap.capture_synthflow(call_id="s1", api_key="k", out_path=str(tmp_path / "o.wav"))
 
 
 def test_capture_millis_extracts_recording(tmp_path, monkeypatch):

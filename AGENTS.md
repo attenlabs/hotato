@@ -46,7 +46,7 @@ The same steps with the flags an agent wants:
 hotato check --demo --platform vapi --format json        # see a finding; note its "id"
 hotato check ./call.wav --platform vapi --format json    # your call (or a folder of calls)
 hotato scan --from vapi --since 7d --format json         # or pull recent calls (key from VAPI_API_KEY)
-hotato pin apx-<id> --format json                        # writes contracts/<id>.hotato/
+hotato pin apx-6b6440627a76 --format json                # the demo's "id"; use the one your check printed
 hotato prove --contracts contracts --format json         # exit 1 while the failure holds
 hotato prove --contracts contracts --replay-agent 'cmd:python agent.py'   # test the agent: replay the pinned caller
 hotato init --ci github                                  # CI workflow + a hotato section here
@@ -63,7 +63,8 @@ refreshes only that section, `--no-agents-md` skips it. Other CI systems:
 `scenario`, `judge`, `redteam`, `load`, `improve`, `monitor`, `ui`. A tool is listed only when its command is
 installed. Each takes the command's main flags as JSON (plus `extra_args`; tools that span several commands take an
 `action` or `mode`), runs it locally with `--format json` and returns `{ok, exit_code, command, result, stderr}`;
-`ok` is false only on exit 2. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
+`ok` is false only on exit 2. For `check` and `scan`, `ok` and exit 0 mean that the check ran, not that the call is
+fine: read the incidents, and take a refused or unjudged recording as unknown. Remote targets (`HOTATO_MCP_ALLOW_REMOTE_TARGET=1`), paid phone calls
 (`HOTATO_MCP_ALLOW_TELEPHONY=1`) and alerts (`send_alerts`) stay off until the operator turns them on.
 Commands with no tool: `persona`, `mock`, `judge calibrate`, `monitor test-alert`, `ingest`, `release compare`, `cloud`.
 
@@ -75,7 +76,8 @@ in `src/hotato/schema/output.v1.json`:
 - `check`: `kind` `autopsy` (a folder: `scan-folder`), `id` (the `apx-` id
   `pin` takes), `incidents[]` (kind, `t_sec`, severity, measurements, `fix`),
   `report_path` (a self-contained HTML report).
-- `scan`: `kind` `scan-folder`, `scan` (`--stereo`) or `analyze` (`--from`).
+- `scan`: `kind` `scan-folder` (a folder; `--from` adds `pull`), `scan` (`--stereo`) or `analyze` (`--demo`).
+  A folder has an `scn-` id and `calls[]`, each call with its own `apx-` id.
 - `pin`: `kind` `pin`, `id`, `dir` (the contract bundle), `prove` (the command).
 - `prove`: `schema_version` `hotato.proof.v1`, `overall`, `lanes[]` (each with
   `verdict`, `counts`, and `refusal` when refused).
@@ -83,6 +85,8 @@ in `src/hotato/schema/output.v1.json`:
 
 Exit 2 prints the error shape instead (`src/hotato/schema/error.v1.json`):
 `ok: false`, a stable `error_code` and a `message` that names the next command.
+One exception: when `prove` ran but a lane was refused (for example no usable
+contracts), exit 2 prints the proof itself: `overall` is `inconclusive` and the lane says why.
 
 ## Exit codes
 

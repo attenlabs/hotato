@@ -24,7 +24,7 @@ from sqlalchemy import select  # noqa: E402
 
 from hotato import monitor as mon  # noqa: E402
 from hotato import notify  # noqa: E402
-from hotato.cloud import access, audit, monitoring, web  # noqa: E402
+from hotato.cloud import access, audit, jobs, monitoring, web  # noqa: E402
 from hotato.cloud import db as m  # noqa: E402
 from hotato.cloud.app import create_app  # noqa: E402
 from hotato.cloud.config import Settings  # noqa: E402
@@ -41,9 +41,11 @@ PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
 
 
 def make_app(tmp_path, **kw):
+    # An accepted webhook leaves its fetch job queued. The default runner would ask
+    # the real platform for the call, and again two minutes later in another test.
     return create_app(Settings.from_env(secret=SECRET, database_url="sqlite://",
                                         allow_signup=True, artifact_dir=str(tmp_path / "art"),
-                                        **kw))
+                                        **kw), job_runner=jobs.QueueJobRunner())
 
 
 @pytest.fixture()

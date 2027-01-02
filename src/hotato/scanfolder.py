@@ -80,6 +80,7 @@ from . import autopsy as _autopsy
 from . import channels as _channels
 from .attribution import footer_html as _attribution_footer
 from .errors import open_regular as _open_regular
+from .errors import walk_recordings as _walk_recordings
 from .signal_check import is_judged as _is_judged
 from .signal_check import voices_leak as _voices_leak
 
@@ -159,7 +160,7 @@ def _iter_audio(folder: str) -> List[Tuple[str, str]]:
     walk order -- and therefore every byte of output -- is deterministic
     across runs and machines (the same normalization ``analyze`` uses)."""
     found = []
-    for root, dirs, files in os.walk(folder):
+    for root, dirs, files in _walk_recordings(folder):
         dirs.sort()
         for name in files:
             if name.lower().endswith(AUDIO_EXTS):
@@ -179,7 +180,8 @@ def _file_sha256(path: str) -> str:
 
 
 def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float,
-             caller_channel: int = 0, require_verdict: bool = False) -> str:
+             caller_channel: int = 0, require_verdict: bool = False,
+             withheld: bool = False) -> str:
     """``scn-`` + 12 hex of the sha256 over the sorted (relpath, sha256)
     manifest plus the analysis flags: the same directory content analyzed
     with the same flags gets the same id -- and the same output paths -- on
@@ -190,6 +192,9 @@ def _scan_id(entries: List[Tuple[str, str]], min_gap_sec: float,
         lines.append(f"caller_channel={caller_channel}")
     if require_verdict:
         lines.append("require_verdict=true")
+    if withheld:
+        # The same files with the caller's side named give another result.
+        lines.append("advice_withheld=true")
     h = hashlib.sha256("\n".join(lines).encode("utf-8"))
     return "scn-" + h.hexdigest()[:12]
 
@@ -250,6 +255,14 @@ def _magnitude_text(mag: Optional[dict]) -> str:
 
 # --- the run -----------------------------------------------------------------
 
+def _in_score(call: dict) -> bool:
+    """Whether a call counts in the score. The recurrence rates of this run and
+    of a stored one use the same calls. A run stored before ``judged`` was
+    written counts as judged."""
+    return (bool(call.get("mode")) and call["mode"] != "mono"
+            and bool(call.get("judged", True) or call.get("critical")))
+
+
 def run_scan_folder(
     folder: str,
     *,
@@ -260,6 +273,9 @@ def run_scan_folder(
     channel_explicit: bool = False,
     channel_note: Optional[str] = None,
     require_verdict: bool = False,
+    caller_by_file: Optional[dict] = None,
+    channel_known: bool = False,
+    known_files: Optional[set] = None,
 ) -> Tuple[dict, List[Tuple[dict, str]]]:
     """Run the autopsy engine over every recording under ``folder`` and
     aggregate the incidents into the folder health result.
@@ -287,9 +303,9 @@ def run_scan_folder(
     if not files:
         raise ValueError(
             f"{folder!r} has no call recordings "
-            f"({', '.join('*' + e for e in AUDIO_EXTS)}). Point hotato scan "
-            "at a folder of recordings, or analyze one file with "
-            "hotato check RECORDING."
+            f"({', '.join('*' + e for e in AUDIO_EXTS)}). Choose a folder "
+            "with recordings or check one file with hotato check RECORDING. "
+            "No recording yet? Try hotato check --demo"
         )
 
     manifest: List[Tuple[str, str]] = []
@@ -307,12 +323,20 @@ def run_scan_folder(
             manifest.append((rel, "unreadable"))
             refused.append({"file": rel, "reason": str(exc)})
             continue
+        # A recording whose platform layout differs from the batch keeps its own.
+        caller, agent, note = caller_channel, agent_channel, channel_note
+        own = (caller_by_file or {}).get(os.path.abspath(ap))
+        if own is not None:
+            caller, agent = own, 1 - own
+            note = _channels.platform_why("platform", own)
         try:
             call_result, call_html = _autopsy.run_autopsy(
                 ap, cost_config=_autopsy.share_cost_config(cost_config), min_gap_sec=min_gap_sec,
-                embed_audio=False, hide_source=True, caller_channel=caller_channel,
-                agent_channel=agent_channel, channel_explicit=channel_explicit,
-                channel_note=channel_note, require_verdict=require_verdict)
+                embed_audio=False, hide_source=True, caller_channel=caller,
+                agent_channel=agent, channel_explicit=channel_explicit,
+                channel_known=(channel_known or own is not None
+                               or os.path.abspath(ap) in (known_files or ())),
+                channel_note=note, require_verdict=require_verdict)
         except (ValueError, OSError) as exc:
             refused.append({"file": rel, "reason": str(exc)})
             continue
@@ -343,6 +367,7 @@ def run_scan_folder(
         n_warn = call_result["summary"]["warning"]
         total_crit += n_crit
         total_warn += n_warn
+        mapping = call_result.get("channel_mapping") or {}
         calls.append({
             "source": rel,
             "autopsy_id": call_result["id"],
@@ -350,9 +375,8 @@ def run_scan_folder(
                          if i.get("eligible_actions", {}).get("pin")],
             "mode": call_result["mode"],
             "duration_sec": call_result["duration_sec"],
-            "channel_swap_suspected": bool(
-                ((call_result.get("channel_mapping") or {}).get("swap_check")
-                 or {}).get("suspected")),
+            "channel_swap_suspected": bool((mapping.get("swap_check") or {}).get("suspected")),
+            **({"advice_withheld": mapping["advice_withheld"]} if mapping.get("advice_withheld") else {}),
             "critical": n_crit,
             "warning": n_warn,
             "incidents": call_result["total_incidents"],
@@ -365,6 +389,8 @@ def run_scan_folder(
                               (call_result.get("signal_check") or {}).get("faults") or []],
             "crosstalk": _voices_leak(call_result),
             "short_overlaps": len(call_result.get("short_overlaps") or []),
+            "short_stops": len(call_result.get("short_stops") or []),
+            "pause_starts": len(call_result.get("pause_starts") or []),
             "input_warnings": list(call_result.get("input_warnings") or []),
             # The distinct incident kinds THIS call carries (sorted for
             # determinism): what the recurrence-state check counts
@@ -395,8 +421,7 @@ def run_scan_folder(
     # their own best-effort observations block below.
     # A dual-channel call that could not be judged and holds no critical is
     # neither clean nor bad: it leaves the rate and is listed with its reason.
-    dual_calls = [c for c in calls if c["mode"] != "mono"
-                  and (c["judged"] or c["critical"])]
+    dual_calls = [c for c in calls if _in_score(c)]
     not_judged = [{"file": c["source"], "reason": c["not_judged_reason"]}
                   for c in calls if not c["judged"] and not c["critical"]]
     mono_calls = [c for c in calls if c["mode"] == "mono"]
@@ -494,7 +519,9 @@ def run_scan_folder(
             "source": cost_config["source"],
         }
 
-    scan_id = _scan_id(manifest, min_gap_sec, caller_channel, require_verdict)
+    # Only a channel doubt changes when the same side is explicitly named.
+    scan_id = _scan_id(manifest, min_gap_sec, caller_channel, require_verdict,
+                       any(_channels.assumption(c.get("advice_withheld")) for c in calls))
     used_agent = (0 if caller_channel == 1 else 1) if agent_channel is None \
         else agent_channel
     swapped_files = [c["source"] for c in calls if c["channel_swap_suspected"]]
@@ -545,6 +572,25 @@ def run_scan_folder(
 
 # --- the summary envelope + the prior-run store -------------------------------
 
+def _folder_advice(result: dict) -> str:
+    noisy = [c["source"] for c in result["calls"]
+             if c.get("advice_withheld") == _channels.NOISE_NOTICE]
+    noise = f'{", ".join(noisy)}: {_channels.NOISE_NOTICE}' if noisy else ""
+    affected = [c for c in result["calls"] if _channels.assumption(c.get("advice_withheld"))]
+    if not affected:
+        return noise
+    names = ", ".join(c["source"] for c in affected)
+    notices = {c["advice_withheld"] for c in affected}
+    # One call's figures never stand for another call.
+    notice = notices.pop() if len(notices) == 1 else _channels.withheld_notice(
+        _channels.swap_flag(result["channel_mapping"]["caller_channel"],
+                            result["channel_mapping"]["agent_channel"]),
+        several=any(_channels.TALKS_MOST in n for n in notices))
+    return (f'{names}: {notice}. '
+            f'{_channels.ASSUMPTION}the incident kinds for these calls apply.'
+            + (f" {noise}" if noise else ""))
+
+
 def _channel_html(result: dict, esc) -> str:
     cm = result.get("channel_mapping")
     if not cm:
@@ -558,6 +604,9 @@ def _channel_html(result: dict, esc) -> str:
                 f'{"s" if cm["swap_suspected_calls"] != 1 else ""} look swapped '
                 'under this mapping: ' + esc(", ".join(cm["swap_suspected_files"][:5]))
                 + ('' if cm["swap_suspected_calls"] <= 5 else ' ...') + '.</div>')
+    notice = _folder_advice(result)
+    if notice:
+        out += f'<div class="healthnote">{esc(notice)}</div>'
     return out
 
 
@@ -628,7 +677,7 @@ def load_prior_runs(out_dir: str, dir_key: str, current_id: str) -> List[dict]:
         eligible = 0
         for c in calls_list:
             kinds = c.get("kinds") or []
-            dual = bool(c.get("mode")) and c.get("mode") != "mono"
+            dual = _in_score(c)
             if dual:
                 eligible += 1
             for k in kinds:
@@ -724,7 +773,8 @@ def persist_run(result: dict, calls_raw: List[Tuple[dict, str]]) -> List[dict]:
             "%Y-%m-%dT%H:%M:%SZ")
         # --against matches calls by match_key (a hash of the name inside
         # the folder): autopsy IDs change exactly when a build changes the
-        # audio, and the file name itself stays out of the shared file.
+        # audio, and the names of measured calls stay out of the shared
+        # file. A refused file keeps its name, so the reader can find it.
         _atomic_write_json(result["envelope_path"],
                            build_envelope(summary, recorded_at))
     return prior_runs
@@ -765,7 +815,7 @@ def fleet_alerts(result: dict, prior_runs: List[dict]) -> List[dict]:
         kind_key = cat["kind_key"]
         in_calls = sum(1 for c in calls if kind_key in (c.get("kinds") or ()))
         in_dual = sum(1 for c in calls
-                      if c.get("mode") != "mono"
+                      if _in_score(c)
                       and kind_key in (c.get("kinds") or ()))
         prior_with = [r for r in prior_runs
                       if kind_key in (r.get("kind_keys") or ())]
@@ -881,8 +931,10 @@ def render_text(result: dict, prior_runs: List[dict]) -> str:
                 "and holds the floor longer): "
                 + ", ".join(cm["swap_suspected_files"][:5])
                 + (" ..." if cm["swap_suspected_calls"] > 5 else "")
-                + ". Check which side is the caller and re-run with "
-                "--caller-channel left|right.")
+                + ". " + (_folder_advice(result) or
+                          "Check which side is the caller and re-run with --caller-channel left|right."))
+        elif _folder_advice(result):
+            lines.append(f"  {_folder_advice(result)}")
     mono = result.get("mono")
     if mono:
         n_mono = mono["calls_analyzed"]

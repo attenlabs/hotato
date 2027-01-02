@@ -10,6 +10,8 @@ import json
 
 from hotato.commands import Command
 
+from .._advice import quote_path
+
 EXIT_CODES = "Exit codes: 0 = done, 2 = an unknown choice or bad input."
 
 
@@ -107,7 +109,7 @@ def run(args) -> int:
         print(json.dumps({"kind": "persona-build", "path": args.out, "persona": persona}, indent=2))
         return 0
     print(f"wrote persona {persona['name']}: {args.out}")
-    print(f"next: hotato simulate SCENARIO --persona {args.out} --audio --out ./sim")
+    print(f"next: hotato simulate SCENARIO --persona {quote_path(args.out)} --audio --out ./sim")
     return 0
 
 

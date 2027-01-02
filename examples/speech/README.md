@@ -1,7 +1,10 @@
 # Voiced example clips
 
-Every bundled example clip is two-voice synthetic speech: a caller and a voice
-agent saying lines that fit the scenario. This folder holds what they are made from.
+Every clip listed under "Clips it writes" is two-voice synthetic speech: a
+caller and a voice agent saying lines that fit the scenario. This folder holds
+what they are made from. Recorded calls are not made here and hold real voices:
+`corpus/real/`, `corpus/vapi-defaults/`, and the `fd-02` call packaged for
+`hotato check --demo`.
 
 | File | What it is |
 |---|---|

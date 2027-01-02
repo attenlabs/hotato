@@ -116,7 +116,7 @@ def _window_cutoff(last: str) -> Optional[float]:
         return _capture.since_epoch(last)
     except ValueError as exc:
         raise ValueError(
-            f"--last {_capture.short_repr(last)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
+            f"--since {_capture.short_repr(last)} is not a duration; use e.g. 7d, 12h, 30m, 2w "
             "(s=seconds, m=minutes, h=hours, d=days, w=weeks)."
         ) from exc
 
@@ -135,6 +135,8 @@ def run_health(
     auth_token: Optional[str] = None,
     agent_id: Optional[str] = None,
     allow_mono: bool = False,
+    caller_channel: Optional[int] = None,
+    agent_channel: Optional[int] = None,
 ) -> int:
     """Pull recent recordings for ``stack``, run the folder health aggregate
     over the download directory, and print the health output (Voice
@@ -182,15 +184,18 @@ def run_health(
     # commands keep their own --allow-mono gate untouched.
     allow_mono = stack in _capture.MONO_STACKS or (
         allow_mono and _capture.STACK_CHANNELS[stack] == "mono")
+    if caller_channel is not None or agent_channel is not None:
+        caller_channel, agent_channel = _capture._channel_pair(stack, caller_channel, agent_channel)
     res = _capture.pull(
         stack, creds, out_dir=out_dir, ids=ids, since=cutoff,
         limit=max(1, int(limit)), allow_mono=allow_mono,
-        log=lambda m: sys.stderr.write(m + "\n"))
+        log=lambda m: sys.stderr.write(m + "\n"),
+        **({} if caller_channel is None else {"caller_channel": caller_channel}))
 
     if not res["listed"]:
         raise ValueError(
             f"no {stack} calls found in the last {last}. Widen the window "
-            "(--last 30d) or check the account; the health report needs at "
+            "(--since 30d) or check the account; the health report needs at "
             "least one call to measure."
         )
     if not res["pulled"]:
@@ -201,14 +206,29 @@ def run_health(
             "skip lines above."
         )
 
-    result, calls_raw = _scanfolder.run_scan_folder(out_dir, min_gap_sec=2.0)
+    sides: dict = {}
+    caller, agent = _capture._folder_channels(
+        stack, out_dir, res["pulled"], caller_channel, agent_channel, sides)
+    result, calls_raw = _scanfolder.run_scan_folder(
+        out_dir, min_gap_sec=2.0, caller_channel=caller, agent_channel=agent,
+        channel_explicit=caller_channel is not None or agent_channel is not None,
+        channel_note=sides["why"], caller_by_file=sides["by_file"],
+        known_files=sides["known_files"])
+    if sides["source"]:
+        result["channel_mapping"]["source"] = sides["source"]
     if result["counts"]["analyzed"] == 0:
         reasons = "; ".join(
             f"{r['file']}: {r['reason']}" for r in result["refused"][:3])
+        from .channels import mapping_line
+
+        # A refusal can come from the side that was taken, so say which.
+        mapping = result["channel_mapping"]
+        sides_line = (" " + mapping_line(mapping)
+                      if mapping.get("source") != "default" else "")
         raise ValueError(
             f"0 of the {stack} recordings in {out_dir} were analyzable "
             f"({result['counts']['refused']} refused: {reasons}). No score "
-            "is reported over zero analyzed calls."
+            f"is reported over zero analyzed calls.{sides_line}"
         )
     prior_runs = _scanfolder.persist_run(result, calls_raw)
     result["prior_runs"] = prior_runs

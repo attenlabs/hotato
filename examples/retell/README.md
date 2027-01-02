@@ -28,8 +28,8 @@ Pull a call by its id:
 
 ```bash
 export RETELL_API_KEY=your-api-key
-hotato scan --from retell --call-id CALL_ID   # into hotato-pull-retell/
-hotato check hotato-pull-retell/CALL_ID.wav
+hotato scan --from retell --call-id CALL_ID   # into hotato-output/retell-calls/
+hotato check hotato-output/retell-calls/retell__CALL_ID.wav
 ```
 
 Scoring is offline once the recording is on disk. The only network call is the

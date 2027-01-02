@@ -32,6 +32,7 @@ Sessions are listed oldest first after the cursor, so a backlog larger than
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -54,6 +55,13 @@ _MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
 def _sha12(path: str) -> str:
+    st = os.stat(path)
+    return _digest(path, st.st_size, st.st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=4096)
+def _digest(path: str, size: int, mtime_ns: int) -> str:
+    """Kept while the file is unchanged: each cycle lists the last hour again."""
     h = hashlib.sha256()
     with _errors.open_regular(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -152,10 +160,15 @@ class SessionSource:
         self._wavs: Dict[str, str] = {}
 
     def lister(self, stack: str, creds: Any = None, since: Optional[float] = None,
-               limit: int = 50) -> List[dict]:
-        items = find_sessions(self.root, stack, since=since)[:max(1, int(limit))]
-        for it in items:
+               limit: int = 50, *, accept=None) -> List[dict]:
+        items = []
+        for it in find_sessions(self.root, stack, since=since):
+            if accept is not None and not accept(it):
+                continue
+            items.append(it)
             self._wavs[it["id"]] = it.pop("_wav")
+            if len(items) >= limit:
+                break
         return items
 
     def fetcher(self, stack: str, ident: str, creds: Any, dest: str,

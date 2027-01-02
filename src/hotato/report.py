@@ -92,13 +92,15 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 import math
 import os
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from . import latency_stages as _latency_stages
 from ._engine.score import ScoreConfig
 from ._markdown import bullet_label as _md_label
+from ._markdown import line as _md_line
 from ._markdown import text as _md
 from ._stats import dist_summary
 from .acoustic import (
@@ -116,6 +118,7 @@ from .core import (
     dump_frames_for_input,
 )
 from .errors import open_regular as _open_regular
+from .errors import refuse_over_input
 from .theme import REPORT as _PALETTE
 
 __all__ = ["build_report_html", "build_report_md", "write_report",
@@ -1515,8 +1518,8 @@ def _assertions_section(assertions: dict, rubric: Optional[dict] = None,
         judge_title = 'Model-assisted (advisory, quarantined)'
         judge_body = (
             '<div class="anempty">No judge-scored assertions in this build. A '
-            'judge (model-scored) kind is a separate, quarantined capability, '
-            'not built here -- see docs/ASSERTIONS.md.</div>'
+            'judge (model-scored) kind is a separate, quarantined capability '
+            '-- see docs/JUDGE.md.</div>'
         )
         tnote = (
             'assert.v1: every result below carries a kind tag and '
@@ -2634,13 +2637,67 @@ def _thresholds(cfg: ScoreConfig) -> str:
 _HOW_IT_WORKS_SCOPE_URL = "https://hotato.dev/docs/how-it-works.html#scope"
 
 
-def _footer() -> str:
+def _scored_labels(options: dict) -> list:
+    """The label files that belong to the audio being scored: every label of a
+    ``suite`` run over ``scenarios_dir``, or, for one stereo recording laid out
+    as ``<dir>/audio/<id>.example.wav``, ``<dir>/scenarios/<id>.json``."""
+    if options.get("suite"):
+        folder = options.get("scenarios_dir")
+        if not folder:
+            return []
+        return [os.path.join(folder, name) for name in sorted(os.listdir(folder))
+                if name.endswith(".json") and name != "manifest.json"]
+    if not options.get("stereo"):
+        return []
+    folder, name = os.path.split(os.path.abspath(options["stereo"]))
+    suffix = ".example.wav"
+    if os.path.basename(folder) != "audio" or not name.endswith(suffix):
+        return []
+    return [os.path.join(os.path.dirname(folder), "scenarios",
+                         name[:-len(suffix)] + ".json")]
+
+
+def _label_credits(options: dict) -> list:
+    """The credit lines the scored labels carry (``attribution.notice`` plus
+    ``attribution.license_url``), each once. Audio under a licence that asks for
+    credit (``corpus/real``, CC BY 4.0) keeps it on the reports made from those
+    labels; a label that is absent, unreadable or has no ``attribution`` block
+    adds nothing."""
+    credits: list = []
+    for path in _scored_labels(options):
+        try:
+            with _open_regular(path, "r", encoding="utf-8") as fh:
+                label = json.load(fh)
+        except (OSError, ValueError, RecursionError):
+            # RecursionError: a label nested too deep to parse is unreadable too.
+            continue
+        block = label.get("attribution") if isinstance(label, dict) else None
+        if not isinstance(block, dict) or not isinstance(block.get("notice"), str):
+            continue
+        line = block["notice"]
+        url = block.get("license_url")
+        if isinstance(url, str) and url not in line:
+            line += f" Licence: {url}"
+        # Half of a character (a lone surrogate from a JSON escape) cannot be
+        # written as UTF-8; keep the credit and put "?" in its place.
+        line = line.encode("utf-8", "replace").decode("utf-8")
+        if line not in credits:
+            credits.append(line)
+    return credits
+
+
+def _footer(credits: Sequence[str] = ()) -> str:
     """One Method line carries the whole determinism / reproducibility /
     ceiling / no-accuracy-score story that used to be restated across a
     header line and three separate footer paragraphs. The out-of-scope
-    bullet list is folded into a single link to the canonical explanation."""
+    bullet list is folded into a single link to the canonical explanation.
+    Any audio credit the labels carry is written above it."""
+    credit_lines = "".join(
+        f'<div class="fline"><b>Audio credit.</b> {_esc(c)}</div>' for c in credits
+    )
     return (
         '<footer class="foot">'
+        f'{credit_lines}'
         f'<div class="fline"><b>Method.</b> {_esc(LIMITS["method"])} '
         'Deterministic given the same audio and config, with an explicit '
         'ceiling; every threshold above is an exposed parameter and every '
@@ -3115,7 +3172,8 @@ def _render_page(env: dict, models: list, cfg: ScoreConfig,
                  conversation: Optional[dict] = None,
                  rubric: Optional[dict] = None,
                  reliability: Optional[dict] = None,
-                 forensic: Optional[dict] = None) -> str:
+                 forensic: Optional[dict] = None,
+                 credits: Sequence[str] = ()) -> str:
     s = env["summary"]
     # A real failure always dominates: REGRESSION beats NOT SCORABLE beats
     # ALL PASS. NOT SCORABLE appears only when nothing failed but at least one
@@ -3272,7 +3330,7 @@ def _render_page(env: dict, models: list, cfg: ScoreConfig,
         # signal-quality facts of the recording it was measured on.
         f'{acoustic_html}'
         f'{analytics_html}{assertions_html}{trace_html}{forensic_html}'
-        f'{_thresholds(cfg)}</main>{_footer()}</div>'
+        f'{_thresholds(cfg)}</main>{_footer(credits)}</div>'
     )
 
     # Distinguishing title + description built only from measured counts.
@@ -3490,8 +3548,8 @@ def _assertions_md(assertions: dict, rubric: Optional[dict] = None,
         L.append("### Model-assisted (advisory, quarantined)")
         L.append("")
         L.append("No judge-scored assertions in this build. A judge (model-scored) "
-                 "kind is a separate, quarantined capability, not built here -- "
-                 "see docs/ASSERTIONS.md.")
+                 "kind is a separate, quarantined capability -- "
+                 "see docs/JUDGE.md.")
         L.append("")
     return L
 
@@ -3531,7 +3589,8 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
                conversation: Optional[dict] = None,
                rubric: Optional[dict] = None,
                reliability: Optional[dict] = None,
-               forensic: Optional[dict] = None) -> str:
+               forensic: Optional[dict] = None,
+               credits: Sequence[str] = ()) -> str:
     s = env["summary"]
     eng = env.get("engine", {})
     mode_label = f"suite: {env['suite']}" if env.get("suite") else env.get("mode", "")
@@ -3779,6 +3838,11 @@ def _render_md(env: dict, models: list, cfg: ScoreConfig,
     L.append("- Frame-level evidence: `hotato check WAV --format csv --out DIR` "
              "writes frames.csv.")
     L.append("")
+    for credit in credits:
+        # A code span, built here: everything in it is literal, so the licence
+        # address stays readable (``_md`` would show it as ``https&#58;//``).
+        L.append(f"Audio credit. `{_md_line(credit).replace('`', chr(39))}`")
+        L.append("")
     L.append("Reproducible timing measurements with an exposed method and an "
              "explicit ceiling. No accuracy score.")
     L.append("")
@@ -3965,7 +4029,7 @@ def build_report_html(*, base: Optional[dict] = None,
     judge-scored count side by side -- never a merged number, and there is no
     ``overall_score`` anywhere. ``None`` (the default) leaves the HTML
     byte-identical to a report built before this parameter existed. See
-    ``docs/ASSERTIONS.md``.
+    ``docs/REPORTS.md``.
 
     ``trace`` (default ``None``) attaches an optional voice trace as CONTEXT: a
     ``hotato.voice_trace.v1`` object as loaded by
@@ -3979,7 +4043,7 @@ def build_report_html(*, base: Optional[dict] = None,
     ``[redacted]`` placeholder, never its text. ``None`` (the default) leaves
     the HTML byte-identical to a report built before this parameter existed.
     report.py never imports ``hotato.trace`` (a circular import); the trace is
-    duck-typed as data. See ``docs/REPORTS.md`` and ``docs/TRACE.md``.
+    duck-typed as data. See ``docs/REPORTS.md``.
 
     ``conversation`` (default ``None``) attaches an optional
     ``hotato.conversation.v1`` manifest (build one with
@@ -4032,7 +4096,8 @@ def build_report_html(*, base: Optional[dict] = None,
     page = _render_page(env, models, cfg, base_env=base, base_label=base_label,
                         audio_mode=mode, assertions=assertions,
                         trace=env.get("trace_context"), conversation=cv,
-                        rubric=rubric, reliability=rel, forensic=forensic)
+                        rubric=rubric, reliability=rel, forensic=forensic,
+                        credits=_label_credits(kwargs))
     return page, env
 
 
@@ -4103,7 +4168,7 @@ def build_report_md(*, base: Optional[dict] = None,
         _render_md(env, models, cfg, base_env=base, base_label=base_label,
                   assertions=assertions, trace=env.get("trace_context"),
                   conversation=cv, rubric=rubric, reliability=rel,
-                  forensic=forensic),
+                  forensic=forensic, credits=_label_credits(kwargs)),
         env,
     )
 
@@ -4135,6 +4200,7 @@ def write_report(path: str, fmt: str = "html", embed_audio: bool = False,
         text, env = build_report_md(**kwargs)
     else:
         raise ValueError(f"unknown report format {fmt!r}; use 'html' or 'md'")
+    refuse_over_input(path)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     return env

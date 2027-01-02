@@ -411,7 +411,7 @@ def contract_verify_payload(v: Dict[str, Any], *, top: int = 5) -> Dict[str, Any
     from . import evidence_mode as em
 
     mode = em.of(v)
-    outcome = "pass" if mode == em.REPLAY else "within limits"
+    outcome = "pass" if em.ran(mode) else "within limits"
     text = (
         f"hotato contract verify: {counts['passed']}/{v.get('count', 0)} {outcome}"
         + (f", {counts['failed']} failing" if counts["failed"] else "")

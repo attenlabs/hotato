@@ -24,8 +24,9 @@ from __future__ import annotations
 
 import dataclasses
 import re
-import shlex
 from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from ._advice import quote_path, quote_word
 
 __all__ = [
     "ONSET_TOLERANCE_SEC",
@@ -48,6 +49,11 @@ __all__ = [
 ]
 
 ONSET_TOLERANCE_SEC = 0.02
+
+#: What the caller's words showed (``reason`` of an incident, hotato.words).
+STOPPED_FOR_AGREEMENT = "stopped_for_agreement"
+STOP_WORD_IGNORED = "stop_word_ignored"
+CUT_OFF_MID_SENTENCE = "cut_off_mid_sentence"
 
 #: The incident kinds a yield/hold test can be made from.
 PINNABLE_KINDS = ("barge-in", "talk-over")
@@ -86,6 +92,25 @@ _MONO_MESSAGE = (
     "agent on separate channels). Export a two-channel recording and run "
     "hotato check again."
 )
+_NOISE_MESSAGE = (
+    "Cannot pin: noise or other voices on this recording are counted as talking, "
+    "and a saved test would count them, so this moment may not be the caller. Pin "
+    "a call with less background sound. Only if you listened and heard the caller cut in at a "
+    "time that hotato check lists, name that time yourself: "
+    "hotato pin --stereo CALL.wav --onset SECONDS --expect yield --id my-call "
+    "--out contracts (--expect hold if the agent was right to talk on)."
+)
+_PAUSE_MESSAGE = (
+    "Cannot pin: the agent began to answer in a caller's pause. A yield/hold test "
+    "measures what it does once the caller cuts in, and this agent stopped then, so "
+    "the test would pass."
+)
+_AGENT_PAUSE_MESSAGE = (
+    "Cannot pin: the caller spoke in a pause between two of the agent's sentences. A "
+    "yield/hold test begins with the caller, and the agent is silent then, so even an "
+    "agent that talked on would fail it."
+)
+
 _NOT_ELIGIBLE_MESSAGE = (
     "The caller and agent channels of this recording could not be confirmed, "
     "so a yield/hold test would not give a verdict. Run hotato check again "
@@ -106,6 +131,12 @@ class ActionRefused(ValueError):
         self.message = message
 
 
+#: What an incident says about being pinned; a copy that drops these offers a
+#: refused one.
+PIN_FLAGS = ("two_channel", "verdict_eligible", "crosstalk_verdict_refused",
+             "noise_verdict_refused", "agent_paused")
+
+
 @dataclasses.dataclass(frozen=True)
 class Incident:
     kind: str                       # barge-in | talk-over | dead-air | latency-spike | echo-suspected
@@ -117,6 +148,9 @@ class Incident:
     two_channel: bool = True        # False: measured best-effort on one channel
     verdict_eligible: bool = True
     crosstalk_verdict_refused: bool = False
+    noise_verdict_refused: bool = False
+    reason: Optional[str] = None    # what the caller's words showed (hotato.words)
+    agent_paused: bool = False      # the agent was between two sentences at t_sec
 
 
 @dataclasses.dataclass(frozen=True)
@@ -206,6 +240,9 @@ def normalize(obj: dict, **extra) -> Incident:
         two_channel=bool(obj.get("two_channel", True)),
         verdict_eligible=bool(obj.get("verdict_eligible", True)),
         crosstalk_verdict_refused=bool(obj.get("crosstalk_verdict_refused")),
+        noise_verdict_refused=bool(obj.get("noise_verdict_refused")),
+        reason=obj.get("reason") if isinstance(obj.get("reason"), str) else None,
+        agent_paused=bool(obj.get("agent_paused")),
     )
     fields.update(extra)
     return Incident(**fields)
@@ -215,8 +252,10 @@ def eligible_actions(inc: Incident) -> Dict[str, Action]:
     """``{"pin": Action}`` for a barge-in or talk-over on a two-channel,
     verdict-eligible recording, else ``{}``."""
     if (inc.kind in PINNABLE_KINDS and inc.two_channel
-            and inc.verdict_eligible):
-        return {"pin": Action("pin", "yield")}
+            and inc.verdict_eligible and inc.reason != CUT_OFF_MID_SENTENCE
+            and not inc.agent_paused):
+        # Stopping for a mere "yes" is wrong: the agent should have talked on.
+        return {"pin": Action("pin", "hold" if inc.reason == STOPPED_FOR_AGREEMENT else "yield")}
     return {}
 
 
@@ -235,7 +274,7 @@ def _detail(inc: Incident) -> str:
         return f"silence from {inc.t_sec:.2f} s"
     if inc.kind == "latency-spike":
         if span is not None:
-            return f"{span:.2f} s to reply, from {inc.t_sec:.2f} s"
+            return f"a wait of {span:.2f} s from {inc.t_sec:.2f} s"
         return f"a slow reply from {inc.t_sec:.2f} s"
     if inc.kind == "echo-suspected":
         return (f"the caller channel may carry the agent's own audio at "
@@ -271,11 +310,17 @@ def not_pinnable_line(inc: Incident) -> str:
     if inc.kind in PINNABLE_KINDS and not inc.verdict_eligible:
         if inc.crosstalk_verdict_refused:
             return "not pinnable: cross-channel leakage"
+        if inc.noise_verdict_refused:
+            return "not pinnable: noise or other voices counted as talking (--onset names a moment you heard)"
         return "not pinnable: channel mapping not confirmed"
+    if inc.reason == CUT_OFF_MID_SENTENCE:
+        return "not pinnable: the agent began in a caller's pause and stopped when the caller went on"
+    if inc.agent_paused:
+        return "not pinnable: the caller spoke in a pause of the agent"
     why = {
         "dead-air": "silence timing",
         "latency-spike": "silence timing",
-        "echo-suspected": "a caveat about leaked audio, not a turn",
+        "echo-suspected": "possibly leaked audio; listen to this moment",
     }.get(inc.kind, "no caller cut-in")
     return f"not pinnable: {kind_label(inc.kind).lower()} ({why})"
 
@@ -301,7 +346,12 @@ def check_action(inc: Incident, action: str = "pin",
             from .trust import LEAKAGE_REASON
 
             raise ActionRefused("channels", f"Cannot pin: {LEAKAGE_REASON}.")
-        raise ActionRefused("channels", _NOT_ELIGIBLE_MESSAGE)
+        raise ActionRefused("channels", _NOISE_MESSAGE if inc.noise_verdict_refused
+                            else _NOT_ELIGIBLE_MESSAGE)
+    if inc.reason == CUT_OFF_MID_SENTENCE:
+        raise ActionRefused("not-pinnable", _PAUSE_MESSAGE)
+    if inc.agent_paused:
+        raise ActionRefused("not-pinnable", _AGENT_PAUSE_MESSAGE)
     act = eligible_actions(inc)["pin"]
     chosen = (str(expect).strip().lower() if expect else act.default_expect)
     if chosen not in act.expects:
@@ -339,6 +389,6 @@ def command_for(inc: Incident, action: str = "pin", *, ref: str,
     :class:`ActionRefused` for a row that cannot be pinned."""
     chosen = check_action(inc, action, expect)
     if re.fullmatch(r"apx-[0-9a-f]{12}(?:#[0-9]+)?", ref):
-        base = f"hotato pin {shlex.quote(ref)}"
+        base = f"hotato pin {quote_word(ref)}"
         return base if chosen == "yield" else f"{base} --expect {chosen}"
-    return f"hotato pin --promote {shlex.quote(ref)} --expect {chosen}"
+    return f"hotato pin --promote {quote_path(ref)} --expect {chosen}"

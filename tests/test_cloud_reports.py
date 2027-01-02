@@ -248,7 +248,7 @@ def test_report_counts_faults_out_of_calls_scored_with_links(app):
     assert ("Long silence on the call: 6 of 13 calls where this can be measured (46%), "
             "up 29 points from 17%") in text_
     assert "The agent talked over the caller: could not be measured on 1 call" in text_
-    assert "The agent answered late" not in text_          # measured on all 13, found on none
+    assert "Silence of 2 to 5 s on the call" not in text_          # measured on all 13, found on none
     assert f"https://h.test/p/{a.pid}/calls/{ids['n5']}" in text_
 
 

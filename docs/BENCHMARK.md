@@ -15,6 +15,15 @@ the `examples/` reference set, and the deliberately-bad `funnel-demo` set),
 prints a markdown table, and writes `benchmark-report/measurement-error.json`
 and `benchmark-report/measurement-error.md`.
 
+A command on this page that starts with `PYTHONPATH=src` runs the code in the
+checkout. To measure a release
+instead, clone its tag and let `uvx` run the package from PyPI:
+
+```bash
+git clone --depth 1 --branch v2.12.1 https://github.com/attenlabs/hotato && cd hotato
+uvx --from hotato==2.12.1 python -m hotato.benchmark
+```
+
 The harness is a standalone measurement tool you run against fixtures; the
 `hotato` CLI scores a single call or the battery.
 
@@ -34,7 +43,7 @@ worked example.
 From the source root, with Python 3 and no network or optional packages.
 Use a fresh output directory each time. These modes generate their own
 **synthetic** probes, independent of the frozen default battery. These are
-actual outputs here (Hotato 2.9.1, Python 3.12.3, Linux x86_64).
+actual outputs here (Hotato 2.12.1, Python 3.12.3, Linux x86_64).
 
 ```console
 $ PYTHONPATH=src python3 -m hotato.benchmark --publish --out ../round33-clean
@@ -258,7 +267,7 @@ that recording.
 
 **Read policy bounds accordingly: a margin under one hop (10 ms default)
 from the true value sits inside the scorer's quantization noise.** `hotato`
-surfaces that margin plainly (see `docs/FIX-PLANS.md`'s no-single-threshold
+surfaces that margin plainly (see [`docs/FIX-PLANS.md`](retired/FIX-PLANS.md)'s no-single-threshold
 rule, extended here to quantization); set bounds at least one hop from any
 value you need to hold.
 

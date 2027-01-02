@@ -1,7 +1,12 @@
 # Which setting to check
 
 `hotato check` finds where your voice agent cut a caller off.
-Add `--platform` and each incident gets one "first setting to check" line: the setting, the direction, a suggested value, and why.
+Add `--platform` to see the first setting to check, the direction, a suggested value, and why.
+If the channels look swapped and the caller's side is unknown, the times stay the same but advice waits.
+Check the recording and run again with `--caller-channel left` or `--caller-channel right`.
+If background sound counted as speech on either channel, listen to the moment first.
+The times and severity stay, but no setting is suggested even if you name the caller's channel.
+Noise that the scanner left out does not block advice, and `--onset`, where you name the moment yourself, still names a setting.
 
 ```bash
 hotato check call.wav --platform vapi
@@ -15,7 +20,7 @@ hotato check call.wav --platform vapi
 
 - Platforms: `vapi`, `retell`, `livekit`, `pipecat`. Repeat the flag, or comma-separate, for several.
 - The HTML report shows the same line on each problem card, with a link to the platform's doc.
-- `--format json` carries it as a `fix` list on each incident.
+- `--format json` carries it as a `fix` list on each incident. When advice is withheld, the list is empty and `channel_mapping.advice_withheld` explains why.
 
 ## From your live config
 

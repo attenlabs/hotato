@@ -44,6 +44,7 @@ def test_fetch_keeps_credentials_off_other_hosts(monkeypatch, tmp_path):
 
 def test_missing_creds_message(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.delenv("PLIVO_AUTH_ID", raising=False)
     monkeypatch.delenv("PLIVO_AUTH_TOKEN", raising=False)
     with pytest.raises(ValueError) as exc:

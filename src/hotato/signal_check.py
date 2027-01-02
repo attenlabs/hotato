@@ -19,6 +19,7 @@ from __future__ import annotations
 import bisect
 import dataclasses
 import functools
+import math
 import operator
 from typing import Any, Callable, Dict, List, Optional
 
@@ -27,7 +28,7 @@ from ._engine.vad import _percentile
 
 __all__ = ["Leak", "steady_floor_db", "speech_over_noise_db", "is_voice",
            "find_leak", "without_leak", "signal_check", "is_judged",
-           "voices_leak", "MIN_SPEECH_OVER_NOISE_DB"]
+           "noise_counted", "voices_leak", "MIN_SPEECH_OVER_NOISE_DB"]
 
 # --- how far a voice stands above its noise ----------------------------------
 
@@ -63,7 +64,30 @@ HEARD_RANGE_DB = 30.0
 #: starts at 0.33 (one far microphone: 0.13).
 VOICED_SHARE = 0.25
 VOICED_CORR = 0.35
+#: One voice and nothing else: this share. Chatter reaches 0.80 (a made-up buzz of
+#: five steady voices 0.90), one voice that never pauses 1.00.
+ONE_VOICE_SHARE = 0.95
+#: The stretch right after a stop, and what shows it to be speech, not background.
+#: Its middle level over the channel's quietest: at most 7 dB in noise and chatter
+#: after a true stop, 8.5 dB and more in echoing speech. Its spread: 1 to 2 dB in
+#: steady noise, 7 dB and more in speech.
+AFTER_STOP_SEC = (0.05, 0.7)
+AFTER_STOP_OVER_QUIETEST_DB = 8.0
+AFTER_STOP_SPREAD_DB = 7.0
 _VOICED_FRAMES = 60
+
+#: A lasting sound under a voice (:func:`background_under_db`): levels are read
+#: over blocks this long, at least ten of them; the sound is there in
+#: this share of all frames, and at most this far under the loud blocks. Set on
+#: made-up channels, see METHODOLOGY.md.
+BACKGROUND_BLOCK_SEC = 0.5
+BACKGROUND_MIN_SHARE = 0.95
+BACKGROUND_RANGE_DB = 22.0
+#: ... and this share of it has a voice's pitch, which noise does not have.
+BACKGROUND_VOICED_SHARE = 0.15
+#: ... and this share of it was counted as talking. On made-up calls with a hum or a
+#: crowd, incidents had changed in 80 of the 84 calls over it.
+BACKGROUND_HEARD_SHARE = 0.25
 
 # --- one voice on the other's channel ----------------------------------------
 #
@@ -134,13 +158,14 @@ def _loud_db(levels: List[float], hop: float,
     return levels[max(0, len(levels) - k)]
 
 
-def is_voice(windows: List[List[float]], sample_rate: int) -> bool:
+def is_voice(windows: List[List[float]], sample_rate: int,
+             share: float = VOICED_SHARE) -> bool:
     """Do these short stretches of samples hold a voice, or noise? A voice
     repeats itself at its pitch; noise does not, and mains hum is too low."""
     step = max(1, round(sample_rate / 8000))
     rate = sample_rate / step
     lags = range(max(1, int(0.0025 * rate)), int(0.0125 * rate) + 1)
-    voiced = 0
+    voiced, need = 0, share * len(windows)
     for win in windows:
         x = [sum(win[i:i + step]) for i in range(0, len(win) - step + 1, step)]
         # The difference takes the weight off the low end, where rumble is.
@@ -157,7 +182,9 @@ def is_voice(windows: List[List[float]], sample_rate: int) -> bool:
                              >= VOICED_CORR * both ** 0.5):
                 voiced += 1
                 break
-    return bool(windows) and voiced >= VOICED_SHARE * len(windows)
+        if voiced and voiced >= need:
+            return True
+    return False
 
 
 def speech_over_noise_db(
@@ -197,6 +224,42 @@ def speech_over_noise_db(
         if not voice_at(frames[::max(1, len(frames) // _VOICED_FRAMES)]):
             return over, needed, counted
     return None
+
+
+def background_under_db(
+        rms: List[float], hop: float,
+        voice_at: Optional[Callable[..., bool]],
+        heard: List[bool]) -> Optional[float]:
+    """How many dB a lasting quieter sound with a pitch, such as other people
+    talking or a hum, lies under the voice on this channel. None without clear
+    evidence of one, for noise, which :func:`speech_over_noise_db` judges, and when
+    little of it was counted as talking (``heard``). ``voice_at(frames, share)``
+    says whether this share of them has a pitch.
+
+    Voices that leave pauses are missed, and so is a crowd too dense to have a
+    pitch; see METHODOLOGY.md."""
+    width = max(1, round(BACKGROUND_BLOCK_SEC / hop))
+    # Mean power over half a second evens out syllables.
+    blocks = sorted(sum(x * x for x in rms[i:i + width]) / width
+                    for i in range(0, len(rms) - width + 1, width))
+    tail = len(blocks) // 10
+    if voice_at is None or not tail:
+        return None
+    low, high = blocks[tail] ** 0.5, blocks[-1 - tail] ** 0.5
+    if not low or high < 2 * low:
+        return None
+    # Someone who hardly pauses still dips between syllables; a crowd does not.
+    gate = max(low / 2, 10.0 ** (MIN_SPEECH_LEVEL_DB / 20.0),
+               high * 10.0 ** (-BACKGROUND_RANGE_DB / 20.0))
+    if sum(x >= gate for x in rms) < BACKGROUND_MIN_SHARE * len(rms):
+        return None
+    frames = [i for i, x in enumerate(rms) if gate <= x <= 1.5 * low]
+    if sum(heard[i] for i in frames) < BACKGROUND_HEARD_SHARE * len(frames):
+        return None
+    if not voice_at(frames[::max(1, len(frames) // _VOICED_FRAMES)],
+                    BACKGROUND_VOICED_SHARE):
+        return None
+    return 10.0 * math.log10(high * high / (low * low) - 1.0)
 
 
 def find_leak(src_rms: List[float], src_active: List[bool],
@@ -276,13 +339,28 @@ def _over_leak_db(rms: List[float], active: List[bool], src_rms: List[float],
     other = sorted(d for d, on in zip(to_dbfs(src_rms), src_active) if on)
     if not own or not other:
         return None
-    return _percentile(own, 0.75) - (_percentile(other, 0.75) + leak.gain_db)
+    # Subtract the voice levels first: equal voices must give exactly -gain,
+    # not e.g. 17.999999999999996 dB at the inclusive 18 dB limit.
+    return _percentile(own, 0.75) - _percentile(other, 0.75) - leak.gain_db
+
+
+def _left_out(before: List[bool], after: List[bool], hop: float) -> List[List[float]]:
+    """``[start, end]`` in seconds of each stretch active in ``before`` only;
+    stretches less than 0.3 s apart are one."""
+    spans: List[List[float]] = []
+    for i, (b, a) in enumerate(zip(before, after)):
+        if b and not a:
+            if spans and i * hop - spans[-1][1] < 0.3:
+                spans[-1][1] = (i + 1) * hop
+            else:
+                spans.append([i * hop, (i + 1) * hop])
+    return [[round(x, 2) for x in s] for s in spans]
 
 
 def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
                  *, found: int, overlaps: Optional[int] = None,
                  crosstalk_refused: bool = False,
-                 voice_at: Optional[Callable[[str, List[int]], bool]] = None,
+                 voice_at: Optional[Callable[..., bool]] = None,
                  taken_out: bool = True) -> Dict[str, Any]:
     """The ``signal_check`` block of one two-channel recording.
 
@@ -293,22 +371,28 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
     how many of the findings are interruptions (default: all of them): a silence
     found in a leaked call says nothing about a quiet voice. ``taken_out``
     is False when the answer was measured on the recording as it is, leak
-    included."""
+    included. The fault ``noise_left_out`` says that sound without a voice's
+    pitch was taken off the caller's track (``scan.without_pitchless``): a
+    whisper goes with it, so a call with nothing else to report did not pass. Its
+    ``left_out`` lists where, as ``[start, end]`` in seconds."""
     prefix = "not judged" if not found else "not fully judged"
     overlaps = found if overlaps is None else overlaps
     faults: List[Dict[str, Any]] = []
 
     def add(code: str, channel: str, level: Optional[float], judged: bool,
-            message: str) -> None:
+            message: str, **more: Any) -> None:
         faults.append({"code": code, "channel": channel,
                        "level_db": None if level is None else round(level, 1),
                        "judged": judged,
-                       "message": message if judged else f"{prefix}: {message}"})
+                       "message": message if judged else f"{prefix}: {message}", **more})
 
     for role, rms in (("caller", rms_c), ("agent", rms_a)):
         if role in tracks.removed:
             continue        # the leak is this channel's background, reported below
-        heard = getattr(tracks, role).active_trimmed
+        # What was taken out as noise still counts here: a voice under it is hard
+        # to hear, so the call is judged as strictly as before.
+        noisy = tracks.noisy if role == "caller" else None
+        heard = (noisy or getattr(tracks, role)).active_trimmed
         levels = sorted(to_dbfs(rms))
         loud = _loud_db(levels, hop, sum(heard)) if levels else 0.0
         if loud < MIN_SPEECH_LEVEL_DB:
@@ -320,17 +404,33 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
         over = speech_over_noise_db(
             rms, hop, heard,
             None if voice_at is None else functools.partial(voice_at, role))
+        noise = {"noise_counted": True} if over is not None and over[2] else {}
         if over is not None and over[0] < over[1]:
             add("too_quiet", role, over[0], False,
                 f"the {role} is too quiet against the background noise "
                 f"(speech {over[0]:.0f} dB above it, {over[1]:.0f} dB needed), "
                 "so an interruption can be missed. Record the "
-                f"{role} louder or with less noise")
+                f"{role} louder or with less noise", **noise)
         elif over is not None and over[2]:
             add("too_quiet", role, over[0], False,
                 f"the noise on the {role}'s channel is so loud that it is counted "
                 "as talking, so an incident can be missed or invented. Record "
-                f"the {role} with less noise")
+                f"the {role} with less noise", **noise)
+        elif noisy:
+            add("noise_left_out", role, None, False,
+                f"{tracks.noise_sec:.1f} s of noise on the {role}'s channel is as loud "
+                "as talking and was left out, so a whisper or a quiet word can be "
+                f"missed. Record the {role} with less noise",
+                left_out=_left_out(heard, tracks.caller.active_trimmed, hop))
+        elif role not in tracks.leaks:
+            under = background_under_db(
+                rms, hop, None if voice_at is None else functools.partial(voice_at, role), heard)
+            if under is not None:
+                add("background_sound", role, -under, True,
+                    f"a lasting sound behind the {role}, such as other people "
+                    f"talking or a hum, is about {under:.0f} dB quieter than the {role} and "
+                    "can be counted as talking, so an incident can be moved or "
+                    "invented. Listen before you act on one", noise_counted=True)
     raw = {"caller": rms_c, "agent": rms_a}
     for role, leak in tracks.leaks.items():
         other = _OTHER[role]
@@ -366,6 +466,14 @@ def signal_check(rms_c: List[float], rms_a: List[float], hop: float, tracks,
 def voices_leak(result: dict) -> bool:
     """True when one voice was heard on both channels of ``result``."""
     return any(f["code"] == "crosstalk" for f in
+               (result.get("signal_check") or {}).get("faults") or [])
+
+
+def noise_counted(result: dict) -> bool:
+    """True when the noise on a channel of ``result`` was itself counted as
+    talking: an interruption found there may be the noise. Also when the scan
+    left such noise out, since a saved test counts it."""
+    return any(f.get("noise_counted") or f["code"] == "noise_left_out" for f in
                (result.get("signal_check") or {}).get("faults") or [])
 
 

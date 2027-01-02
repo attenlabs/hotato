@@ -71,6 +71,7 @@ import sys
 from typing import Optional
 
 from . import capture as _capture
+from . import channels as _channels
 from . import errors as _errors
 from . import scan as _scan
 from .attribution import footer_html as _attribution_footer
@@ -201,7 +202,8 @@ def _parse_twilio(payload: dict) -> dict:
 
 
 def _parse_livekit(payload: dict) -> dict:
-    # Egress webhook. egressInfo.fileResults[].location / .filename -- parsed
+    # Egress webhook. No side is taken from the payload: nothing in it is
+    # known to say which channel holds which party. egressInfo.fileResults[].location / .filename -- parsed
     # DEFENSIVELY (casing unconfirmed from live docs in this build). LiveKit
     # egress writes to YOUR storage, so a plain recording_url / recording_path
     # locator you supply is also accepted (and preferred when present).
@@ -500,8 +502,8 @@ def run_ingest(
     event: Optional[str] = None,
     call_id: Optional[str] = None,
     recording_sid: Optional[str] = None,
-    caller_channel: int = 0,
-    agent_channel: int = 1,
+    caller_channel: Optional[int] = None,
+    agent_channel: Optional[int] = None,
     allow_mono: bool = False,
     out: Optional[str] = None,
     fmt: str = "text",
@@ -548,11 +550,13 @@ def run_ingest(
         try:
             imported = _deepgram.import_session(
                 event, stereo=stereo, caller=caller, agent=agent, keep=keep,
-                wav_out=wav_out, aligned=aligned)
+                wav_out=wav_out, aligned=aligned, caller_channel=caller_channel,
+                agent_channel=agent_channel)
         except ValueError as exc:
             raise IngestError(str(exc)) from exc
         record = imported["record"]
-        path = imported["wav"]
+        # --caller with --agent fixes the sides; a --stereo file does not say.
+        path = imported["wav"] if stereo else _capture._RecordingPath(imported["wav"], 0)
         sys.stderr.write(f"[deepgram] session {record['call_id']} -> {path}\n")
         if imported["record_path"]:
             sys.stderr.write(
@@ -593,8 +597,8 @@ def run_ingest(
         out=out, fmt=fmt, top=top, min_gap=min_gap)
 
 
-def _scan_and_report(stack: str, path: str, *, caller_channel: int,
-                     agent_channel: int, out: Optional[str], fmt: str, top: int,
+def _scan_and_report(stack: str, path: str, *, caller_channel: Optional[int],
+                     agent_channel: Optional[int], out: Optional[str], fmt: str, top: int,
                      min_gap: float, record: Optional[dict] = None) -> int:
     """Steps 3-4 of :func:`run_ingest`: check the channel count, scan for
     candidate moments, write the report. ``record`` (a call record) rides along
@@ -617,14 +621,32 @@ def _scan_and_report(stack: str, path: str, *, caller_channel: int,
 
     # 3. scan for candidate moments (offline; no labels; no verdict).
     try:
+        explicit = caller_channel is not None or agent_channel is not None
+        known = _capture._known_caller(path)
+        caller_channel, agent_channel = _capture._channel_pair(
+            stack, caller_channel, agent_channel, known=known)
         result = _scan.scan_recording(
             path,
             caller_channel=caller_channel,
             agent_channel=agent_channel,
-            min_gap_sec=min_gap,
+            min_gap_sec=min_gap, channel_explicit=explicit,
         )
     except ValueError as exc:
         raise IngestError(f"could not scan {path}: {exc}") from exc
+
+    if not explicit:
+        # Known only where hotato built the file itself. Vapi documents the two
+        # named tracks: https://docs.vapi.ai/assistants/retrieve-call-artifacts
+        if known is None:
+            source = "assumed"
+            why = _channels.platform_why(source, caller_channel, stack)
+        else:
+            source = "platform"
+            why = ("Assembled from Vapi customer (left) and assistant (right) recordings."
+                   if stack == "vapi" else "Assembled from --caller (left) and --agent (right).")
+        result["channel_mapping"].update(source=source, why=why)
+        if known is not None:
+            result["channel_mapping"].pop("advice_withheld", None)
 
     # 4. write the candidate report. JSON always to stdout (capped by --top when
     #    fmt=json); --out writes an HTML candidate report (all candidates).

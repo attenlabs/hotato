@@ -649,7 +649,7 @@ class RealtimeRecorder:
         return f"{self.protocol}-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(stamp))
 
     def _finish_once(self):
-        from .turn_checks import check_recording, write_stereo_wav
+        from .turn_checks import NotJudgedError, check_recording, write_stereo_wav
 
         run_dir = os.path.join(self.out_dir, self._run_name())
         os.makedirs(run_dir, exist_ok=True)
@@ -684,7 +684,10 @@ class RealtimeRecorder:
                 "message it receives to server_event (agent audio); for binary "
                 "audio frames use caller_audio / agent_audio.")
         write_stereo_wav(wav, self._caller.pcm(), self._agent.pcm(), self.sample_rate)
-        report = check_recording(wav, label=self.label, **self.limits)
+        try:
+            report = check_recording(wav, label=self.label, **self.limits)
+        except NotJudgedError as exc:
+            report = exc.report  # written down like any call that did not pass
         with open(os.path.join(run_dir, "turn-taking.json"), "w", encoding="utf-8") as fh:
             json.dump(report.to_dict(), fh, indent=2, sort_keys=True)
             fh.write("\n")
