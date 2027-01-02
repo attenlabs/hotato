@@ -114,11 +114,12 @@ MONO_STACKS = ("bland", "elevenlabs", "synthflow", "millis", "cartesia")
 # pulled as mono (channel layout unconfirmed, see MONO_STACKS above),
 # ElevenLabs, whose conversation audio is one mono mix, Synthflow, which
 # documents no dual-channel option, Plivo, whose stereo channel order is
-# undocumented, so it is read as mixed audio, and Daily, whose cloud recording
-# is mixed room audio; all seven are pulled with `hotato scan --from STACK`,
+# undocumented, so it is read as mixed audio, Daily, whose cloud recording
+# is mixed room audio, and Kore.ai, whose mixed call recording is downloaded
+# as one mixed channel; all eight are pulled with `hotato scan --from STACK`,
 # not `hotato capture`.
 SETUP_STACKS = STACKS + ("telnyx", "bland", "cartesia", "elevenlabs",
-                         "synthflow", "plivo", "daily")
+                         "synthflow", "plivo", "daily", "kore")
 
 # `hotato capture --stack` accepts the original five plus the mono adapters.
 CAPTURE_STACKS = STACKS + MONO_STACKS
@@ -1832,6 +1833,35 @@ API basis: docs.daily.co/docs/guides/features/recording.
          hotato scan --from daily --allow-mono
 '''
 
+_KORE_SETUP_TEMPLATE = '''\
+Kore.ai -- enable call recording on your Kore.ai Agent Platform project.
+hotato takes the recording file Kore.ai labels mixed, or otherwise the first
+file with an address that is not a single caller or agent track. On mixed
+audio hotato cannot tell who talked over whom, so --allow-mono /
+HOTATO_ALLOW_MONO=1 permits the download and scoring, and the results are
+indicative only. Each session's transcript is also saved beside the audio.
+
+Under the hood: hotato sends your project API key in the x-api-key header to
+https://agents.kore.ai (or KORE_BASE_URL) to list voice sessions
+(conversation-history, needs analytics:read), fetch transcripts
+(session:read), and fetch recordings (recordings.read), then downloads the
+recording media URL directly and scores it offline. The only network egress is
+these requests from your machine to your Kore.ai host.
+API basis: docs.kore.ai/agent-platform/sessions and
+docs.kore.ai/agent-platform/api-reference/recording-overview.
+
+    1. Turn on call recording in Kore.ai Agent Platform: ask a workspace admin
+       to enable call recording for the workspace, then open
+       Project -> Settings -> Recording and turn on Enable call recording.
+    2. Create a project-bound platform API key with the analytics:read,
+       session:read and recordings.read scopes, and note your project ID.
+    3. Make a voice call and let it end.
+    4. Score it (set KORE_BASE_URL too if your platform uses another https
+       host instead of https://agents.kore.ai):
+         export KORE_API_KEY=YOUR_API_KEY  KORE_PROJECT_ID=YOUR_PROJECT_ID
+         hotato scan --from kore --allow-mono
+'''
+
 _SETUP = {
     "vapi": _VAPI_SETUP_TEMPLATE,
     "twilio": _TWILIO_SETUP_TEMPLATE,
@@ -1845,6 +1875,7 @@ _SETUP = {
     "synthflow": _SYNTHFLOW_SETUP_TEMPLATE,
     "plivo": _PLIVO_SETUP_TEMPLATE,
     "daily": _DAILY_SETUP_TEMPLATE,
+    "kore": _KORE_SETUP_TEMPLATE,
 }
 
 

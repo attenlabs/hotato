@@ -227,6 +227,30 @@ def test_setup_daily_names_cloud_recording_mixed_and_ends_with_the_pull(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_kore_names_recording_mixed_and_ends_with_the_pull(capsys):
+    """Kore.ai setup names Project -> Settings -> Recording / Enable call
+    recording, names KORE_API_KEY, KORE_PROJECT_ID and optional KORE_BASE_URL,
+    says hotato takes the mixed file (else the first file with an address) and
+    cannot tell who talked over whom on mixed audio behind --allow-mono, and
+    ends with the pull; `connect --setup kore` folds to the same text."""
+    assert "kore" in cap.SETUP_STACKS
+    assert "kore" not in cap.STACKS  # setup only; capture stays the five
+    text = cap.setup_text("kore")
+    assert "Enable call recording" in text
+    assert "Project -> Settings -> Recording" in text
+    assert "recordings.read" in text
+    assert "mixed" in text and "first\nfile with an address" in text
+    assert "cannot tell who talked over whom" in text
+    assert "--allow-mono" in text and "HOTATO_ALLOW_MONO=1" in text
+    assert "indicative" in text
+    for env_name in ("KORE_API_KEY", "KORE_PROJECT_ID", "KORE_BASE_URL"):
+        assert env_name in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from kore --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "kore"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
