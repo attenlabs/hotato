@@ -3260,17 +3260,30 @@ def _eval_timing_contract(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     return result
 
 
-def _tool_arg_values(ctx: Context) -> Dict[str, Any]:
-    """Every tool_call span's arguments flattened into ``{arg_name: value}`` --
-    the AUTHENTICATED entity values the agent actually passed to its tools,
-    read from the trace, never from the transcript. Later spans win a name
-    clash (the last value the agent committed)."""
-    out: Dict[str, Any] = {}
-    for _idx, s in _typed_spans(ctx, "tool_call"):
-        args = _span_field(s, "arguments")
-        if isinstance(args, dict):
-            out.update(args)
-    return out
+def _entity_in_call(span: Dict[str, Any], key: str, want: str, norm) -> Any:
+    """Does this call carry the reference value of ``key`` in its arguments? True, False,
+    "absent" when the recorded arguments have no such key, or None when they are hidden."""
+    from .tool_evidence import payload_copies
+
+    copies = payload_copies(span, "arguments")
+    for source in (span, span.get("attributes") or {}):
+        if not isinstance(source, dict) or source.get("hotato.content.redacted"):
+            return None
+        shared = source.get("hotato.arguments.shared_fields")
+        if shared is not None and (not isinstance(shared, list) or key not in shared):
+            return None
+    if not copies:
+        return "absent"
+    if not all(isinstance(c, dict) for c in copies):
+        return None
+    values = [c[key] for c in copies if key in c]
+    if not values:
+        return "absent"
+    if len(values) < len(copies) or any(not _json_equal(values[0], v) for v in values[1:]):
+        return None
+    if values[0] is not None and norm(values[0]) == want and not _hidden_value(values[0], whole=True):
+        return True
+    return None if _hidden_value(values[0]) else False
 
 
 def _eval_entity_accuracy(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
@@ -3285,21 +3298,38 @@ def _eval_entity_accuracy(a: Dict[str, Any], ctx: Context) -> Dict[str, Any]:
     reference = a["reference"]
     require = a.get("require", "all")
     case_sensitive = bool(a.get("case_sensitive", False))
-    observed = _tool_arg_values(ctx)
 
     def _norm(x: Any) -> str:
         s = str(x)
         return s if case_sensitive else s.lower()
 
     mismatched: List[str] = []
+    hidden: List[str] = []
     for key, expected in reference.items():
-        got = observed.get(key)
-        if got is None or _norm(got) != _norm(expected):
+        # The last call that carries the key decides: it is the value the agent committed. A
+        # hidden call may have carried it too, so it clears a miss but never a match.
+        found: Any = False
+        for _idx, s in _typed_spans(ctx, "tool_call"):
+            seen = _entity_in_call(s, key, _norm(expected), _norm)
+            if seen is None:
+                found = True if found else None
+            elif seen != "absent":
+                found = seen
+        if found is None:
+            hidden.append(key)
+        elif not found:
             mismatched.append(key)
-    correct = len(reference) - len(mismatched)
-    passed = (not mismatched) if require == "all" else (correct > 0)
+    correct = len(reference) - len(mismatched) - len(hidden)
+    passed = correct == len(reference) if require == "all" else correct > 0
     result["met"] = correct
     result["of"] = len(reference)
+    if not passed and hidden and (require == "any" or not mismatched):
+        result["status"] = "INCONCLUSIVE"
+        result["reason"] = (
+            f"{require}: {correct}/{len(reference)} reference entit(y/ies) matched; the tool "
+            f"arguments that could hold {sorted(hidden)} are hidden or disagree"
+        )
+        return result
     result["status"] = "PASS" if passed else "FAIL"
     if not passed:
         # Report which ENTITY keys were wrong/missing, never the raw values.
