@@ -469,13 +469,22 @@ def _yaml_strip_comment(line: str) -> str:
     return "".join(out)
 
 
+def _yaml_unquote(text: str, quote: str) -> str:
+    """The text between two ``quote`` marks: ``''`` is one apostrophe in single
+    quotes, and ``\\\\`` and ``\\"`` are one backslash and one quote mark in
+    double quotes. Every other backslash (``\\d``, ``\\b``) is kept as written,
+    so a regex may hold it single or doubled."""
+    if quote == "'":
+        return text.replace("''", "'")
+    return re.sub(r'\\(["\\])', r"\1", text)
+
+
 def _yaml_scalar(raw: str) -> Any:
     """Coerce a bare YAML scalar to bool/null/int/float/string; a quoted
-    string is returned verbatim (never coerced), except that ``''`` inside
-    single quotes is one apostrophe."""
+    string is never coerced (see :func:`_yaml_unquote`)."""
     s = raw.strip()
     if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        return s[1:-1].replace("''", "'") if s[0] == "'" else s[1:-1]
+        return _yaml_unquote(s[1:-1], s[0])
     low = s.lower()
     if low == "true":
         return True
@@ -529,7 +538,7 @@ class _FlowParser:
         if c == "{":
             return self._dict()
         raw = self._token(",}]")
-        return _yaml_scalar(raw)
+        return raw if c in ("'", '"') else _yaml_scalar(raw)
 
     def _token(self, stop_chars: str) -> str:
         self._skip_ws()
@@ -540,6 +549,8 @@ class _FlowParser:
             while self.i < self.n:
                 if quote == "'" and self.s.startswith("''", self.i):
                     self.i += 2
+                elif quote == '"' and self.s[self.i] == "\\":
+                    self.i += 2  # the escaped character does not end the string
                 elif self.s[self.i] == quote:
                     break
                 else:
@@ -548,7 +559,7 @@ class _FlowParser:
                 raise ValueError(f"unterminated quote in {self.s!r}")
             text = self.s[start:self.i]
             self.i += 1
-            return text.replace("''", "'") if quote == "'" else text
+            return _yaml_unquote(text, quote)
         start = self.i
         while self.i < self.n and self.s[self.i] not in stop_chars:
             self.i += 1
@@ -621,9 +632,14 @@ def _yaml_split_key(content: str) -> Tuple[str, str, str]:
     if content[:1] in ("[", "{"):
         return content, "", ""
     quote = None
+    escaped = False  # the previous character was a backslash in double quotes
     for idx, ch in enumerate(content):
         if quote:
-            if ch == quote:
+            if escaped:
+                escaped = False
+            elif quote == '"' and ch == "\\":
+                escaped = True
+            elif ch == quote:
                 quote = None
             continue
         if ch in ("'", '"'):
