@@ -227,6 +227,21 @@ def test_setup_daily_names_cloud_recording_mixed_and_ends_with_the_pull(capsys):
     assert capsys.readouterr().out.strip() == text.strip()
 
 
+def test_setup_ultravox_explains_mixed_audio_and_ends_with_the_pull(capsys):
+    assert "ultravox" in cap.SETUP_STACKS
+    assert "ultravox" not in cap.STACKS
+    text = cap.setup_text("ultravox")
+    assert '"recordingEnabled": true' in text
+    assert '"callTemplate": {"recordingEnabled": true}' in text
+    assert "ULTRAVOX_API_KEY" in text
+    assert "ULTRAVOX_AGENT_ID" in text and "optional" in text
+    assert "mixed audio" in text and "cannot tell who talked over whom" in text
+    assert text.strip().splitlines()[-1].strip() == (
+        "hotato scan --from ultravox --allow-mono")
+    assert cli._dispatch(["connect", "--setup", "ultravox"]) == 0
+    assert capsys.readouterr().out.strip() == text.strip()
+
+
 def test_setup_unknown_stack_raises():
     with pytest.raises(ValueError):
         cap.setup_text("bogus")
