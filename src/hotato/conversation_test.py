@@ -278,7 +278,7 @@ def _scalar(value: Any) -> str:
     s = str(value)
     if _is_safe_bare_token(s):
         return s
-    return '"' + s.replace('"', "") + '"'
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _flow(value: Any) -> str:

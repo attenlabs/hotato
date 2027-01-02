@@ -93,6 +93,17 @@ def test_scenario_init_refuses_overwrite(tmp_path):
     assert cli.main(["scenario", "validate", str(out)]) == 0
 
 
+@pytest.mark.parametrize("agent", [
+    r"corp\bot", r"corp\\bot", "corp\\", 'the "night" bot', r'a\"b', 'say ": hi', "it's # 4",
+])
+def test_scenario_init_writes_the_agent_as_typed(tmp_path, agent):
+    from hotato.assert_ import parse_assertions_yaml
+    out = tmp_path / "t.yaml"
+    assert cli.main(["scenario", "init", "x", "--agent", agent, "--out", str(out)]) == 0
+    assert parse_assertions_yaml(out.read_text(encoding="utf-8"))["agent"] == agent
+    assert cli.main(["scenario", "validate", str(out)]) == 0
+
+
 def test_generate_from_prompt_offline(tmp_path, capsys):
     p = tmp_path / "p.txt"
     p.write_text("You are a booking agent. You can book and cancel appointments.\n")
